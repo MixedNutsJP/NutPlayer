@@ -25,3 +25,12 @@ data class ArtistProjection(
     val albumCount: Int,
     val trackCount: Int,
 )
+
+data class SeriesProjection(
+    val series: String,
+    /** MIN(album_artist)。artistCount が 1 のときだけ意味を持つ（Series.soleArtist が担保）。 */
+    val representativeArtist: String,
+    val artistCount: Int,
+    val albumCount: Int,
+    val trackCount: Int,
+)

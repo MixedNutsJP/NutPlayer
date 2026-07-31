@@ -14,7 +14,7 @@ data class Track(
     /** 集約キー。 */
     val albumArtist: ArtistName,
     /** 第1階層フォルダ名。ラブライブ等のフランチャイズ軸。 */
-    val series: String,
+    val series: SeriesName,
     val discNumber: Int?,
     val trackNumber: Int?,
     val durationSeconds: Double,

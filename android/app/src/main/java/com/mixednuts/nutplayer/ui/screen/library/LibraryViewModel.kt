@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
 import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveSeriesUseCase
 import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,25 +26,28 @@ sealed interface LibraryUiState {
     data class Ready(
         val artists: List<Artist>,
         val albums: List<Album>,
+        val series: List<Series>,
     ) : LibraryUiState
 }
-
-enum class LibraryTab { ARTISTS, ALBUMS }
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     observeArtists: ObserveArtistsUseCase,
     observeAlbums: ObserveAlbumsUseCase,
+    observeSeries: ObserveSeriesUseCase,
     private val syncLibrary: SyncLibraryUseCase,
 ) : ViewModel() {
 
     /**
      * キャッシュを購読する。ネットワークの成否に関わらず即座に値が来るため、
      * 起動時に往復を待たずに画面が出る（docs/02-basic-design.md §4.1）。
+     *
+     * 表示していないタブのデータも流すが、実測は series 45 / artists 71 / albums 204 行で
+     * Room の集約は数ミリ秒。タブ切替のたびに購読し直すと Loading が挟まる方が体感が悪い。
      */
     val state: StateFlow<LibraryUiState> =
-        combine(observeArtists(), observeAlbums(null)) { artists, albums ->
-            LibraryUiState.Ready(artists, albums)
+        combine(observeArtists(), observeAlbums(), observeSeries()) { artists, albums, series ->
+            LibraryUiState.Ready(artists, albums, series)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryUiState.Loading)
 
     private val syncErrorState = MutableStateFlow<AppError?>(null)

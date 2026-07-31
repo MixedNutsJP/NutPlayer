@@ -9,6 +9,7 @@ import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.usecase.GetAlbumDetailUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
 import com.mixednuts.nutplayer.ui.navigation.Destination
+import com.mixednuts.nutplayer.ui.navigation.RouteArgumentCodec
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,9 +31,11 @@ class AlbumDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     val albumId: AlbumId = AlbumId(
-        requireNotNull(savedStateHandle.get<String>(Destination.AlbumDetail.ARG_ALBUM_ID)) {
-            "albumId is required to open the album screen"
-        },
+        RouteArgumentCodec.decode(
+            requireNotNull(savedStateHandle.get<String>(Destination.AlbumDetail.ARG_ALBUM_ID)) {
+                "albumId is required to open the album screen"
+            },
+        ),
     )
 
     val state: StateFlow<AlbumDetailUiState> = getAlbumDetail(albumId)

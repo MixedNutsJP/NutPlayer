@@ -1,9 +1,14 @@
 package com.mixednuts.nutplayer.ui.navigation
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.SeriesName
 
 /**
  * 画面。文字列を直接扱わず sealed で持つ（docs/06-coding-standards.md §1.5）。
+ *
+ * route に載せる可変引数は **必ず [RouteArgumentCodec] を通す**（docs/adr/0010）。
+ * 生値を埋めると `μ's` や `V.A. / Various` で画面が開かない。
  */
 sealed interface Destination {
 
@@ -25,8 +30,26 @@ sealed interface Destination {
         override val route: String = "library"
     }
 
+    data class SeriesDetail(val series: SeriesName) : Destination {
+        override val route: String = "series/${RouteArgumentCodec.encode(series.value)}"
+
+        companion object {
+            const val PATTERN: String = "series/{series}"
+            const val ARG_SERIES: String = "series"
+        }
+    }
+
+    data class ArtistDetail(val artistName: ArtistName) : Destination {
+        override val route: String = "artist/${RouteArgumentCodec.encode(artistName.value)}"
+
+        companion object {
+            const val PATTERN: String = "artist/{artistName}"
+            const val ARG_ARTIST_NAME: String = "artistName"
+        }
+    }
+
     data class AlbumDetail(val albumId: AlbumId) : Destination {
-        override val route: String = "album/${albumId.value}"
+        override val route: String = "album/${RouteArgumentCodec.encode(albumId.value)}"
 
         companion object {
             const val PATTERN: String = "album/{albumId}"

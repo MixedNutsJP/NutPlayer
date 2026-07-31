@@ -22,7 +22,10 @@ interface TrackDao {
     fun observeByAlbum(albumId: String): Flow<List<TrackEntity>>
 
     /**
-     * アルバムはトラックの集約から導出する。[albumArtist] が null なら絞り込まない。
+     * アルバムはトラックの集約から導出する。null の引数は絞り込みに使わない。
+     *
+     * 呼び出し側（LibraryRepositoryImpl）は AlbumFilter で受け取り、ここへ翻訳する。
+     * 「両方指定」は意味を持たないが、SQL 側で表現できないため domain 型で防ぐ。
      */
     @Query(
         """
@@ -38,11 +41,12 @@ interface TrackDao {
                MAX(bit_depth)   AS maxBitDepth
         FROM tracks
         WHERE (:albumArtist IS NULL OR album_artist = :albumArtist)
+          AND (:series      IS NULL OR series       = :series)
         GROUP BY album_id
         ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE
         """,
     )
-    fun observeAlbums(albumArtist: String?): Flow<List<AlbumProjection>>
+    fun observeAlbums(albumArtist: String?, series: String?): Flow<List<AlbumProjection>>
 
     @Query(
         """
@@ -56,6 +60,24 @@ interface TrackDao {
         """,
     )
     fun observeArtists(): Flow<List<ArtistProjection>>
+
+    /**
+     * シリーズ（第1階層フォルダ）の集約。tracks.series にはインデックスがあるため
+     * スキーマ変更もマイグレーションも不要（docs/adr/0011）。
+     */
+    @Query(
+        """
+        SELECT series                       AS series,
+               MIN(album_artist)            AS representativeArtist,
+               COUNT(DISTINCT album_artist) AS artistCount,
+               COUNT(DISTINCT album_id)     AS albumCount,
+               COUNT(*)                     AS trackCount
+        FROM tracks
+        GROUP BY series
+        ORDER BY series COLLATE NOCASE
+        """,
+    )
+    fun observeSeries(): Flow<List<SeriesProjection>>
 
     @Upsert
     suspend fun upsertAll(tracks: List<TrackEntity>)

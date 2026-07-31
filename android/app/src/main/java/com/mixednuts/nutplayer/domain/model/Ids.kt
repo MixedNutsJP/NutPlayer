@@ -20,3 +20,12 @@ value class AlbumId(val value: String)
  */
 @JvmInline
 value class ArtistName(val value: String)
+
+/**
+ * 第1階層フォルダ名。「ラブライブ」「THE IDOLM@STER」等のフランチャイズ軸。
+ *
+ * 一覧のキー・絞り込み引数・画面遷移の引数として [ArtistName] と同格に扱うため
+ * 型を付ける（docs/adr/0011）。
+ */
+@JvmInline
+value class SeriesName(val value: String)

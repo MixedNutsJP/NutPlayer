@@ -1,9 +1,10 @@
 package com.mixednuts.nutplayer.domain.repository
 
 import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Artist
-import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -23,10 +24,13 @@ data class SyncSummary(
  */
 interface LibraryRepository {
 
+    /** 第1階層フォルダの集約（docs/adr/0011）。 */
+    fun observeSeries(): Flow<List<Series>>
+
     fun observeArtists(): Flow<List<Artist>>
 
-    /** [albumArtist] が null なら全アルバム。 */
-    fun observeAlbums(albumArtist: ArtistName?): Flow<List<Album>>
+    /** 絞り込みは [AlbumFilter] で受ける。nullable を並べない（docs/06 §1.5）。 */
+    fun observeAlbums(filter: AlbumFilter): Flow<List<Album>>
 
     fun observeTracks(albumId: AlbumId): Flow<List<Track>>
 

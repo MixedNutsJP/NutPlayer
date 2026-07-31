@@ -1,11 +1,14 @@
 package com.mixednuts.nutplayer.data.fake
 
 import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Artist
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.AudioQuality
+import com.mixednuts.nutplayer.domain.model.Series
+import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
@@ -30,6 +33,22 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
 
     private val tracks = MutableStateFlow(SampleLibrary.tracks)
 
+    override fun observeSeries(): Flow<List<Series>> = tracks.map { all ->
+        all.groupBy { it.series }
+            .map { (name, group) ->
+                val artists = group.map { it.albumArtist }.distinct()
+                Series(
+                    name = name,
+                    albumCount = group.map { it.albumId }.distinct().size,
+                    trackCount = group.size,
+                    artistCount = artists.size,
+                    // DAO 側の MIN(album_artist) と同じ選び方にする。
+                    representativeArtist = artists.minBy { it.value },
+                )
+            }
+            .sortedBy { it.name.value }
+    }
+
     override fun observeArtists(): Flow<List<Artist>> = tracks.map { all ->
         all.groupBy { it.albumArtist }
             .map { (name, group) ->
@@ -43,8 +62,14 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
             .sortedBy { it.name.value }
     }
 
-    override fun observeAlbums(albumArtist: ArtistName?): Flow<List<Album>> = tracks.map { all ->
-        all.filter { albumArtist == null || it.albumArtist == albumArtist }
+    override fun observeAlbums(filter: AlbumFilter): Flow<List<Album>> = tracks.map { all ->
+        all.filter { track ->
+            when (filter) {
+                AlbumFilter.All -> true
+                is AlbumFilter.ByArtist -> track.albumArtist == filter.artist
+                is AlbumFilter.BySeries -> track.series == filter.series
+            }
+        }
             .groupBy { it.albumId }
             .map { (id, group) ->
                 val head = group.first()
@@ -113,7 +138,7 @@ private object SampleLibrary {
         albumId = AlbumId(albumId),
         albumTitle = albumTitle,
         albumArtist = ArtistName(albumArtist),
-        series = series,
+        series = SeriesName(series),
         discNumber = 1,
         trackNumber = trackNumber,
         durationSeconds = 240.0 + id,
@@ -134,5 +159,10 @@ private object SampleLibrary {
         track(7, "Cagayake! GIRLS", "桜高軽音部", "keion-single-cagayake", "Cagayake! GIRLS", "桜高軽音部", "けいおん", 1, 44_100, null),
         // 48kHz/24bit も HR 扱いになる境界。
         track(8, "ひらがなけやき", "けやき坂46", "keyaki-mashiro", "真っ白なものは汚したくなる", "欅坂46", "欅坂46", 1, 48_000, 24),
+        // 単一アーティストで複数アルバムのシリーズ。実測では 45 中 38 がこの形で、
+        // シリーズ詳細のチップ行を出さない側の代表例（docs/adr/0011）。
+        track(9, "夏色", "ゆず", "yuzu-going", "ゆずのね", "ゆず", "ゆず", 1, 44_100, 16),
+        track(10, "栄光の架橋", "ゆず", "yuzu-going", "ゆずのね", "ゆず", "ゆず", 2, 44_100, 16),
+        track(11, "友～旅立ちの時～", "ゆず", "yuzu-2-nen", "2-NI-", "ゆず", "ゆず", 1, 44_100, 16),
     )
 }

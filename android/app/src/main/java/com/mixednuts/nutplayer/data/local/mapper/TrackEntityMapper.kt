@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.AudioQuality
+import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import javax.inject.Inject
@@ -18,7 +19,7 @@ class TrackEntityMapper @Inject constructor() {
         albumId = AlbumId(entity.albumId),
         albumTitle = entity.album,
         albumArtist = ArtistName(entity.albumArtist),
-        series = entity.series,
+        series = SeriesName(entity.series),
         discNumber = entity.discNumber,
         trackNumber = entity.trackNumber,
         durationSeconds = entity.durationSeconds,

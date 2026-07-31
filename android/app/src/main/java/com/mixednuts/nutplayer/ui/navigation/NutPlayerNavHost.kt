@@ -13,12 +13,14 @@ import androidx.navigation.navArgument
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.ui.component.MiniPlayer
 import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
+import com.mixednuts.nutplayer.ui.screen.artist.ArtistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
 import com.mixednuts.nutplayer.ui.screen.login.LoginScreen
 import com.mixednuts.nutplayer.ui.screen.player.PlaybackViewModel
 import com.mixednuts.nutplayer.ui.screen.player.PlayerScreen
 import com.mixednuts.nutplayer.ui.screen.root.RootUiState
 import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
+import com.mixednuts.nutplayer.ui.screen.series.SeriesDetailScreen
 import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
 import com.mixednuts.nutplayer.ui.screen.settings.SettingsScreen
 
@@ -88,8 +90,39 @@ fun NutPlayerNavHost(
 
         composable(Destination.Library.route) {
             LibraryScreen(
+                onSeriesClick = { navController.navigate(Destination.SeriesDetail(it).route) },
+                onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 onSettingsClick = { navController.navigate(Destination.Settings.route) },
+                coverUrlOf = playbackViewModel::coverUrlOf,
+                bottomBar = miniPlayer,
+            )
+        }
+
+        composable(
+            route = Destination.SeriesDetail.PATTERN,
+            arguments = listOf(
+                navArgument(Destination.SeriesDetail.ARG_SERIES) { type = NavType.StringType },
+            ),
+        ) {
+            SeriesDetailScreen(
+                onBack = navController::popBackStack,
+                onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
+                onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
+                coverUrlOf = playbackViewModel::coverUrlOf,
+                bottomBar = miniPlayer,
+            )
+        }
+
+        composable(
+            route = Destination.ArtistDetail.PATTERN,
+            arguments = listOf(
+                navArgument(Destination.ArtistDetail.ARG_ARTIST_NAME) { type = NavType.StringType },
+            ),
+        ) {
+            ArtistDetailScreen(
+                onBack = navController::popBackStack,
+                onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
             )
