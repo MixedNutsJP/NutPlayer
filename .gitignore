@@ -16,3 +16,6 @@ desktop.ini
 
 # 一時的な同期リスト（生成物。tools/sync_lists.py で作り直せる）
 fixes/copy_to_*.txt
+
+# 会話で参照する画面写真の置き場。リポジトリには残さない
+screenshots/
