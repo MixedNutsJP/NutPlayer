@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.domain.usecase
 import com.mixednuts.nutplayer.data.fake.FakeAuthRepository
 import com.mixednuts.nutplayer.data.fake.FakeLibraryRepository
 import com.mixednuts.nutplayer.domain.auth.Credentials
+import com.mixednuts.nutplayer.domain.playback.RecordingPlaybackController
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -20,7 +21,8 @@ class LogOutUseCaseTest {
     private val logIn = LogInUseCase(authRepository, object : DeviceNameProvider {
         override val deviceName: String = "Test Device"
     })
-    private val logOut = LogOutUseCase(authRepository, libraryRepository)
+    private val playbackController = RecordingPlaybackController()
+    private val logOut = LogOutUseCase(authRepository, libraryRepository, playbackController)
 
     @Test
     fun `ログアウトするとセッションが未認証になりライブラリキャッシュも消える`() = runTest {

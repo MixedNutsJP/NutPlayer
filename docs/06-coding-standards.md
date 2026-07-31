@@ -195,9 +195,11 @@ cd android
 # Any の混入
 grep -rnE ": Any\b|<Any>|, Any\b" app/src --include=*.kt
 
-# var の混入。コメント行と KDoc を除外する
-# （除外しないと「var を使わずに…」という説明文が引っかかる）
-grep -rn "\bvar \b" app/src --include=*.kt | grep -vE ':\s*(//|\*|/\*)'
+# var の混入。以下を除外する
+#   - コメント行と KDoc（「var を使わずに…」という説明文が引っかかるため）
+#   - @Inject lateinit var（Hilt のフィールド注入。唯一の認容例外）
+grep -rn "\bvar \b" app/src --include=*.kt \
+  | grep -vE ':\s*(//|\*|/\*)' | grep -v '@Inject lateinit var'
 
 # domain の Android 依存
 grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain

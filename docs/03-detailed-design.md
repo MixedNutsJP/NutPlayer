@@ -448,6 +448,30 @@ class LibraryRepositoryImpl(
 
 ## 5. playback 層
 
+### 5.0 domain 側のポート
+
+`PlayAlbumUseCase` は domain に属するため、Android 依存の `PlaybackConnection` を
+直接参照できない。**再生操作の契約を domain 側に置き、playback 層が実装する。**
+
+```kotlin
+// domain/playback/PlaybackController.kt
+interface PlaybackController {
+    val state: StateFlow<PlaybackState>
+    val queue: StateFlow<PlaybackQueue>
+
+    suspend fun setQueue(tracks: List<Track>, startIndex: Int)
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+    fun skipToNext()
+    fun skipToPrevious()
+    /** ログアウト時に再生停止とキュー破棄を行う。 */
+    suspend fun stopAndClear()
+}
+```
+
+`PlaybackState` も domain（`domain/playback/`）に置く。`Track` を参照するため。
+
 ### 5.1 状態遷移
 
 ```mermaid
@@ -525,23 +549,29 @@ class PlaybackConnection(
 
 ### 5.4 PlayerDataSourceFactory（重要）
 
-**ExoPlayer は Retrofit / OkHttp のインターセプタを通らない。**
-認証ヘッダをここで別途設定しないと 401 になる。
+**ExoPlayer は Retrofit を経由しない**ため、認証を別途通す必要がある。
+ただし `media3-datasource-okhttp` を使い、**data 層と同じ認証付き OkHttpClient を渡す**ことで、
+`AuthInterceptor` と `TokenAuthenticator` がそのまま適用される。
 
 ```kotlin
 class PlayerDataSourceFactory(
-    private val okHttpClient: OkHttpClient,
-    private val tokenStore: TokenStore,
+    private val okHttpClient: OkHttpClient,   // @Authenticated
     private val cache: SimpleCache,
 ) {
     fun create(): DataSource.Factory   // OkHttpDataSource + CacheDataSource
 }
 ```
 
-- `OkHttpDataSource.Factory(okHttpClient).setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))`
-- それを `CacheDataSource.Factory` で包み、再生済みデータを再取得しない
+`setDefaultRequestProperties` で固定ヘッダを埋め込む方法は**採らない**。
+トークンはリフレッシュで更新されるため、生成時に焼き込むと更新後に 401 が続く。
+インターセプタ経由なら毎リクエストで最新のトークンが載り、
+401 のときは `TokenAuthenticator` が再生中でも自動更新する。
+
+- `OkHttpDataSource.Factory(okHttpClient)` を `CacheDataSource.Factory` で包む
 - `SimpleCache` は `PlaybackModule` で `@Singleton` として1つだけ生成する
-  （複数生成すると実行時に例外になる）
+  （同一ディレクトリに複数生成すると実行時に例外になる）
+- 通知のジャケット取得も同じ DataSource を使う（`MediaSession.setBitmapLoader`）。
+  ジャケットも認証が要るため、既定の BitmapLoader では 401 になる
 
 ### 5.5 StreamUrlBuilder / MediaItemFactory
 
