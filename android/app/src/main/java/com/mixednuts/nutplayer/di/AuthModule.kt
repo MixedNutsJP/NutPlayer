@@ -2,10 +2,13 @@ package com.mixednuts.nutplayer.di
 
 import android.content.Context
 import android.os.Build
+import com.mixednuts.nutplayer.data.preference.EncryptedSessionStore
+import com.mixednuts.nutplayer.data.preference.SessionStore
 import com.mixednuts.nutplayer.data.remote.api.AuthApi
 import com.mixednuts.nutplayer.data.remote.authenticator.SessionLostNotifier
 import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.domain.usecase.DeviceNameProvider
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -13,6 +16,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import retrofit2.Retrofit
 import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class AuthBindsModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindSessionStore(impl: EncryptedSessionStore): SessionStore
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
