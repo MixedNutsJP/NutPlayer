@@ -1,0 +1,123 @@
+package com.mixednuts.nutplayer.data.repository
+
+import com.mixednuts.nutplayer.data.local.dao.TrackDao
+import com.mixednuts.nutplayer.data.local.mapper.AlbumProjectionMapper
+import com.mixednuts.nutplayer.data.local.mapper.ArtistProjectionMapper
+import com.mixednuts.nutplayer.data.local.mapper.TrackEntityMapper
+import com.mixednuts.nutplayer.data.preference.SettingsDataStore
+import com.mixednuts.nutplayer.data.remote.ErrorMapper
+import com.mixednuts.nutplayer.data.remote.api.NutPlayerApi
+import com.mixednuts.nutplayer.data.remote.mapper.TrackDtoMapper
+import com.mixednuts.nutplayer.data.remote.runCatchingApi
+import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.model.TrackId
+import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.repository.SyncSummary
+import com.mixednuts.nutplayer.domain.result.AppResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class LibraryRepositoryImpl @Inject constructor(
+    private val api: NutPlayerApi,
+    private val trackDao: TrackDao,
+    private val dtoMapper: TrackDtoMapper,
+    private val entityMapper: TrackEntityMapper,
+    private val albumMapper: AlbumProjectionMapper,
+    private val artistMapper: ArtistProjectionMapper,
+    private val settings: SettingsDataStore,
+    private val errorMapper: ErrorMapper,
+) : LibraryRepository {
+
+    override fun observeArtists(): Flow<List<Artist>> =
+        trackDao.observeArtists().map(artistMapper::toDomain)
+
+    override fun observeAlbums(albumArtist: ArtistName?): Flow<List<Album>> =
+        trackDao.observeAlbums(albumArtist?.value).map(albumMapper::toDomain)
+
+    override fun observeTracks(albumId: AlbumId): Flow<List<Track>> =
+        trackDao.observeByAlbum(albumId.value).map(entityMapper::toDomain)
+
+    override suspend fun getTrack(id: TrackId): AppResult<Track> {
+        val cached = trackDao.findById(id.value)
+        if (cached != null) {
+            return AppResult.Success(entityMapper.toDomain(cached))
+        }
+        return errorMapper.runCatchingApi {
+            val entity = dtoMapper.toEntity(api.getTrack(id.value))
+            trackDao.upsertAll(listOf(entity))
+            entityMapper.toDomain(entity)
+        }
+    }
+
+    /**
+     * 差分同期。has_more が false になるまでページングする。
+     * server_time はサーバが返した値をそのまま保存する（端末時計を信用しない）。
+     */
+    override suspend fun sync(): AppResult<SyncSummary> = errorMapper.runCatchingApi {
+        val initial = SyncProgress(cursor = settings.readLastSyncedAt())
+        val result = fetchPages(initial, remainingPages = MAX_PAGES)
+
+        // 次回の since はサーバが返した server_time。端末時計は使わない。
+        result.serverTime?.let { settings.setLastSyncedAt(it) }
+        SyncSummary(updatedCount = result.updatedCount, deletedCount = result.deletedCount)
+    }
+
+    /**
+     * ページ送りは next_since で進める。offset だとページング中の更新で取りこぼす。
+     *
+     * 可変の集計変数を持たないよう再帰で書いている。深さは [MAX_PAGES] が上限。
+     */
+    private suspend fun fetchPages(progress: SyncProgress, remainingPages: Int): SyncProgress {
+        if (remainingPages <= 0) return progress
+
+        val response = api.sync(since = progress.cursor, limit = PAGE_SIZE)
+        if (response.tracks.isNotEmpty()) {
+            trackDao.upsertAll(dtoMapper.toEntities(response.tracks))
+        }
+        if (response.deletedIds.isNotEmpty()) {
+            trackDao.deleteByIds(response.deletedIds)
+        }
+
+        val applied = progress.copy(
+            serverTime = response.serverTime,
+            updatedCount = progress.updatedCount + response.tracks.size,
+            deletedCount = progress.deletedCount + response.deletedIds.size,
+        )
+
+        val next = response.nextSince
+        // next_since が無い、または進んでいない場合は打ち切る。
+        // サーバの不備で無限ループに陥らせない。
+        val shouldContinue = response.hasMore && next != null && next != progress.cursor
+        return if (shouldContinue) {
+            fetchPages(applied.copy(cursor = next), remainingPages - 1)
+        } else {
+            applied
+        }
+    }
+
+    private data class SyncProgress(
+        val cursor: String?,
+        val serverTime: String? = null,
+        val updatedCount: Int = 0,
+        val deletedCount: Int = 0,
+    )
+
+    override suspend fun clearCache() {
+        trackDao.deleteAll()
+        settings.clearSyncState()
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 1_000
+
+        /** 想定 2,035 曲に対して十分な上限。無限ループの保険。 */
+        const val MAX_PAGES = 50
+    }
+}

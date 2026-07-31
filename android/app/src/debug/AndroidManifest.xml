@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  デバッグビルドのみ、限定した宛先への平文 HTTP を許可する。
+  リリースは main のマニフェストのままなので HTTPS 専用。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+
+</manifest>

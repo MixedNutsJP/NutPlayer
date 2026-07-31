@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  デバッグビルド専用。
+
+  <公開ドメイン> の証明書が発行されるまで、開発中は LAN 内の平文 HTTP で
+  サーバへ疎通確認する。Android 9 (API 28) 以降は cleartext が既定で遮断されるため、
+  接続先を限定して許可する。
+
+  リリースビルドにはこの設定を入れないこと。src/debug に置いているのはそのため。
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- サーバセグメントの Linux Server -->
+        <domain includeSubdomains="false"><LAN のサーバ></domain>
+        <!-- エミュレータからホストを指す既定アドレス -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

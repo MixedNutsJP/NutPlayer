@@ -1,0 +1,18 @@
+# Python (tools/)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# エディタ
+.idea/
+*.iml
+.vscode/
+
+# 一時的な同期リスト（生成物。tools/sync_lists.py で作り直せる）
+fixes/copy_to_*.txt

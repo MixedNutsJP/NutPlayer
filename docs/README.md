@@ -1,0 +1,32 @@
+# NutPlayer 設計文書
+
+自宅 LAN の音楽ライブラリ（2,035 曲 / 84.7 GB）を Android から再生する自作アプリ。
+
+## 読む順序
+
+| # | 文書 | 内容 |
+|---|---|---|
+| 01 | [概要設計](01-overview.md) | 目的・スコープ・全体構成・実測値・非機能要件 |
+| 02 | [基本設計](02-basic-design.md) | レイヤ構成・画面遷移・データフロー・同期とキャッシュ |
+| 03 | [詳細設計](03-detailed-design.md) | クラス設計・公開シグネチャ・再生状態遷移 |
+| 04 | [API 設計](04-api-design.md) | クライアントとサーバの契約 |
+| 05 | [データモデル](05-data-model.md) | domain / entity / dto の3表現と対応 |
+| 06 | [コーディング規約](06-coding-standards.md) | 型規約・クラス設計原則・命名 |
+| — | [ADR](adr/) | 設計判断とその根拠 |
+
+## 担当分界
+
+- **クライアント（本リポジトリ `android/`）**: Kotlin + Compose + Media3
+- **サーバ（別担当）**: `04-api-design.md` が唯一の契約。本リポジトリからサーバは操作しない
+
+サーバ側へ作業を依頼するときは
+**[server-side-claude-prompt.md](server-side-claude-prompt.md)** を使う
+（`04-api-design.md` を添付すること）。
+
+## 関連ディレクトリ
+
+| パス | 内容 |
+|---|---|
+| `android/` | Android クライアント |
+| `tools/` | NAS ライブラリのタグ監査・修正ツール（Python）。整備は完了済み |
+| `fixes/` | タグ修正の適用記録とロールバック用バックアップ |

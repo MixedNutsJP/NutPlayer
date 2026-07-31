@@ -1,0 +1,10 @@
+# リポジトリ内は LF に統一する。Windows / Linux の双方で作業するため。
+* text=auto eol=lf
+
+# Gradle wrapper のバッチだけは CRLF でないと動かない
+*.bat text eol=crlf
+
+# バイナリ
+*.jar binary
+*.png binary
+*.jpg binary
