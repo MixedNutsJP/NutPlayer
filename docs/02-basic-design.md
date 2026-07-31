@@ -262,6 +262,10 @@ domain/repository/AuthRepository           ← 契約
   └─ data/fake/FakeAuthRepository           開発（固定の会員1名で常に成功）
 ```
 
-`debug` ソースセットの `RepositoryModule` でフェイクを bind する。
-`FakeAuthRepository` は**認証失敗と 403 も再現できるようにする**。
-ログイン画面のエラー表示は正常系より壊れやすく、実 API を待たずに詰めておきたいため。
+M3 までは `debug` ソースセットの `RepositoryModule` でフェイクを bind していた。
+`FakeAuthRepository` は**認証失敗と 403 も再現できるようにしてある**。
+ログイン画面のエラー表示は正常系より壊れやすく、実 API を待たずに詰めておきたかったため。
+
+**M4（2026-08-01）でサーバが稼働したため、`RepositoryModule` を `src/main` に一本化した。**
+debug / release とも実装を bind する。フェイクは `src/test` から使い続ける
+（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md) 「その後」）。

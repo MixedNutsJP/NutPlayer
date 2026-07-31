@@ -1,8 +1,8 @@
 package com.mixednuts.nutplayer.di
 
-import com.mixednuts.nutplayer.data.fake.FakeAuthRepository
-import com.mixednuts.nutplayer.data.fake.FakeLibraryRepository
 import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
+import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
+import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.SettingsRepositoryImpl
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
@@ -15,10 +15,13 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 /**
- * 開発用の束ね。サーバ API 完成までライブラリと認証をフェイクで代替する
- * （docs/adr/0007）。設定とエフェクト設定は端末内で完結するため本番実装のまま。
+ * リポジトリの束ね。
  *
- * 実 API 完成後は、この2行を本番実装へ差し替えるだけで実接続になる。
+ * M3 までは debug / release でソースセットを分け、debug 側がフェイクを bind していた
+ * （docs/adr/0007）。実 API が稼働したためビルド種別に依らず実装へ束ね、
+ * 差異を無くしている。「デバッグでは動くがリリースで落ちる」経路を残さないため。
+ *
+ * フェイクは削除せず src/test から使う。端末もサーバも要らないユースケース試験に要る。
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -26,11 +29,11 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindLibraryRepository(impl: FakeLibraryRepository): LibraryRepository
+    abstract fun bindLibraryRepository(impl: LibraryRepositoryImpl): LibraryRepository
 
     @Binds
     @Singleton
-    abstract fun bindAuthRepository(impl: FakeAuthRepository): AuthRepository
+    abstract fun bindAuthRepository(impl: AuthRepositoryImpl): AuthRepository
 
     @Binds
     @Singleton

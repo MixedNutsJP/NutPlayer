@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.CoverSize
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
@@ -37,13 +38,13 @@ class PlaybackViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            coverBaseState.value = urlBuilder.coverBase()
+            urlBuilder.observeCoverBase().collect { coverBaseState.value = it }
         }
     }
 
-    fun coverUrlOf(albumId: AlbumId, size: Int = COVER_SIZE): String? {
+    fun coverUrlOf(albumId: AlbumId, size: CoverSize = CoverSize.FULL): String? {
         val base = coverBaseState.value ?: return null
-        return "$base/${albumId.value}?size=$size"
+        return "$base/${albumId.value}?size=${size.parameter}"
     }
 
     fun coverUrlOf(album: Album): String? =
@@ -65,8 +66,4 @@ class PlaybackViewModel @Inject constructor(
     fun skipToPrevious() = playbackController.skipToPrevious()
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
-
-    private companion object {
-        const val COVER_SIZE = 512
-    }
 }

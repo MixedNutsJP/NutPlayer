@@ -8,8 +8,10 @@ import javax.inject.Inject
 /**
  * 全リクエストに Bearer を付ける。
  *
- * ExoPlayer はこのインターセプタを通らないため、ストリーミング用の DataSource には
- * 別途ヘッダを設定する必要がある（docs/03-detailed-design.md §5.4）。
+ * ストリーミングも同じ経路を通す。PlayerDataSourceFactory が認証付きの
+ * OkHttpClient をそのまま ExoPlayer へ渡すため、ヘッダの設定箇所は
+ * ここ1つに保たれる（docs/03-detailed-design.md §5.4）。
+ * DataSource 側へトークンを焼き込むと、更新後も古い値を送り続けてしまう。
  */
 class AuthInterceptor @Inject constructor(
     private val sessionStore: SessionStore,

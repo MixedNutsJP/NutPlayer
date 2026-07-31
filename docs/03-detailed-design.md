@@ -309,9 +309,23 @@ interface AuthApi {
 `Authenticator` が無限再帰する。
 
 ```kotlin
-/** 全リクエストに Bearer を付ける。ExoPlayer はこれを通らない点に注意（§5.4）。 */
+/** 全リクエストに Bearer を付ける。ストリーミングも同じ経路を通す（§5.4）。 */
 class AuthInterceptor(private val sessionStore: SessionStore) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response
+}
+
+/**
+ * 接続先を設定値へ差し替える。Retrofit のベース URL は固定の仮値に置く。
+ * シングルトンの Retrofit を作り直さずにサーバ変更を反映させるため。
+ */
+class ServerUrlInterceptor(
+    private val settings: SettingsDataStore,
+    private val rewriter: ServerUrlRewriter,
+) : Interceptor
+
+/** 書き換えの純粋関数部分。副作用が無いので単体で試験する。 */
+class ServerUrlRewriter {
+    fun rewrite(request: Request, baseUrl: String): Request
 }
 
 /**
@@ -577,7 +591,9 @@ class PlayerDataSourceFactory(
 
 ```kotlin
 class StreamUrlBuilder(private val settings: SettingsDataStore) {
-    suspend fun build(trackId: TrackId): String   // {base}/api/v1/stream/{id}
+    suspend fun stream(trackId: TrackId): String                 // {base}/api/v1/stream/{id}
+    suspend fun cover(albumId: AlbumId, size: CoverSize): String // {base}/api/v1/cover/{id}?size=
+    fun observeCoverBase(): Flow<String>                         // サーバ変更に追随させる
 }
 
 class MediaItemFactory(private val urlBuilder: StreamUrlBuilder) {
@@ -586,6 +602,9 @@ class MediaItemFactory(private val urlBuilder: StreamUrlBuilder) {
 ```
 
 `MediaMetadata` を埋めることで、通知とロック画面と Android Auto の表示が揃う。
+
+ジャケットのサイズは `CoverSize`（`128` / `512` / `original`）で受ける。
+サーバはこの3値以外を 422 で弾くため、`Int` で持つと不正な値がコンパイルを通ってしまう。
 
 ### 5.6 AudioEffectController（EQ / FX の箱）
 
@@ -691,7 +710,7 @@ Player 画面では音源スペック（96kHz/24bit）を表示し、出力の�
 
 | モジュール | 提供するもの |
 |---|---|
-| `NetworkModule` | `Json`, `Retrofit`, `NutPlayerApi`。**認証付き**の `OkHttpClient`（`AuthInterceptor` + `TokenAuthenticator`） |
+| `NetworkModule` | `Json`, `Retrofit`, `NutPlayerApi`。**認証付き**の `OkHttpClient`（`ServerUrlInterceptor` + `AuthInterceptor` + `TokenAuthenticator`） |
 | `AuthModule` | `SessionStore`, `AuthApi`。**認証を付けない** `OkHttpClient`（`@Named("noAuth")`） |
 | `DatabaseModule` | `NutPlayerDatabase`, `TrackDao` |
 | `RepositoryModule` | `@Binds` で実装をインターフェースへ束ねる |
@@ -701,8 +720,14 @@ Player 画面では音源スペック（96kHz/24bit）を表示し、出力の�
 OkHttpClient を2種類に分ける理由は §4.1 のとおり。
 リフレッシュ要求自体に `Authenticator` が効くと無限再帰する。
 
-`RepositoryModule` は `src/debug` と `src/release` に分けて配置し、
-debug では `FakeLibraryRepository` を bind する（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md)）。
+`RepositoryModule` は M3 まで `src/debug` と `src/release` に分けて配置し、
+debug ではフェイクを bind していた（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md)）。
+M4 で実 API が稼働したため `src/main` に一本化し、ビルド種別による差異を無くした。
+「デバッグでは動くがリリースで落ちる」経路を残さないため。
+フェイクは削除せず、端末もサーバも要らない `src/test` のユースケース試験で使う。
+
+Retrofit のベース URL は生成時に固定される。サーバ変更を再起動なしで反映させるため、
+ベース URL には仮値を入れ、実際の宛先は `ServerUrlInterceptor` が毎リクエスト解決する（§4.1）。
 
 ---
 

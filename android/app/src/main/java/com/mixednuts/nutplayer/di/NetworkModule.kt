@@ -1,16 +1,15 @@
 package com.mixednuts.nutplayer.di
 
 import com.mixednuts.nutplayer.BuildConfig
-import com.mixednuts.nutplayer.data.preference.SettingsDataStore
 import com.mixednuts.nutplayer.data.remote.api.NutPlayerApi
 import com.mixednuts.nutplayer.data.remote.authenticator.TokenAuthenticator
 import com.mixednuts.nutplayer.data.remote.interceptor.AuthInterceptor
+import com.mixednuts.nutplayer.data.remote.interceptor.ServerUrlInterceptor
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -23,7 +22,11 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
-    /** サーバ URL 未設定でも Retrofit を生成できるようにするための仮ベース。 */
+    /**
+     * Retrofit は生成時にベース URL を要求するが、接続先は実行時にしか決まらない。
+     * ここは常にこの仮値を入れ、実際の宛先は [ServerUrlInterceptor] が
+     * リクエスト毎に差し替える（設定変更が再起動なしで効く）。
+     */
     private const val PLACEHOLDER_BASE_URL = "http://localhost/"
 
     private const val TIMEOUT_SECONDS = 30L
@@ -53,10 +56,14 @@ object NetworkModule {
     @Provides
     @Singleton
     @NoAuth
-    fun provideNoAuthClient(logging: HttpLoggingInterceptor): OkHttpClient =
+    fun provideNoAuthClient(
+        logging: HttpLoggingInterceptor,
+        serverUrlInterceptor: ServerUrlInterceptor,
+    ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(serverUrlInterceptor)
             .addInterceptor(logging)
             .build()
 
@@ -65,12 +72,15 @@ object NetworkModule {
     @Authenticated
     fun provideAuthenticatedClient(
         logging: HttpLoggingInterceptor,
+        serverUrlInterceptor: ServerUrlInterceptor,
         authInterceptor: AuthInterceptor,
         tokenAuthenticator: TokenAuthenticator,
     ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // 宛先を確定させてから Bearer を載せる順にする。
+            .addInterceptor(serverUrlInterceptor)
             .addInterceptor(authInterceptor)
             .addInterceptor(logging)
             .authenticator(tokenAuthenticator)
@@ -82,8 +92,7 @@ object NetworkModule {
     fun provideAuthenticatedRetrofit(
         @Authenticated client: OkHttpClient,
         json: Json,
-        settings: SettingsDataStore,
-    ): Retrofit = buildRetrofit(client, json, settings)
+    ): Retrofit = buildRetrofit(client, json)
 
     @Provides
     @Singleton
@@ -91,27 +100,17 @@ object NetworkModule {
     fun provideNoAuthRetrofit(
         @NoAuth client: OkHttpClient,
         json: Json,
-        settings: SettingsDataStore,
-    ): Retrofit = buildRetrofit(client, json, settings)
+    ): Retrofit = buildRetrofit(client, json)
 
     @Provides
     @Singleton
     fun provideNutPlayerApi(@Authenticated retrofit: Retrofit): NutPlayerApi =
         retrofit.create(NutPlayerApi::class.java)
 
-    private fun buildRetrofit(
-        client: OkHttpClient,
-        json: Json,
-        settings: SettingsDataStore,
-    ): Retrofit {
-        // Retrofit は生成時にベース URL を要求する。設定前は仮値を入れ、
-        // 実際の接続先は保存済みの値で組み立て直す（M4 で動的化する）。
-        val configured = runBlocking { settings.readServerBaseUrl() }
-        val baseUrl = if (configured.isBlank()) PLACEHOLDER_BASE_URL else "$configured/"
-        return Retrofit.Builder()
-            .baseUrl(baseUrl)
+    private fun buildRetrofit(client: OkHttpClient, json: Json): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(PLACEHOLDER_BASE_URL)
             .client(client)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-    }
 }
