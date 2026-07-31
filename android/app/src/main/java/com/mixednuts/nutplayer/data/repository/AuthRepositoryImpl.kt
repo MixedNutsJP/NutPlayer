@@ -12,6 +12,7 @@ import com.mixednuts.nutplayer.domain.auth.Credentials
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.auth.User
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
+import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,30 +32,90 @@ class AuthRepositoryImpl @Inject constructor(
 
     override fun observeSession(): Flow<Session> = sessionState.asStateFlow()
 
+    /**
+     * 起動時のセッション復元。
+     *
+     * AuthApi は認証なしの OkHttpClient に属するため TokenAuthenticator が効かない。
+     * アクセストークンの期限切れをここで自前に処理しないと、1時間ごとに再ログインを
+     * 強いることになる（リフレッシュトークンは90日有効なのに）。
+     */
     override suspend fun restoreSession(): AppResult<Session> {
-        if (!sessionStore.hasSession()) {
+        val refreshToken = sessionStore.readRefreshToken()
+        if (refreshToken.isNullOrBlank()) {
             sessionState.value = Session.Unauthenticated
             return AppResult.Success(Session.Unauthenticated)
         }
+
+        // 期限切れが分かっているなら /me を試すまでもなく先に更新する。
+        val accessToken = sessionStore.readAccessToken()
+        if (accessToken.isNullOrBlank() ||
+            sessionStore.isAccessTokenExpired(System.currentTimeMillis())
+        ) {
+            val refreshed = refreshTokens(refreshToken)
+            if (refreshed is AppResult.Failure) {
+                return finishRestore(refreshed.error)
+            }
+        }
+
+        val first = fetchCurrentUser()
+        if (first is AppResult.Success) {
+            return AppResult.Success(authenticate(first.value))
+        }
+
+        val error = (first as AppResult.Failure).error
+        if (error !is AppError.Unauthorized) {
+            return finishRestore(error)
+        }
+
+        // 期限内のはずでも失効していることがある。1回だけ更新して再試行する。
+        val refreshed = refreshTokens(refreshToken)
+        if (refreshed is AppResult.Failure) {
+            return finishRestore(refreshed.error)
+        }
+        return when (val retry = fetchCurrentUser()) {
+            is AppResult.Success -> AppResult.Success(authenticate(retry.value))
+            is AppResult.Failure -> finishRestore(retry.error)
+        }
+    }
+
+    private suspend fun fetchCurrentUser(): AppResult<User> {
         val token = sessionStore.readAccessToken()
         if (token.isNullOrBlank()) {
-            return AppResult.Success(Session.Unauthenticated)
+            return AppResult.Failure(AppError.Unauthorized)
         }
-        val result = errorMapper.runCatchingApi {
-            userMapper.toDomain(authApi.me("Bearer $token"))
+        return errorMapper.runCatchingApi { userMapper.toDomain(authApi.me("Bearer $token")) }
+    }
+
+    private suspend fun refreshTokens(refreshToken: String): AppResult<Unit> =
+        errorMapper.runCatchingApi {
+            val response = authApi.refresh(RefreshRequestDto(refreshToken))
+            sessionStore.save(
+                accessToken = response.accessToken,
+                refreshToken = response.refreshToken,
+                expiresAtEpochMs = System.currentTimeMillis() +
+                    response.expiresInSeconds * MILLIS,
+            )
         }
-        return when (result) {
-            is AppResult.Success -> {
-                val session = Session.Authenticated(result.value)
-                sessionState.value = session
-                AppResult.Success(session)
-            }
-            is AppResult.Failure -> {
-                // トークンが無効なら破棄して未認証に倒す。エラーは呼び出し側へも返す。
-                clearLocalSession()
-                AppResult.Failure(result.error)
-            }
+
+    private fun authenticate(user: User): Session {
+        val session = Session.Authenticated(user)
+        sessionState.value = session
+        return session
+    }
+
+    /**
+     * 復元に失敗したときの後始末。
+     *
+     * 認証が否定された場合のみトークンを破棄する。通信不能で消してしまうと、
+     * 圏外で起動しただけで再ログインが必要になる。
+     */
+    private fun finishRestore(error: AppError): AppResult<Session> {
+        if (error is AppError.Unauthorized || error is AppError.Forbidden) {
+            clearLocalSession()
+        } else {
+            sessionState.value = Session.Unauthenticated
         }
+        return AppResult.Failure(error)
     }
 
     override suspend fun logIn(
