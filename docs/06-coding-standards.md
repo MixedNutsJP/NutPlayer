@@ -195,10 +195,10 @@ cd android
 # Any の混入
 grep -rnE ": Any\b|<Any>|, Any\b" app/src --include=*.kt
 
-# var の混入。以下を除外する
+# var の混入。src/main のみを対象とし、以下を除外する
 #   - コメント行と KDoc（「var を使わずに…」という説明文が引っかかるため）
-#   - @Inject lateinit var（Hilt のフィールド注入。唯一の認容例外）
-grep -rn "\bvar \b" app/src --include=*.kt \
+#   - @Inject lateinit var（Hilt のフィールド注入）
+grep -rn "\bvar \b" app/src/main --include=*.kt \
   | grep -vE ':\s*(//|\*|/\*)' | grep -v '@Inject lateinit var'
 
 # domain の Android 依存
@@ -208,6 +208,16 @@ grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
 grep -rn '!!' app/src --include=*.kt
 ```
 
-いずれも**ヒット 0 件**を基本とし、`var` の例外のみコメント付きで許容する。
-現時点で許容している例外は Hilt のフィールド注入 `@Inject lateinit var` のみ
-（[ADR-0006](adr/0006-use-hilt-for-di.md)）。
+いずれも**ヒット 0 件**を基本とする。
+
+### `var` の適用範囲と例外
+
+| 対象 | 扱い |
+|---|---|
+| `src/main` | **0 件を維持する。** Compose の入力状態も `by mutableStateOf` ではなく `StateFlow` + `data class` で持つ（`by mutableStateOf` は構文上 `var` を要求するため） |
+| `@Inject lateinit var` | Hilt のフィールド注入で不可避。Service など Composable でない受け手に限る（[ADR-0006](adr/0006-use-hilt-for-di.md)） |
+| `src/test` | 対象外。呼び出しを記録するフェイクは可変状態を持つのが自然で、production ではない |
+
+`src/main` を StateFlow に統一しているのは規約遵守のためだけではない。
+画面状態とフォーム入力が同じ仕組みに乗り、
+`data class` の `copy` で「存在しない状態」を作れなくなる利点がある。

@@ -77,8 +77,11 @@ object PlaybackModule {
 @InstallIn(SingletonComponent::class)
 abstract class PlaybackBindsModule {
 
+    // PlaybackConnection が @UnstableApi のため、この束ねにも必要。
+    // ファイル全体ではなく該当箇所に限定して付ける（docs/06 §5）。
     @Binds
     @Singleton
+    @UnstableApi
     abstract fun bindPlaybackController(impl: PlaybackConnection): PlaybackController
 
     /** v1 は No-Op。実装を入れるときはこの1行を差し替えるだけでよい（docs/adr/0009）。 */

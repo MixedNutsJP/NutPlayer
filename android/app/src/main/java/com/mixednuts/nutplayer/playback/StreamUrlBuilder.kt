@@ -20,7 +20,15 @@ class StreamUrlBuilder @Inject constructor(
         "${base()}/api/v1/stream/${trackId.value}"
 
     suspend fun cover(albumId: AlbumId, size: Int = DEFAULT_COVER_SIZE): String =
-        "${base()}/api/v1/cover/${albumId.value}?size=$size"
+        "${coverBase()}/${albumId.value}?size=$size"
+
+    /**
+     * ジャケット URL の前半。
+     *
+     * UI は Composable から suspend を呼べないため、あらかじめ解決しておいて
+     * 同期的に組み立てられるようにする。
+     */
+    suspend fun coverBase(): String = "${base()}/api/v1/cover"
 
     private suspend fun base(): String = settings.readServerBaseUrl().trimEnd('/')
 

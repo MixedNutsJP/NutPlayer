@@ -1,0 +1,129 @@
+package com.mixednuts.nutplayer.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.ui.component.MiniPlayer
+import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
+import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
+import com.mixednuts.nutplayer.ui.screen.login.LoginScreen
+import com.mixednuts.nutplayer.ui.screen.player.PlaybackViewModel
+import com.mixednuts.nutplayer.ui.screen.player.PlayerScreen
+import com.mixednuts.nutplayer.ui.screen.root.RootUiState
+import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
+import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
+import com.mixednuts.nutplayer.ui.screen.settings.SettingsScreen
+
+@Composable
+fun NutPlayerNavHost(
+    navController: NavHostController,
+    rootViewModel: RootViewModel = hiltViewModel(),
+) {
+    val root by rootViewModel.state.collectAsStateWithLifecycle()
+    val session by rootViewModel.session.collectAsStateWithLifecycle()
+
+    // Activity スコープで持つことで、ミニプレーヤーと再生画面が同じ状態を見る。
+    val playbackViewModel: PlaybackViewModel = hiltViewModel()
+    val playbackState by playbackViewModel.state.collectAsStateWithLifecycle()
+
+    val start = (root as? RootUiState.Routed)?.start ?: Destination.Splash
+
+    // リフレッシュ失敗などでセッションを失ったらログイン画面へ戻す。
+    // 判定は Root に集約してあり、各画面では行わない。
+    LaunchedEffect(session) {
+        val current = navController.currentDestination?.route
+        val onAuthScreen = current == Destination.Login.route ||
+            current == Destination.ServerSetup.route ||
+            current == Destination.Splash.route
+        if (session is Session.Unauthenticated && !onAuthScreen && root is RootUiState.Routed) {
+            navController.navigate(Destination.Login.route) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
+
+    val miniPlayer: @Composable () -> Unit = {
+        MiniPlayer(
+            state = playbackState,
+            artworkUrl = playbackState.currentTrack?.let(playbackViewModel::coverUrlOf),
+            onToggle = playbackViewModel::toggle,
+            onSkipNext = playbackViewModel::skipToNext,
+            onExpand = { navController.navigate(Destination.Player.route) },
+        )
+    }
+
+    NavHost(navController = navController, startDestination = start.route) {
+        composable(Destination.Splash.route) {
+            com.mixednuts.nutplayer.ui.component.LoadingIndicator()
+        }
+
+        composable(Destination.ServerSetup.route) {
+            ServerSetupScreen(
+                onConfigured = {
+                    navController.navigate(Destination.Login.route) {
+                        popUpTo(Destination.ServerSetup.route) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(Destination.Login.route) {
+            LoginScreen(
+                onLoggedIn = {
+                    navController.navigate(Destination.Library.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onChangeServer = { navController.navigate(Destination.ServerSetup.route) },
+            )
+        }
+
+        composable(Destination.Library.route) {
+            LibraryScreen(
+                onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
+                onSettingsClick = { navController.navigate(Destination.Settings.route) },
+                coverUrlOf = playbackViewModel::coverUrlOf,
+                bottomBar = miniPlayer,
+            )
+        }
+
+        composable(
+            route = Destination.AlbumDetail.PATTERN,
+            arguments = listOf(
+                navArgument(Destination.AlbumDetail.ARG_ALBUM_ID) { type = NavType.StringType },
+            ),
+        ) {
+            AlbumDetailScreen(
+                onBack = navController::popBackStack,
+                coverUrlOf = playbackViewModel::coverUrlOf,
+                bottomBar = miniPlayer,
+            )
+        }
+
+        composable(Destination.Player.route) {
+            PlayerScreen(
+                onCollapse = navController::popBackStack,
+                viewModel = playbackViewModel,
+            )
+        }
+
+        composable(Destination.Settings.route) {
+            SettingsScreen(
+                onBack = navController::popBackStack,
+                onLoggedOut = {
+                    navController.navigate(Destination.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
+        }
+    }
+}

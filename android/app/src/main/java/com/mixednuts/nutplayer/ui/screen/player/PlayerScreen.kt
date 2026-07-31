@@ -1,0 +1,169 @@
+package com.mixednuts.nutplayer.ui.screen.player
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.ui.component.Artwork
+import com.mixednuts.nutplayer.ui.component.EmptyMessage
+import com.mixednuts.nutplayer.ui.component.HighResBadge
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(
+    onCollapse: () -> Unit,
+    viewModel: PlaybackViewModel,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val track = state.currentTrack
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { },
+                navigationIcon = {
+                    IconButton(onClick = onCollapse) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "閉じる")
+                    }
+                },
+            )
+        },
+    ) { inner ->
+        if (track == null) {
+            EmptyMessage("再生中の曲がありません。", Modifier.padding(inner))
+            return@Scaffold
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(inner).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Artwork(
+                url = viewModel.coverUrlOf(track),
+                contentDescription = track.albumTitle,
+                modifier = Modifier.size(280.dp),
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artist.ifBlank { track.albumArtist.value },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (track.quality.isHighResolution) HighResBadge()
+                    // 音源のスペックを示す。端末が実際にこの品質で出力しているかは別
+                    // （多くの端末は 48kHz にリサンプルする）。
+                    Text(
+                        text = qualityLabel(
+                            track.quality.sampleRateHz,
+                            track.quality.bitDepth,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            val positionMs = when (val current = state) {
+                is PlaybackState.Playing -> current.positionMs
+                is PlaybackState.Paused -> current.positionMs
+                else -> 0L
+            }
+            val durationMs = (track.durationSeconds * MILLIS_PER_SECOND).toLong().coerceAtLeast(1L)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f),
+                    onValueChange = { viewModel.seekTo((it * durationMs).toLong()) },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(formatMillis(positionMs), style = MaterialTheme.typography.labelSmall)
+                    Text(formatMillis(durationMs), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = viewModel::skipToPrevious) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = "前の曲")
+                }
+                IconButton(onClick = viewModel::toggle) {
+                    Icon(
+                        imageVector = if (state is PlaybackState.Playing) {
+                            Icons.Filled.Pause
+                        } else {
+                            Icons.Filled.PlayArrow
+                        },
+                        contentDescription = if (state is PlaybackState.Playing) {
+                            "一時停止"
+                        } else {
+                            "再生"
+                        },
+                        modifier = Modifier.size(48.dp),
+                    )
+                }
+                IconButton(onClick = viewModel::skipToNext) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "次の曲")
+                }
+            }
+        }
+    }
+}
+
+private const val MILLIS_PER_SECOND = 1000
+
+private fun qualityLabel(sampleRateHz: Int, bitDepth: Int?): String {
+    val khz = "%.1f".format(sampleRateHz / 1000.0).removeSuffix(".0")
+    return if (bitDepth == null) "${khz}kHz" else "${khz}kHz / ${bitDepth}bit"
+}
+
+private fun formatMillis(millis: Long): String {
+    val total = (millis / MILLIS_PER_SECOND).toInt()
+    return "%d:%02d".format(total / 60, total % 60)
+}

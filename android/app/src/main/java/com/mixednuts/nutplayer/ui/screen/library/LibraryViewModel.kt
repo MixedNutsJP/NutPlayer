@@ -1,0 +1,85 @@
+package com.mixednuts.nutplayer.ui.screen.library
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.result.AppError
+import com.mixednuts.nutplayer.domain.result.AppResult
+import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
+import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+sealed interface LibraryUiState {
+    data object Loading : LibraryUiState
+    data class Ready(
+        val artists: List<Artist>,
+        val albums: List<Album>,
+    ) : LibraryUiState
+}
+
+enum class LibraryTab { ARTISTS, ALBUMS }
+
+@HiltViewModel
+class LibraryViewModel @Inject constructor(
+    observeArtists: ObserveArtistsUseCase,
+    observeAlbums: ObserveAlbumsUseCase,
+    private val syncLibrary: SyncLibraryUseCase,
+) : ViewModel() {
+
+    /**
+     * キャッシュを購読する。ネットワークの成否に関わらず即座に値が来るため、
+     * 起動時に往復を待たずに画面が出る（docs/02-basic-design.md §4.1）。
+     */
+    val state: StateFlow<LibraryUiState> =
+        combine(observeArtists(), observeAlbums(null)) { artists, albums ->
+            LibraryUiState.Ready(artists, albums)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryUiState.Loading)
+
+    private val syncErrorState = MutableStateFlow<AppError?>(null)
+
+    /** 同期の失敗。キャッシュは表示したままバナーで知らせる。 */
+    val syncError: StateFlow<AppError?> = syncErrorState.asStateFlow()
+
+    private val refreshingState = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = refreshingState.asStateFlow()
+
+    private val selectedTabState = MutableStateFlow(LibraryTab.ARTISTS)
+    val selectedTab: StateFlow<LibraryTab> = selectedTabState.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun onTabSelected(tab: LibraryTab) {
+        selectedTabState.value = tab
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            refreshingState.value = true
+            syncErrorState.value = when (val result = syncLibrary()) {
+                is AppResult.Success -> null
+                is AppResult.Failure -> result.error
+            }
+            refreshingState.value = false
+        }
+    }
+
+    fun dismissError() {
+        syncErrorState.value = null
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}

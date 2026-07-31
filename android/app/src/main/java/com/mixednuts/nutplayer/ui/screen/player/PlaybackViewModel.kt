@@ -1,0 +1,72 @@
+package com.mixednuts.nutplayer.ui.screen.player
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.PlaybackQueue
+import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.playback.StreamUrlBuilder
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 再生状態を画面間で共有する ViewModel。
+ *
+ * ミニプレーヤーと再生画面が同じ状態を見る必要があるため、Activity スコープで使う。
+ */
+@HiltViewModel
+class PlaybackViewModel @Inject constructor(
+    private val playbackController: PlaybackController,
+    private val urlBuilder: StreamUrlBuilder,
+) : ViewModel() {
+
+    val state: StateFlow<PlaybackState> = playbackController.state
+    val queue: StateFlow<PlaybackQueue> = playbackController.queue
+
+    private val coverBaseState = MutableStateFlow<String?>(null)
+
+    /** ジャケット URL の組み立てにはサーバ URL の読み出し（suspend）が要るため事前に解決する。 */
+    val coverBase: StateFlow<String?> = coverBaseState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            coverBaseState.value = urlBuilder.coverBase()
+        }
+    }
+
+    fun coverUrlOf(albumId: AlbumId, size: Int = COVER_SIZE): String? {
+        val base = coverBaseState.value ?: return null
+        return "$base/${albumId.value}?size=$size"
+    }
+
+    fun coverUrlOf(album: Album): String? =
+        if (album.hasArtwork) coverUrlOf(album.id) else null
+
+    fun coverUrlOf(track: Track): String? =
+        if (track.hasArtwork) coverUrlOf(track.albumId) else null
+
+    fun toggle() {
+        if (state.value is PlaybackState.Playing) {
+            playbackController.pause()
+        } else {
+            playbackController.play()
+        }
+    }
+
+    fun skipToNext() = playbackController.skipToNext()
+
+    fun skipToPrevious() = playbackController.skipToPrevious()
+
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    private companion object {
+        const val COVER_SIZE = 512
+    }
+}

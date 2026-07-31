@@ -1,47 +1,56 @@
 package com.mixednuts.nutplayer
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.compose.rememberNavController
+import com.mixednuts.nutplayer.ui.navigation.NutPlayerNavHost
+import com.mixednuts.nutplayer.ui.theme.NutPlayerTheme
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             NutPlayerTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { inner ->
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(inner).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("NutPlayer", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            "ビルド設定のみ。データ層と再生サービスはこれから。",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+                RequestNotificationPermission()
+                NutPlayerNavHost(navController = rememberNavController())
             }
         }
     }
 }
 
+/**
+ * 再生通知に必要な権限を要求する。
+ *
+ * API 33 以降は POST_NOTIFICATIONS が実行時権限になっており、
+ * 拒否されると MediaSession の通知が出ない（再生自体は動く）。
+ */
 @Composable
-fun NutPlayerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(), content = content)
+private fun RequestNotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    NotificationPermissionEffect()
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun NotificationPermissionEffect() {
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* 拒否されても再生は継続する。通知が出ないだけ。 */ }
+
+    LaunchedEffect(Unit) {
+        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 }
