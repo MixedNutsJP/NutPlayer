@@ -54,7 +54,9 @@ Android クライアント **NutPlayer** と サーバ **nutplayer-api** の唯�
 ## 2. 認証（会員制）
 
 本システムは**会員のみが利用できる**。未認証のリクエストは全て 401 を返す。
-アカウントの発行・停止は NutBox 側で行い、NutPlayer に登録機能は持たない。
+アカウントの発行・停止は **NutStream 側の管理 CLI** で行い、NutPlayer に登録機能は持たない。
+NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証情報では入れない
+（2026-07-31 サーバ側 ADR-0009 による。API の形状には影響しない）。
 
 ### 2.1 トークン方式
 
@@ -158,10 +160,12 @@ Android クライアント **NutPlayer** と サーバ **nutplayer-api** の唯�
 
 ### 2.7 実装上の注意
 
-- NutBox の `users` テーブルを参照してよいが、**セッション Cookie は使わない**
+- 資格情報は NutStream 独自のストア（`music.accounts`）で完結させ、
+  NutBox の `users` テーブルは**参照しない**。**セッション Cookie も使わない**
 - 既存の `/api/media/token` → `/api/m/s/<token>` 経路は Referer・player_key・
   `no-store`・5秒ルールでネイティブクライアントを弾く設計のため**流用しない**
-- パスワード検証は NutBox と同じハッシュ方式に合わせる
+- パスワードのハッシュ方式は NutStream 側で選定する（現行 Werkzeug scrypt）。
+  **認証バックエンドはクライアントから不可視**であり、差し替えても本契約は変わらない
 - `/api/v1/stream/{id}` も認証必須。**トークンをクエリ文字列に載せないこと**
   （nginx のアクセスログに残る）。`Authorization` ヘッダで受ける
 

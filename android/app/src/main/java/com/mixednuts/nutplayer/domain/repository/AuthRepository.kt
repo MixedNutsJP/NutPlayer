@@ -7,7 +7,7 @@ import com.mixednuts.nutplayer.domain.result.AppResult
 import kotlinx.coroutines.flow.Flow
 
 /**
- * 会員認証。アカウントの発行と停止は NutBox 側の責務のため、
+ * 会員認証。アカウントの発行と停止はサーバ側の責務のため、
  * 登録やパスワード再設定は持たない（docs/adr/0008）。
  */
 interface AuthRepository {
