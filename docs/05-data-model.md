@@ -48,6 +48,7 @@ Room に永続化するのは **`TrackEntity` のみ**。
 @JvmInline value class TrackId(val value: Long)
 @JvmInline value class AlbumId(val value: String)
 @JvmInline value class ArtistName(val value: String)
+@JvmInline value class SeriesName(val value: String)
 
 // domain/model/AudioCodec.kt
 enum class AudioCodec { FLAC, MP3, UNKNOWN }
@@ -73,7 +74,7 @@ data class Track(
     val albumId: AlbumId,
     val albumTitle: String,
     val albumArtist: ArtistName, // 集約キー
-    val series: String,          // 第1階層フォルダ名
+    val series: SeriesName,      // 第1階層フォルダ名
     val discNumber: Int?,
     val trackNumber: Int?,
     val durationSeconds: Double,
@@ -86,7 +87,7 @@ data class Album(
     val id: AlbumId,
     val title: String,
     val albumArtist: ArtistName,
-    val series: String,
+    val series: SeriesName,
     val year: Int?,
     val trackCount: Int,
     val discCount: Int,
@@ -97,15 +98,47 @@ data class Album(
 // domain/model/Artist.kt
 data class Artist(
     val name: ArtistName,
-    val series: String,
+    val series: SeriesName,      // 代表値。複数シリーズに跨る場合は MIN が入る
     val albumCount: Int,
     val trackCount: Int,
 )
+
+// domain/model/Series.kt
+data class Series(
+    val name: SeriesName,
+    val albumCount: Int,
+    val trackCount: Int,
+    val artistCount: Int,
+    /** 代表アーティスト。artistCount が 1 のときだけ「唯一のアーティスト」を意味する。 */
+    val representativeArtist: ArtistName,
+) {
+    /** 配下が1組だけならその名前。複数なら null。判定規則をここに一本化する。 */
+    val soleArtist: ArtistName? get() = representativeArtist.takeIf { artistCount == 1 }
+}
+
+// domain/model/AlbumFilter.kt
+sealed interface AlbumFilter {
+    data object All : AlbumFilter
+    data class ByArtist(val artist: ArtistName) : AlbumFilter
+    data class BySeries(val series: SeriesName) : AlbumFilter
+}
 ```
 
 `albumArtist` を `ArtistName` 型にしているのは、`artist`（実演者）との
 取り違えをコンパイル時に防ぐため。実測で `artist` は 210 種に散り、
-`album_artist` は 72 種。**一覧に使うのは後者**（→ [ADR-0003](adr/0003-aggregate-by-albumartist.md)）。
+`album_artist` は 71 種。**一覧に使うのは後者**（→ [ADR-0003](adr/0003-aggregate-by-albumartist.md)）。
+
+`series` も v2 で `SeriesName` に型付けした。一覧のキー・絞り込み引数・route の引数と、
+`ArtistName` と同格の識別子になったため（§1.3）。
+
+**絞り込みは nullable 引数を並べず `AlbumFilter` で受ける。**
+`observeAlbums(albumArtist: ArtistName?, series: SeriesName?)` にすると
+「両方指定」という意味のない組み合わせが型として作れてしまう（[06 §1.5](06-coding-standards.md)）。
+DAO 側は `(:p IS NULL OR col = :p)` のままで、Repository 実装が `when` で翻訳する。
+
+`Series.soleArtist` を計算プロパティにしているのは、「配下が1組かどうか」の判定を
+**1か所に集めるため**。一覧の副題の出し分けとシリーズ詳細のチップ行の有無が
+同じ規則から決まる（→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。
 
 ---
 
@@ -167,9 +200,19 @@ data class ArtistProjection(
     val albumCount: Int,
     val trackCount: Int,
 )
+
+data class SeriesProjection(
+    val series: String,
+    val representativeArtist: String,   // MIN(album_artist)
+    val artistCount: Int,               // COUNT(DISTINCT album_artist)
+    val albumCount: Int,                // COUNT(DISTINCT album_id)
+    val trackCount: Int,
+)
 ```
 
 Room の射影は `Any` を使わず専用クラスで受ける。
+**射影の中では `series` も `albumArtist` も生の `String`** のままにし、
+`value class` への変換は Mapper が行う（§5 の方針どおり、境界で変換する）。
 
 ---
 
@@ -255,9 +298,12 @@ data class UserDto(
 | `TrackId(Long)` | `id: Long` | `id: Long` | value class は Mapper で剥がす |
 | `AlbumId(String)` | `album_id: String` | `album_id` | 内容依存の安定 ID |
 | `ArtistName(String)` | `album_artist: String` | `album_artist` | |
+| `SeriesName(String)` | `series: String` | `series` | **Entity と DTO は `String` 据え置き**。境界で変換する |
 | `AudioQuality`（複合） | `codec` / `sample_rate` / `bit_depth` / `channels` / `bitrate` | 同左 | Entity では平坦化 |
 | `Album`（導出） | `AlbumProjection` | `AlbumDto` | クライアントは射影を使う |
 | `Artist`（導出） | `ArtistProjection` | `ArtistDto` | 同上 |
+| `Series`（導出） | `SeriesProjection` | **対応なし** | 端末側の集約のみ。サーバに問い合わせない |
+| `AlbumFilter`（sealed） | DAO の nullable 引数2つ | — | Repository 実装が `when` で翻訳 |
 | `Track.durationSeconds` | `duration: Double` | `duration` | 秒。UI 側で整形 |
 | `isHighResolution`（算出） | 保持しない | 保持しない | `AudioQuality` が計算する |
 
@@ -294,16 +340,37 @@ data class UserDto(
 |---|---|---|
 | アクセストークン / リフレッシュトークン | EncryptedSharedPreferences | Room に置かない。バックアップ対象外（`allowBackup=false`） |
 | `User` | 保持しない | 起動時に `GET /auth/me` で取り直す。古い権限で動かないため |
-| `AudioEffectConfig` | DataStore | v1 では保存と読み出しのみ。再生には反映しない |
+| `EffectSettings` | DataStore | 端末ごとの好み。サーバと同期しない |
 
-`AudioEffectConfig` は JSON 文字列として1キーに格納する。
-バンド数が可変で、将来エフェクトの種類が増えるため、
-Preferences のキーを効果ごとに切らない。
+`EffectSettings` は JSON 文字列として1キーに格納する。
+効果ごとに Preferences のキーを切ると、種類が増えるたびにキーが増えて
+「どれが有効か」の判断が散らばるため。
 
 ```
 key: "audio_effect_config"
-value: {"effects":[{"type":"equalizer","enabled":false,"bands":[...]}]}
+value: {
+  "schema": 2,
+  "vefx": "CHORUS", "vefx_depth": 0.6,
+  "eq_low_db": 3.0, "eq_low_mid_db": 0.0, "eq_hi_mid_db": 2.0, "eq_hi_db": 3.0,
+  "filter": 0.0, "volume": 1.0
+}
 ```
+
+**キーは v1 から据え置く。** v1 は UI が無効で `update()` を呼ぶ経路が存在せず、
+**実データが1件も書かれていない**ため移行対象がない。
+新キーを切ると使われない孤児キーが残るだけになる。
+
+読み出しの規則（[ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)）:
+
+| 状況 | 挙動 |
+|---|---|
+| `schema` が一致しない | `EffectSettings.Default` を返す |
+| JSON が壊れている | 同上（`runCatching {}.getOrElse {}` で受ける。例外を投げない） |
+| **`vefx` が未知の文字列** | **その項目だけ `OFF` に落とし、EQ / Filter / Volume は保持する** |
+| 値が範囲外 | `value class` の `of()` ファクトリがクランプする |
+
+未知の `vefx` で全体を捨てないのは、将来 `"ECHO"` を保存した版から旧版に戻したときに
+**EQ 設定まで消えないようにする**ため（前方互換）。これはテストで固定する。
 
 ---
 
@@ -313,3 +380,8 @@ value: {"effects":[{"type":"equalizer","enabled":false,"bands":[...]}]}
 - v1 の間は破壊的変更を許容し、`fallbackToDestructiveMigration()` を使う。
   キャッシュに過ぎず、失っても `/sync` で再取得できるため
 - v1 リリース後は `Migration` を明示的に書く
+
+**v2 の series 対応ではスキーマを変えていない。**
+`TrackEntity` には既に `Index(["series"])` があり、集約クエリを1本足すだけで済んだ。
+version は 1 のまま、スキーマ JSON の再出力もマイグレーションも不要
+（→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。

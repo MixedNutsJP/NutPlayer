@@ -13,9 +13,11 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 ├── NutPlayerApp.kt
 ├── MainActivity.kt
 ├── domain/
-│   ├── model/       Ids, Track, Album, Artist, AudioQuality, AudioCodec, PlaybackQueue
+│   ├── model/       Ids, Track, Album, Artist, Series, AlbumFilter,
+│   │                AudioQuality, AudioCodec, PlaybackQueue
 │   ├── auth/        Session, User, Credentials, Permission
-│   ├── audio/       AudioEffectConfig, EqualizerSettings, EqualizerBand   ← 箱
+│   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
+│   │                GainDb, EffectAmount, FilterPosition, PlayVolume
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
 │   │                AudioEffectRepository
 │   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut
@@ -30,12 +32,21 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   └── fake/        FakeLibraryRepository, FakeAuthRepository
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackState
-│   └── effect/      AudioEffectController, NoOpAudioEffectController        ← 箱
-├── ui/              theme/, navigation/, component/,
-│                    screen/{splash,serversetup,login,library,album,player,settings}
+│   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
+│       │            EffectSettingsBus, EffectSettingsApplier, PcmCodec
+│       └── dsp/     Biquad*, EqualizerStage, FilterStage, HeadroomEstimator,
+│                    EffectChain, DelayLine, Lfo, vefx/*
+│                    ★ media3 も android も import しない純 Kotlin
+├── ui/              theme/, navigation/{Destination, RouteArgument, NavHost},
+│                    component/, screen/{splash,serversetup,login,library,
+│                    series,artist,album,player,settings,effect}
 └── di/              NetworkModule, DatabaseModule, RepositoryModule,
-                     PlaybackModule, AuthModule, AudioEffectModule
+                     PlaybackModule, AuthModule, AudioEffectModule, ImageModule
 ```
+
+`playback/effect/dsp/` を純 Kotlin に保つのは、**端末なしのユニットテストで
+DSP を固定できる状態を維持するため**（[06 §7.4](06-coding-standards.md)）。
+media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory` だけ。
 
 ---
 
@@ -45,8 +56,9 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 classDiagram
     class LibraryRepository {
         <<interface>>
+        +observeSeries() Flow~List~Series~~
         +observeArtists() Flow~List~Artist~~
-        +observeAlbums(ArtistName?) Flow~List~Album~~
+        +observeAlbums(AlbumFilter) Flow~List~Album~~
         +observeTracks(AlbumId) Flow~List~Track~~
         +getTrack(TrackId) AppResult~Track~
         +sync() AppResult~SyncSummary~
@@ -112,7 +124,8 @@ inline fun <T> AppResult<T>.getOrNull(): T?
 
 ### 3.2 model
 
-定義は [05. データモデル](05-data-model.md) §2 を参照。追加で再生キューを持つ。
+定義は [05. データモデル](05-data-model.md) §2 を参照。
+v2 で `SeriesName` / `Series` / `AlbumFilter` を追加した。追加で再生キューを持つ。
 
 ```kotlin
 data class PlaybackQueue(
@@ -177,40 +190,68 @@ UseCase:
 `LogOutUseCase` は revoke 送信に加え、**ライブラリキャッシュと音声キャッシュを破棄**する。
 会員でなくなった端末に曲目を残さないため。
 
-### 3.4 audio（EQ / FX の箱）
+### 3.4 audio（EQ / FX）
 
-v1 では値を保持するだけで再生には反映しない。→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)
+構成は beatmania IIDX の VEFX に倣う（→ [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)）。
+係数と信号処理は [07. オーディオ DSP](07-audio-dsp.md)。
 
 ```kotlin
-// domain/audio/EqualizerSettings.kt
-data class EqualizerBand(
-    val centerFrequencyHz: Int,
-    val gainMillibel: Int,          // 単位はミリベル。AudioEffect の慣例に合わせる
-)
+// 値域を型で守る。private コンストラクタ + of() でクランプし、
+// 範囲外を型として作れなくする（復元時に例外を投げない）。
+@JvmInline value class GainDb        private constructor(val decibels: Float)  // ±12
+@JvmInline value class EffectAmount  private constructor(val value: Float)     // 0..1
+@JvmInline value class FilterPosition private constructor(val value: Float)    // -1..+1、0 がバイパス
+@JvmInline value class PlayVolume    private constructor(val value: Float)     // 0..1
 
+// List ではなく固定4フィールド。バンド構成は設計定数であり、
+// List だと「3バンドの設定」「Low が2回」が型として作れてしまう。
 data class EqualizerSettings(
-    val enabled: Boolean,
-    val bands: List<EqualizerBand>,
-    val presetName: String?,
-)
-
-sealed interface AudioEffect {
-    data class Equalizer(val settings: EqualizerSettings) : AudioEffect
-    data class BassBoost(val strengthPermille: Int) : AudioEffect     // 0..1000
-    data class Reverb(val preset: ReverbPreset) : AudioEffect
+    val low: GainDb, val lowMid: GainDb, val hiMid: GainDb, val hi: GainDb,
+) {
+    val isFlat: Boolean
+    companion object { val Flat: EqualizerSettings }
 }
 
-enum class ReverbPreset { NONE, SMALL_ROOM, MEDIUM_ROOM, LARGE_ROOM, MEDIUM_HALL, LARGE_HALL, PLATE }
+sealed interface Vefx {
+    data object Off    : Vefx     // VEFX / EQ / Filter をすべてバイパス（A/B 比較用）
+    data object EqOnly : Vefx     // VEFX 段だけバイパス
 
-data class AudioEffectConfig(val effects: List<AudioEffect>) {
-    companion object { val Disabled: AudioEffectConfig = AudioEffectConfig(emptyList()) }
+    /** 深さを持つ側の束ね。 */
+    sealed interface Modulated : Vefx { val depth: EffectAmount }
+    data class Chorus(override val depth: EffectAmount)     : Modulated
+    data class Flanger(override val depth: EffectAmount)    : Modulated
+    data class Distortion(override val depth: EffectAmount) : Modulated
+    data class Compressor(override val depth: EffectAmount) : Modulated
+    data class Gargle(override val depth: EffectAmount)     : Modulated
+}
+
+data class EffectSettings(
+    val vefx: Vefx,
+    val equalizer: EqualizerSettings,
+    val filter: FilterPosition,
+    val playVolume: PlayVolume,
+) {
+    companion object { val Default: EffectSettings }
 }
 
 interface AudioEffectRepository {
-    fun observeConfig(): Flow<AudioEffectConfig>
-    suspend fun update(config: AudioEffectConfig)
+    fun observeSettings(): Flow<EffectSettings>
+    suspend fun update(settings: EffectSettings)
 }
 ```
+
+設計上の判断:
+
+| 判断 | 理由 |
+|---|---|
+| **深さを各バリアントの中に持たせる**（`VefxSelection(kind, depth)` にしない） | 「`Off` なのに深さ 70%」という無意味な状態を型として作れなくなる（[06 §1.5](06-coding-standards.md)） |
+| `presetName` を持たない | 値とプリセット名が食い違う状態を作れてしまう。**プリセット名は値からの派生**として UI 層で解決する（一致しなければ「カスタム」） |
+| ECHO / REVERB を `Vefx` に含めない | 「選べるのに効かない」が型の上で正当な状態になってしまう（→ [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)） |
+| `Off` と `EqOnly` の意味を分ける | `Off` を全段バイパスにすると**加工前との A/B 比較スイッチ**になる |
+
+`Vefx` の一覧を UI に出すための `enum class VefxKind` は **ui 層に置く**。
+domain に列挙を持ち込まず、`Vefx ↔ VefxKind` の変換は ui 層の Mapper が持つ。
+`when` の網羅性は両方向で効く。
 
 ### 3.5 text
 
@@ -225,12 +266,14 @@ object TextNormalizer {
 
 ```kotlin
 interface LibraryRepository {
+    fun observeSeries(): Flow<List<Series>>
     fun observeArtists(): Flow<List<Artist>>
-    fun observeAlbums(albumArtist: ArtistName?): Flow<List<Album>>
+    fun observeAlbums(filter: AlbumFilter): Flow<List<Album>>
     fun observeTracks(albumId: AlbumId): Flow<List<Track>>
     suspend fun getTrack(id: TrackId): AppResult<Track>
     /** 差分同期。成功時は反映件数を返す。 */
     suspend fun sync(): AppResult<SyncSummary>
+    suspend fun clearCache()
 }
 
 data class SyncSummary(val updatedCount: Int, val deletedCount: Int)
@@ -254,14 +297,20 @@ data class AppSettings(
 `AppSettings` にトークン本体を載せないのは、UI 層へ秘匿値を流さないため。
 再生層は `TokenStore` から直接読む。
 
+`observeAlbums` が **nullable 引数ではなく `AlbumFilter` を取る**のは、
+`(albumArtist: ArtistName?, series: SeriesName?)` にすると
+「両方指定」という意味のない組み合わせが型として作れてしまうため（[06 §1.5](06-coding-standards.md)）。
+SQL 側の `(:p IS NULL OR col = :p)` という都合を domain に漏らさない。
+
 ### 3.7 usecase
 
 1ユースケース1クラス。`operator fun invoke` で呼び出す。
 
 | クラス | シグネチャ |
 |---|---|
+| `ObserveSeriesUseCase` | `operator fun invoke(): Flow<List<Series>>` |
 | `ObserveArtistsUseCase` | `operator fun invoke(): Flow<List<Artist>>` |
-| `ObserveAlbumsUseCase` | `operator fun invoke(albumArtist: ArtistName?): Flow<List<Album>>` |
+| `ObserveAlbumsUseCase` | `operator fun invoke(filter: AlbumFilter = AlbumFilter.All): Flow<List<Album>>` |
 | `GetAlbumDetailUseCase` | `operator fun invoke(albumId: AlbumId): Flow<List<Track>>` |
 | `SyncLibraryUseCase` | `suspend operator fun invoke(): AppResult<SyncSummary>` |
 | `PlayAlbumUseCase` | `suspend operator fun invoke(albumId: AlbumId, startAt: TrackId?): AppResult<Unit>` |
@@ -370,21 +419,44 @@ interface TrackDao {
                COUNT(DISTINCT COALESCE(disc_no, 1)) AS discCount,
                MAX(has_art) AS hasArtwork,
                MAX(sample_rate) AS maxSampleRate, MAX(bit_depth) AS maxBitDepth
-        FROM tracks GROUP BY album_id ORDER BY album_artist, album
+        FROM tracks
+        WHERE (:albumArtist IS NULL OR album_artist = :albumArtist)
+          AND (:series      IS NULL OR series       = :series)
+        GROUP BY album_id
+        ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE
     """)
-    fun observeAlbums(): Flow<List<AlbumProjection>>
+    fun observeAlbums(albumArtist: String?, series: String?): Flow<List<AlbumProjection>>
 
     @Query("""
         SELECT album_artist AS albumArtist, MIN(series) AS series,
                COUNT(DISTINCT album_id) AS albumCount, COUNT(*) AS trackCount
-        FROM tracks GROUP BY album_artist ORDER BY album_artist
+        FROM tracks GROUP BY album_artist ORDER BY album_artist COLLATE NOCASE
     """)
     fun observeArtists(): Flow<List<ArtistProjection>>
+
+    @Query("""
+        SELECT series                       AS series,
+               MIN(album_artist)            AS representativeArtist,
+               COUNT(DISTINCT album_artist) AS artistCount,
+               COUNT(DISTINCT album_id)     AS albumCount,
+               COUNT(*)                     AS trackCount
+        FROM tracks GROUP BY series ORDER BY series COLLATE NOCASE
+    """)
+    fun observeSeries(): Flow<List<SeriesProjection>>
 
     @Upsert suspend fun upsertAll(tracks: List<TrackEntity>)
     @Query("DELETE FROM tracks WHERE id IN (:ids)") suspend fun deleteByIds(ids: List<Long>)
 }
 ```
+
+`MIN(album_artist)` は `observeArtists()` の `MIN(series)` と同じ形で、
+**「1組のときだけ意味を持つ代表値」**。この条件は `Series.soleArtist` が型の外に漏らさず担保する。
+
+`observeAlbums` の絞り込みが nullable 2引数なのは SQL の都合。
+domain には `AlbumFilter` で出し、`LibraryRepositoryImpl` の `when` が翻訳する（§3.6）。
+
+**series の集約でスキーマは変わらない。** `TrackEntity` には既に `Index(["series"])` があり、
+version は 1 のまま、マイグレーションも不要。
 
 ```kotlin
 @Database(entities = [TrackEntity::class], version = 1, exportSchema = true)
@@ -405,7 +477,13 @@ class AlbumProjectionMapper {
 class ArtistProjectionMapper {
     fun toDomain(projection: ArtistProjection): Artist
 }
+class SeriesProjectionMapper {
+    fun toDomain(projection: SeriesProjection): Series
+}
 ```
+
+射影は `String` で受け、`SeriesName` / `ArtistName` への変換は Mapper が行う
+（[05 §5](05-data-model.md) の「境界で変換する」方針）。
 
 ### 4.3 preference
 
@@ -428,12 +506,19 @@ class SessionStore(context: Context) {
     fun clear()
 }
 
-/** EQ / FX 設定の永続化。v1 は保存と読み出しのみで再生には影響しない。 */
-class AudioEffectDataStore(private val dataStore: DataStore<Preferences>) {
-    fun observe(): Flow<AudioEffectConfig>
-    suspend fun update(config: AudioEffectConfig)
+/**
+ * EQ / FX 設定の永続化。JSON 文字列を1キーに格納する（→ 05 §7）。
+ * 壊れた値・未知のスキーマは Default に落とし、例外を投げない。
+ */
+class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, private val json: Json) {
+    fun observe(): Flow<EffectSettings>
+    suspend fun update(settings: EffectSettings)
 }
 ```
+
+保存形式の前方互換規則（**未知の `vefx` は `OFF` に落とし、EQ / Filter / Volume は保持する**）は
+[05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
+旧版に戻したときに EQ 設定まで消えないようにするため。
 
 ### 4.4 repository 実装
 
@@ -606,48 +691,67 @@ class MediaItemFactory(private val urlBuilder: StreamUrlBuilder) {
 ジャケットのサイズは `CoverSize`（`128` / `512` / `original`）で受ける。
 サーバはこの3値以外を 422 で弾くため、`Int` で持つと不正な値がコンパイルを通ってしまう。
 
-### 5.6 AudioEffectController（EQ / FX の箱）
+### 5.6 オーディオエフェクト処理系
 
-**v1 では No-Op 実装のみを置き、再生パイプラインには何も挟まない。**
-将来の実装で `PlaybackService` と DI 以外を書き換えずに済ませるための差し込み口。
+方式は Media3 の `AudioProcessor` による自前 DSP
+（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md)）。
+**係数と信号処理の詳細は [07. オーディオ DSP](07-audio-dsp.md)**。本節はクラス設計に絞る。
 
-```kotlin
-interface AudioEffectController {
-    /** ExoPlayer の audioSessionId を受け取る。0 は無効値。 */
-    fun attach(audioSessionId: Int)
-    fun apply(config: AudioEffectConfig)
-    fun release()
-}
+#### クラス構成
 
-/** v1 の実装。何もしない。 */
-class NoOpAudioEffectController : AudioEffectController {
-    override fun attach(audioSessionId: Int) = Unit
-    override fun apply(config: AudioEffectConfig) = Unit
-    override fun release() = Unit
-}
+| クラス | 責務 |
+|---|---|
+| `EffectRenderersFactory` | `DefaultRenderersFactory` を継承し `buildAudioSink()` を override。`DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(processor))` を返す |
+| `NutEffectAudioProcessor` | `BaseAudioProcessor` を継承。**media3 に触れる唯一のクラス**。`PcmCodec` で `ByteBuffer` を剥がし、`EffectChain` に渡す |
+| `PcmCodec` | `ByteBuffer` ↔ `FloatArray`（int16 LE / float32）。`java.nio` のみ依存でテスト可能 |
+| `EffectSettingsBus` | **唯一のスレッド境界**。内部は `val ref = AtomicReference<EffectSettings>`。`publish` と `current` だけ |
+| `EffectSettingsApplier` | `AudioEffectRepository.observeSettings()` を collect して `bus.publish` する。`start()` のみ公開 |
+| `dsp/EffectChain` ほか | 純 Kotlin の DSP。**media3 も android も import しない** |
+
+`EffectSettingsBus` にインターフェースを切らないのは、実装が1つでテストでは実物を
+そのまま使えるため。**1メソッドの委譲しかしない抽象は持たない**（§2.1）。
+
+#### `AudioEffectController` は削除した
+
+v1 に置いていた `AudioEffectController` / `NoOpAudioEffectController` は削除する。
+
+- `attach(audioSessionId)` は方式 A 専用。方式 B では `audioSessionId` を使わない
+- `release()` も不要。処理器のライフサイクルは `DefaultAudioSink` が握り、
+  `player.release()` が `AudioProcessor.reset()` まで届く
+- 残る `apply(config)` は `AtomicReference.set` の委譲でしかない
+- 抽象の目的（A か B かを隠す）は方式が決まった時点で消滅した
+
+結果として `PlaybackService` から `audioEffectController` の注入・`onDestroy` の1行・
+`onAudioSessionIdChanged` の `Player.Listener` ブロックが消え、
+**サービスがエフェクトを一切知らなくなる**。
+方式 B における正しい姿で、音の加工はレンダラの内側の話であってサービスの関心事ではない。
+
+外れた見込みの記録は [ADR-0009 その後](adr/0009-reserve-audio-effect-seam.md) と
+[ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md)。
+
+#### 設定が届く経路
+
+```
+AudioEffectViewModel → AudioEffectRepository（DataStore）
+                             ↓ observeSettings
+                       EffectSettingsApplier      ← NutPlayerApp.onCreate() から start
+                             ↓ publish
+                       EffectSettingsBus（AtomicReference）
+                             ↓ current()          ← オーディオスレッドが1バッファ1回だけ読む
+                       NutEffectAudioProcessor
 ```
 
-`PlaybackService` は `Player.Listener.onAudioSessionIdChanged` で
-`attach` を呼ぶだけにしておく。実装が No-Op なら何も起きない。
+`EffectSettingsApplier` を `PlaybackService` ではなく Application から起動するのは、
+**サービスが動いていない間の設定変更を取り逃さない**ため。
+方式 B ではサービスがエフェクトを知る必要がない。
 
-将来の選択肢は2つあり、**どちらを採ってもこのインターフェースの内側で収まる**。
+#### 実装上の落とし穴
 
-| 実装方式 | 内容 | 長所 / 短所 |
-|---|---|---|
-| A. `android.media.audiofx` | `Equalizer` / `BassBoost` / `PresetReverb` を `audioSessionId` に接続 | 実装が軽い / バンド数・効きが端末依存 |
-| B. Media3 `AudioProcessor` | `RenderersFactory` を差し替え、自前 DSP をチェーンに挟む | 端末非依存で完全制御 / DSP を自前実装 |
-
-B に備え、`RenderersFactory` も DI で供給する形にしておく。
-
-```kotlin
-// PlaybackModule
-@Provides fun provideRenderersFactory(@ApplicationContext context: Context): RenderersFactory =
-    DefaultRenderersFactory(context)   // 将来ここを差し替えて AudioProcessor を挿入する
-```
-
-`ExoPlayer.Builder(context, renderersFactory)` で受け取ること。
-**v1 でここを `ExoPlayer.Builder(context)` にすると、後から挿入する際に
-サービスの組み立てを書き換える必要が生じる。**
+| 項目 | 内容 |
+|---|---|
+| **`isActive()` は常に `true`** | media3 は `configure()` 直後に評価し、false ならそのストリームの間ずっと処理器を外す。**再生中に EQ を有効にしても効かなくなる**。バイパスは内部の高速パスで表現する |
+| 非対応形式 | `AudioFormat.NOT_SET` を返す。`UnhandledAudioFormatException` を投げると**再生自体が失敗する** |
+| スレッド | オーディオスレッドで**ロックを取らない・割り当てをしない・I/O を呼ばない**（§8） |
 
 ---
 
@@ -657,15 +761,36 @@ B に備え、`RenderersFactory` も DI で供給する形にしておく。
 
 ```kotlin
 sealed interface Destination {
+    val route: String
+
     data object Splash : Destination
     data object ServerSetup : Destination
     data object Login : Destination
     data object Library : Destination
+    data class SeriesDetail(val series: SeriesName) : Destination
+    data class ArtistDetail(val artistName: ArtistName) : Destination
     data class AlbumDetail(val albumId: AlbumId) : Destination
     data object Player : Destination
     data object Settings : Destination
+    data object AudioEffect : Destination
 }
 ```
+
+**route に載る可変引数はすべて `RouteArgumentCodec` を通す。**
+`ArtistName` の `μ's`、`SeriesName` の `V.A. / Various` のように
+スラッシュや記号を含む値があり、生で埋めると画面が開かない。
+`AlbumId` も例外にしない（→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+
+```kotlin
+// ui/navigation/RouteArgument.kt — android.* を import しない（テスト可能に保つ）
+object RouteArgumentCodec {
+    fun encode(value: String): String   // java.util.Base64 URL-safe / パディング無し
+    fun decode(encoded: String): String
+}
+```
+
+引数は `NavBackStackEntry` から手で読まず、**ViewModel の `SavedStateHandle` 経由**で取る
+（`requireNotNull(savedStateHandle.get<String>(ARG)) { "..." }`。`!!` を使わない）。
 
 起動時の振り分けは `RootViewModel` が担う。**画面側でセッション判定をしない。**
 
@@ -681,10 +806,48 @@ sealed interface RootUiState {
 | Splash | `RootUiState` | `RestoreSessionUseCase`, `SettingsRepository` |
 | ServerSetup | `Editing(url)` / `Verifying` / `Failed(error)` | `SettingsRepository` |
 | **Login** | `Idle` / `Submitting` / `Failed(error)` | `LogInUseCase` |
-| Library | `Loading` / `Ready(artists, albums)` / `Failed` | `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `SyncLibraryUseCase` |
+| Library | `Loading` / `Ready(series, artists, albums)` / `Failed` | `ObserveSeriesUseCase`, `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `SyncLibraryUseCase` |
+| **SeriesDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(BySeries)` |
+| **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)` |
 | AlbumDetail | `Loading` / `Ready(album, tracks)` / `Failed` | `GetAlbumDetailUseCase`, `PlayAlbumUseCase` |
 | Player | `PlaybackState` をそのまま利用 | `PlaybackConnection` |
-| Settings | `Ready(user, settings)` | `ObserveSessionUseCase`, `LogOutUseCase`, `SettingsRepository` |
+| Settings | `Ready(user, settings, effectSummary)` | `ObserveSessionUseCase`, `LogOutUseCase`, `SettingsRepository`, `AudioEffectRepository` |
+| **AudioEffect** | `Ready(settings, lastDepth, presetLabel)` | `AudioEffectRepository`, `EffectSettingsBus` |
+
+#### Library のタブ
+
+```kotlin
+enum class LibraryTab(val label: String) {
+    ARTISTS("アーティスト"), ALBUMS("アルバム"), SERIES("シリーズ")
+}
+```
+
+ラベルを enum に持たせるのは、`TabRow(selectedTabIndex = tab.ordinal)` で
+**宣言順が表示順を決めている**ため。表示順とラベルを同じ場所に置く方が壊れにくく、
+タブ追加時はコンストラクタ引数が必須なのでコンパイラが漏れを検出する。
+
+`Ready` が3リストを持ち `combine` が3本になるが、**実データは 45 / 71 / 204 行**で
+Room の集約は数ミリ秒。`flatMapLatest(selectedTab)` で遅延購読すると
+タブ切替のたびに `Loading` が挟まるか直前タブが1フレーム残るため採らない。
+アルバムが1万行規模になったら切り替える。
+
+#### SeriesDetail
+
+```kotlin
+data class Ready(val albums: List<Album>) : SeriesDetailUiState {
+    /** 配下のアーティスト。アルバムは album_artist 順に並ぶので distinct で足りる。 */
+    val artists: List<ArtistName> = albums.map { it.albumArtist }.distinct()
+}
+```
+
+**本体はアルバム一覧**とし、アーティストは上部の横スクロールのチップ行にする
+（ボカロ系は12組いるため縦に積むとアルバムが押し出される）。
+
+**チップ行は `artists.size > 1` のときだけ出す。判定は `Ready` の派生プロパティで持つ**
+（§2.1「Composable は状態を生成しない」）。Composable に `if` を書くと画面が状態を解釈する。
+
+チップのタップは**画面内フィルタではなくアーティスト詳細への遷移**にする。
+画面内フィルタにすると `selectedArtist` という可変状態が増え、戻る操作の意味も曖昧になる。
 
 Login 画面の要件:
 
@@ -694,11 +857,35 @@ Login 画面の要件:
 - 429 を受けたら試行回数超過として待機を促す
 - 入力中はボタンを無効化し、二重送信を防ぐ
 
-Settings 画面には、将来のエフェクト設定の置き場として
-「オーディオ効果（準備中）」の項目を**無効状態で**置く。導線を先に決めておくことで、
-実装時に画面構成を変えずに済む。
+#### AudioEffect
 
-共通コンポーネント: `MiniPlayer`, `AlbumCard`, `TrackRow`, `HighResBadge`, `ErrorBanner`。
+Settings の「オーディオ効果」から遷移する。IIDX の意匠は借りず、Material3 の縦1画面。
+
+```
+VEFX の種類（FilterChip）→ 深さスライダー（OFF / EQ ONLY では無効）
+イコライザ 4本（−12 … 0 … +12 dB、中央スナップ）
+Filter（LPF ← バイパス → HPF、中央スナップ。現在値を「LPF 1.2 kHz」等で表示）
+PlayVolume
+プリセット（横スクロールのチップ）／「フラットに戻す」
+```
+
+- **VEFX の OFF が実質のマスタースイッチ**なので、別の ON/OFF スイッチは置かない
+  （`Off` の定義がそのまま A/B 比較になる。§3.4）
+- **縦スライダーにしない。** Material3 に縦 `Slider` が無く、`graphicsLayer` で回転させると
+  当たり判定とアクセシビリティが壊れる
+- **保存は確定時、音への反映は即時。** `onValueChange` で UiState 更新と
+  `EffectSettingsBus.publish`、`onValueChangeFinished` で DataStore へ書く。
+  ドラッグ中に毎フレーム DataStore へ書かない
+- **プリセット名は保存しない。** 現在値をプリセット表と照合してラベルを出し、
+  一致しなければ「カスタム」（§3.4）
+- 種別を切り替えても深さを保つ挙動は `lastDepth` が担う。
+  **UI の記憶であって保存すべき設定ではない**
+
+共通コンポーネント: `MiniPlayer`, `albumItems`, `TrackRow`, `HighResBadge`, `ErrorBanner`。
+
+`albumItems` は `LazyListScope` の拡張として `ui/component/` に置き、
+Library / SeriesDetail / ArtistDetail の3画面で共有する。
+**各画面が自分の `LazyColumn` を持てる**ので、SeriesDetail のチップ行をヘッダに差し込める。
 
 `HighResBadge` は `AudioQuality.isHighResolution` を見て表示する。
 **「音源が HR であること」と「端末が HR で出力していること」は別**なので、
@@ -714,8 +901,14 @@ Player 画面では音源スペック（96kHz/24bit）を表示し、出力の�
 | `AuthModule` | `SessionStore`, `AuthApi`。**認証を付けない** `OkHttpClient`（`@Named("noAuth")`） |
 | `DatabaseModule` | `NutPlayerDatabase`, `TrackDao` |
 | `RepositoryModule` | `@Binds` で実装をインターフェースへ束ねる |
-| `PlaybackModule` | `SimpleCache`（`@Singleton`）, `RenderersFactory`, `PlayerDataSourceFactory`, `PlaybackConnection` |
-| `AudioEffectModule` | `AudioEffectController` を `NoOpAudioEffectController` に bind |
+| `PlaybackModule` | `SimpleCache`（`@Singleton`）, `PlayerDataSourceFactory`, `PlaybackConnection` |
+| `AudioEffectModule` | `RenderersFactory` を `EffectRenderersFactory` として供給 |
+| `ImageModule` | `ImageLoader`（認証付き `OkHttpClient` を Coil へ渡す） |
+
+`RenderersFactory` は v1 では `PlaybackModule` にあったが、v2 で
+**エフェクト専用の関心事**になった（`EffectRenderersFactory` が処理器を注入して組み立てる）。
+再生一般のモジュールに置くと `PlaybackModule` が `playback/effect/` の中身を知ることになるため、
+`AudioEffectModule` へ移す。
 
 OkHttpClient を2種類に分ける理由は §4.1 のとおり。
 リフレッシュ要求自体に `Authenticator` が効くと無限再帰する。
@@ -739,20 +932,35 @@ Retrofit のベース URL は生成時に固定される。サーバ変更を再
 | Mapper のループ | `Dispatchers.Default`（2,035 件の変換） |
 | `MediaController` 操作 | **メインスレッド必須**。`PlaybackConnection` が保証する |
 | UseCase | 呼び出し元のコンテキストを尊重し、内部で切り替えない |
+| **オーディオスレッド**（`AudioProcessor.queueInput`） | **割り当て・ロック・I/O を禁止**。設定は `AtomicReference` 1本で受ける |
+
+オーディオスレッドで `Mutex` / `synchronized` を取ると、優先度の低いスレッドに
+待たされてバッファアンダーラン（音飛び）になる。
+配列やオブジェクトを作れば GC のポーズがそのまま音飛びになる。
+詳細と対処は [07 §9](07-audio-dsp.md)、規約は [06 §7](06-coding-standards.md)。
 
 ---
 
-## 9. v1 で作らないもの
+## 9. まだ作らないもの
 
 検索・プレイリスト・オフライン DL・トランスコード・会員登録。
 ただし `TrackEntity` に正規化列を持たせてあるため、検索は DAO のクエリ追加だけで実装できる。
 
-### 箱だけ用意するもの
+エフェクトのうち **ECHO / REVERB / REVERB EX** は v2 で見送った。
+遅延線が MB 級になり、品質を耳で追い込む工程が要るため
+（→ [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)）。
+追加時の手順は [07 §10](07-audio-dsp.md) に書いてある。
 
-| 対象 | v1 で置くもの | 将来の追加範囲 |
-|---|---|---|
-| EQ / FX | `domain/audio` のモデル、`AudioEffectRepository`、`AudioEffectController`（No-Op）、`RenderersFactory` の DI 供給、Settings の無効項目 | 実装クラスを1つ書いて `AudioEffectModule` の bind を差し替える。**他レイヤは変更不要** |
+### v1 の「箱」がどう役立ったか（記録）
 
-この配置により、EQ 実装時に触るのは
-`playback/effect/` の新規クラスと `AudioEffectModule` の1行、
-そして Settings 画面の項目を有効化する箇所だけになる。
+v1 では EQ / FX の差し込み口だけを置いた（→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)）。
+v2 で実装した結果を残す。**先回りの抽象が常に報われるとは限らない**という記録として。
+
+| v1 で置いたもの | 結果 |
+|---|---|
+| `RenderersFactory` の DI 供給 | **効いた。** `ExoPlayer.Builder(context, renderersFactory)` の1引数を先に払っていたため、サービスの組み立てを書き換えずに済んだ |
+| `AudioEffectController`（No-Op） | **効かなかった。** `attach(audioSessionId)` が方式 A 専用の形で、削除することになった |
+| `domain/audio` のモデル | **効かなかった。** ミリベル・permille という単位が `audiofx` に寄っており、作り直した |
+| Settings の無効項目 | 効いた。導線の位置は変えずに済んだ |
+
+**抽象は「形」（どこに何を挿すか）には効き、「値」（単位や値域）には効かない。**

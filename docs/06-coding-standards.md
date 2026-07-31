@@ -74,6 +74,23 @@ play(albumId)   // ← 型が違う
 
 `value class` なので実行時のオーバーヘッドは無い。
 
+#### 画面遷移の引数は必ず符号化する
+
+route に載る文字列は `ArtistName` の `μ's`、`SeriesName` の `V.A. / Various` のように
+アポストロフィ・スラッシュ・日本語を含む。**スラッシュは route のセグメントを割る。**
+
+```kotlin
+// NG: 値によって画面が開かない
+override val route: String = "artist/${artistName.value}"
+
+// OK
+override val route: String = "artist/${RouteArgumentCodec.encode(artistName.value)}"
+```
+
+**生値を埋めてよい引数は作らない。** 例外を1つでも残すと、引数を足すたびに
+「これは安全か」を判断することになり、判断が要る規則は必ず破られる
+（→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+
 ### 1.4 失敗は例外ではなく型で返す
 
 ```kotlin
@@ -206,9 +223,23 @@ grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
 
 # 危険な null 解除
 grep -rn '!!' app/src --include=*.kt
+
+# DSP の Android / media3 依存（端末なしテストの前提を守る）
+grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/playback/effect/dsp
+
+# route への生値の展開（ADR-0010）
+grep -rn 'route.*\${.*\.value}' app/src/main/java/com/mixednuts/nutplayer/ui/navigation
 ```
 
 いずれも**ヒット 0 件**を基本とする。
+
+オーディオスレッド上の割り当てを目視で確認する補助（ヒットが
+`init` / `configure` 相当のメソッド内に限られること）:
+
+```bash
+grep -rnE "\b(FloatArray|DoubleArray|IntArray|ByteArray)\(" \
+  app/src/main/java/com/mixednuts/nutplayer/playback/effect/dsp
+```
 
 ### `var` の適用範囲と例外
 
@@ -221,3 +252,61 @@ grep -rn '!!' app/src --include=*.kt
 `src/main` を StateFlow に統一しているのは規約遵守のためだけではない。
 画面状態とフォーム入力が同じ仕組みに乗り、
 `data class` の `copy` で「存在しない状態」を作れなくなる利点がある。
+
+---
+
+## 7. オーディオスレッドと DSP
+
+`playback/effect/dsp/` は他と条件が違うため、ここに限定した規則を設ける。
+
+### 7.1 可変状態の持ち方
+
+DSP はフィルタの遅延素子・LFO 位相・エンベロープ値など、**本質的に可変状態の塊**。
+それでも `var` は使わない。
+
+```kotlin
+// NG
+private var phase: Double = 0.0
+
+// OK: val 参照の中身を差し替える（§1.2 の考え方そのもの）
+// 遅延素子はサンプル毎に更新される。オーディオスレッド専有のため同期は不要。
+private val phase = DoubleArray(1)
+```
+
+**1要素のプリミティブ配列の要素書き換えは `var` ではない**（§6 の検査にも掛からない）。
+ただし濫用を防ぐため、以下を条件とする。
+
+| 条件 | 内容 |
+|---|---|
+| 場所 | `playback/effect/dsp/` 配下のみ |
+| 理由 | 宣言の直上にコメントで明記する |
+| 命名 | 裸の添字を避け、**状態ごとに小さなクラスを切る**（`BiquadState` / `DelayLine` / `Lfo` / `EnvelopeFollower` / `GainRamp`） |
+
+### 7.2 割り当てをしない
+
+**オーディオスレッドで配列やオブジェクトを作らない。GC のポーズがそのまま音飛びになる。**
+
+バッファは**最大構成（`MAX_CHANNELS = 8`、`MAX_SAMPLE_RATE = 192_000`）で
+構築時に1度だけ確保**し、サンプリングレートやチャンネル数が変わっても作り直さない。
+係数の再計算も確保済みの配列に書き込む。
+
+この方針の副産物として、処理器のフィールドがすべて `val` になり `lateinit` も不要になる。
+
+### 7.3 ロックを取らない
+
+オーディオスレッドで `Mutex` / `synchronized` を取ると、
+優先度の低いスレッドに待たされてバッファアンダーラン（音飛び）になる。
+
+設定の受け渡しは `AtomicReference` 1本だけを境界にする。
+`@Volatile var` は §1.2 に反するが、`val ref = AtomicReference<T>` なら
+**`val` のまま安全な公開**が得られる。
+
+### 7.4 Android に依存しない
+
+`playback/effect/dsp/` では `android.*` も `androidx.media3.*` も import しない。
+`domain` が Android に依存しない（§2.4）のと同じ理由で、
+**端末なしのユニットテストで DSP を固定できる状態**を保つため。
+
+media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory` だけにする。
+
+詳細は [07. オーディオ DSP §9](07-audio-dsp.md)。

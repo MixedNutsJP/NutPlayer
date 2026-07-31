@@ -43,6 +43,7 @@ Mapper と UseCase の検証が JVM 上で完結する。
 ### domain
 
 - `model`: 不変（`val` のみ）の値オブジェクト。ID は `value class` で型付け
+- `audio`: エフェクト設定のモデル（IIDX 準拠）
 - `repository`: インターフェース定義のみ。実装を知らない
 - `usecase`: 1ユースケース1クラス。ViewModel から呼ばれる唯一の入口
 - `result`: `AppResult<T>` / `AppError`。例外を投げずに失敗を型で返す
@@ -60,6 +61,9 @@ Mapper と UseCase の検証が JVM 上で完結する。
 - `PlaybackService`: `MediaSessionService`。プレイヤーの所有者
 - `PlaybackConnection`: `MediaController` を保持し、UI へ状態を `StateFlow` で流す
 - `MediaItemFactory` / `StreamUrlBuilder` / `PlayerDataSourceFactory`
+- `effect`: `AudioProcessor` と設定の受け渡し。
+  配下の `effect/dsp` は **media3 も android も import しない純 Kotlin**にして、
+  端末なしでテストできる状態を保つ（domain が Android に依存しないのと同じ発想）
 
 **プレイヤーを ViewModel ではなく Service に置く**のは、通知・Bluetooth・
 オーディオフォーカス・Android Auto がすべて `MediaSession` 由来で得られるため。
@@ -83,11 +87,17 @@ stateDiagram-v2
     Login --> Library: 認証成功
     Login --> ServerSetup: サーバを変更
 
+    Library --> SeriesDetail: シリーズ選択
+    Library --> ArtistDetail: アーティスト選択
     Library --> AlbumDetail: アルバム選択
+    SeriesDetail --> ArtistDetail: アーティストのチップ
+    SeriesDetail --> AlbumDetail: アルバム選択
+    ArtistDetail --> AlbumDetail: アルバム選択
     Library --> Player: ミニプレーヤー展開
     AlbumDetail --> Player: 再生開始
     Player --> AlbumDetail: 戻る
     Library --> Settings: 設定を開く
+    Settings --> AudioEffect: オーディオ効果
     Settings --> Login: ログアウト
 ```
 
@@ -96,12 +106,20 @@ stateDiagram-v2
 | Splash | セッション判定のみ。表示は一瞬 |
 | ServerSetup | サーバ URL の入力と疎通確認 |
 | **Login** | ユーザ名・パスワード入力。会員のみが通過できる |
-| Library | アーティスト一覧 / アルバム一覧（タブ切替） |
+| Library | シリーズ / アーティスト / アルバムの一覧（タブ切替） |
+| **SeriesDetail** | シリーズ配下のアルバム一覧。**複数アーティストのときだけ**上部にアーティストのチップ行 |
+| **ArtistDetail** | そのアルバムアーティストのアルバム一覧 |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
 | Player | 再生中の曲、シークバー、キュー |
-| Settings | ログアウト、キャッシュ管理、**将来のエフェクト設定の置き場** |
+| Settings | ログアウト、キャッシュ管理、オーディオ効果への導線 |
+| **AudioEffect** | 4バンド EQ・Filter・PlayVolume・VEFX の設定 |
 
-Library / AlbumDetail の下端には常に **ミニプレーヤー**を表示する。
+一覧系（Library / SeriesDetail / ArtistDetail）と AlbumDetail の下端には
+常に **ミニプレーヤー**を表示する。
+
+**シリーズ詳細で単一アーティストのとき中間階層を挟まない**理由は
+[ADR-0011](adr/0011-browse-folders-by-series.md)。45 中 38 が単一アーティストのため、
+素直に3階層にすると「1行しかない一覧」を毎回経由することになる。
 
 ### セッションの扱い
 
@@ -219,31 +237,7 @@ sequenceDiagram
 | `audioCacheLimitBytes` | `Long` | 2 GiB | DataStore |
 | `cellularStreamingEnabled` | `Boolean` | `true` | DataStore |
 | `lastSyncedAt` | `String?` | `null` | DataStore |
-| `audioEffectConfig` | `AudioEffectConfig` | 無効 | DataStore（v1 は読み書きのみで未使用） |
-
----
-
-## 10. オーディオエフェクトの差し込み口
-
-v1 では EQ / FX を実装しないが、**後から構造を壊さずに入れられる位置を確保する**。
-
-```mermaid
-graph LR
-    R["LibraryRepository<br/>(曲データ)"] --> P[PlaybackConnection]
-    P --> S[PlaybackService]
-    S --> E[ExoPlayer]
-    EC["AudioEffectController<br/><b>v1: No-Op</b>"] -.->|attach audioSessionId| E
-    RF["RenderersFactory<br/><b>v1: Default</b>"] -.->|将来 AudioProcessor 挿入| E
-```
-
-確保する2箇所:
-
-1. **`AudioEffectController`** — `ExoPlayer` の `audioSessionId` を受け取り、
-   OS の `android.media.audiofx`（Equalizer / BassBoost / PresetReverb）を適用する口
-2. **`RenderersFactory`** — Media3 の `AudioProcessor` チェーンで自前 DSP を挟む口
-
-どちらを採るかは実装時に決められる。v1 は前者を No-Op、後者を `DefaultRenderersFactory`
-にしておく。詳細は [ADR-0009](adr/0009-reserve-audio-effect-seam.md)。
+| `effectSettings` | `EffectSettings` | フラット / VEFX OFF | DataStore（JSON 1キー） |
 
 ---
 
@@ -269,3 +263,50 @@ M3 までは `debug` ソースセットの `RepositoryModule` でフェイクを
 **M4（2026-08-01）でサーバが稼働したため、`RepositoryModule` を `src/main` に一本化した。**
 debug / release とも実装を bind する。フェイクは `src/test` から使い続ける
 （→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md) 「その後」）。
+
+---
+
+## 10. オーディオエフェクト
+
+v2 で実装した。方式は **Media3 の `AudioProcessor` による自前 DSP**
+（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md)）。
+構成は beatmania IIDX の VEFX に倣う
+（→ [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)）。
+
+### 再生パイプライン上の位置
+
+```mermaid
+graph LR
+    S[PlaybackService] --> E[ExoPlayer]
+    RF[EffectRenderersFactory] -->|buildAudioSink| AS[DefaultAudioSink]
+    E --> AS
+    AS -->|setAudioProcessors| AP[NutEffectAudioProcessor]
+    AP --> AT[AudioTrack]
+```
+
+音の加工は**レンダラの内側**で完結する。`PlaybackService` はエフェクトを一切知らない。
+
+### 設定の流れ
+
+```mermaid
+graph LR
+    VM[AudioEffectViewModel] -->|update| RP[AudioEffectRepository]
+    RP -->|DataStore| RP
+    RP -->|observeSettings| AP2[EffectSettingsApplier]
+    AP2 -->|publish| BUS["EffectSettingsBus<br/>AtomicReference"]
+    BUS -.->|1バッファ1回だけ読む| PROC[NutEffectAudioProcessor]
+```
+
+`EffectSettingsApplier` は `NutPlayerApp` から起動する。`PlaybackService` に持たせると
+**サービスが動いていない間の設定変更を取り逃す**（[07 §9](07-audio-dsp.md)）。
+
+`AtomicReference` 1本だけをスレッド境界にするのは、
+**オーディオスレッドでロックを取ると音飛びになる**ため。
+
+### 信号連鎖
+
+```
+VEFX（1種類だけ） → EQ（4バンド） → Filter → プリアンプ×PlayVolume → クランプ
+```
+
+係数の式・定数・順序の根拠は [07. オーディオ DSP](07-audio-dsp.md)。

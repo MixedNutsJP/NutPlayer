@@ -35,15 +35,19 @@ Android スマートフォンから快適に再生する。市販のサブスク
 - 再生（バックグラウンド再生、通知コントロール、Bluetooth 操作、シーク）
 - ライブラリのローカルキャッシュ（起動毎の全件取得を避ける）
 
-### v1 では「箱」だけ作るもの
+### v2 で追加（2026-08-01）
 
-将来の実装時に構造を壊さずに済むよう、**差し込み口だけ先に確保する**。
-
-| 機能 | v1 で用意するもの |
+| 機能 | 内容 |
 |---|---|
-| **イコライザ / エフェクト** | `AudioEffectController` インターフェースと No-Op 実装、`RenderersFactory` の差し替え口（→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)） |
+| **シリーズ（フォルダ）表示** | 第1階層フォルダ 45 件の一覧とシリーズ詳細（→ [ADR-0011](adr/0011-browse-folders-by-series.md)） |
+| **アーティスト詳細** | 一覧のタップでそのアーティストのアルバムへ |
+| **イコライザ / エフェクト** | 4バンド EQ・Filter・PlayVolume・VEFX 5種を自前 DSP で実装（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md) / [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)、[07. オーディオ DSP](07-audio-dsp.md)） |
 
-### v1 に含まない（将来）
+v1 では EQ / FX の**差し込み口だけ**を確保していた
+（→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)）。
+その見込みのうち何が当たり何が外れたかは ADR-0012 に記録している。
+
+### v1 / v2 に含まない（将来）
 
 | 機能 | 見送り理由 |
 |---|---|
@@ -122,14 +126,31 @@ VPN は必須ではない。サーバは既に公開 HTTPS を持つため、外
 形式       FLAC 約1,760 / MP3 約270
 平均       47.9 MB/曲、平均ビットレート 約1.4 Mbps（約 640MB/時）
 ハイレゾ   330 曲 (16%)   96/24: 230、48/24: 67、44.1/24: 32、88.2/24: 1
-階層       第1階層 44（シリーズ） → 第2階層 199 → 曲
-集約       album_artist 72種 / artist 210種 / album 199種
+集約       series 45 / album_artist 71 / album_id 204
 ジャケット 埋め込み PICTURE（最大 2MB 程度）。画像ファイルは実質存在しない
 ```
 
+集約の数値は **2026-08-01 にサーバ API から全件取得して再計測したもの**。
+タグ整備前の NAS 側スキャンでは「階層 44 / album_artist 72 / album 199」だった。
+差分はタグ整備でアルバム名を補完・統一した結果であり、
+`album_id` は内容から導出される（[04 §4](04-api-design.md)）ため、
+アルバム名が変われば ID の粒度も変わる。
+
 **`artist` が 210 種に散る**のは、楽曲ごとの実演者が
 「星井美希 (長谷川明子), 高槻やよい (仁後真耶子), …」のような連名で入るため。
-アーティスト一覧は `album_artist`（72種）で構成する。
+アーティスト一覧は `album_artist` で構成する（→ [ADR-0003](adr/0003-aggregate-by-albumartist.md)）。
+
+### series の分布（フォルダ表示の設計根拠）
+
+```
+複数の album_artist を含む series は 45 中 7 つだけ
+  ラブライブ 10 / ボカロ系 12 / THE IDOLM@STER 3
+  AKB48・BEMANI・欅坂46・Various 各2
+残り 38 は album_artist と1対1
+```
+
+この偏りが「シリーズ詳細を1画面にまとめる」判断の根拠になっている
+（→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。
 
 ---
 

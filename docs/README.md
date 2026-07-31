@@ -12,6 +12,7 @@
 | 04 | [API 設計](04-api-design.md) | クライアントとサーバの契約 |
 | 05 | [データモデル](05-data-model.md) | domain / entity / dto の3表現と対応 |
 | 06 | [コーディング規約](06-coding-standards.md) | 型規約・クラス設計原則・命名 |
+| 07 | [オーディオ DSP](07-audio-dsp.md) | EQ / Filter / VEFX の信号処理と係数 |
 | — | [ADR](adr/) | 設計判断とその根拠 |
 
 ## 担当分界
