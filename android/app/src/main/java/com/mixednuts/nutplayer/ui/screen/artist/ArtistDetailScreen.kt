@@ -1,7 +1,9 @@
 package com.mixednuts.nutplayer.ui.screen.artist
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,6 +55,8 @@ fun ArtistDetailScreen(
             )
         },
         bottomBar = bottomBar,
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         when (val current = state) {
             ArtistDetailUiState.Loading -> LoadingIndicator(Modifier.padding(inner))

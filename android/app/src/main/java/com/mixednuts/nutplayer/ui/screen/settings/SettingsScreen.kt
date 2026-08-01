@@ -2,8 +2,10 @@ package com.mixednuts.nutplayer.ui.screen.settings
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -54,6 +56,8 @@ fun SettingsScreen(
                 },
             )
         },
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         val current = state
         if (current == null) {

@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -105,6 +107,8 @@ fun PlaylistDetailScreen(
             )
         },
         bottomBar = bottomBar,
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         Column(modifier = Modifier.fillMaxSize().padding(inner)) {
             when (current) {

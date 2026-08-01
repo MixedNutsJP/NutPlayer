@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +53,8 @@ fun AudioEffectScreen(
                 },
             )
         },
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         Column(
             modifier = Modifier

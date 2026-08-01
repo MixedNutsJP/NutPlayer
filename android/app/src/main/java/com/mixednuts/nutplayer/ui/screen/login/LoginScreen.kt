@@ -2,10 +2,12 @@ package com.mixednuts.nutplayer.ui.screen.login
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +41,8 @@ fun LoginScreen(
         if (state.status is LoginStatus.Succeeded) onLoggedIn()
     }
 
-    Scaffold { inner ->
+    // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { inner ->
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -330,9 +330,10 @@ grep -rn "\bvar \b" app/src/main --include=*.kt \
 grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
 
 # contentWindowInsets を渡していない Scaffold（§5.5）
-# Scaffold を持つファイル数と、safeDrawing を渡しているファイル数が一致すること
+# 「Scaffold(」だけを探すと `Scaffold { inner -> }`（末尾ラムダのみ）を取り逃す。
+# 実際に Login / ServerSetup がこの形で書かれており、一度見落とした。
 comm -23 \
-  <(grep -rl "Scaffold(" app/src/main --include=*.kt | sort) \
+  <(grep -rlE "\bScaffold\s*[({]" app/src/main --include=*.kt | sort) \
   <(grep -rl "contentWindowInsets = WindowInsets.safeDrawing" app/src/main --include=*.kt | sort)
 
 # 危険な null 解除

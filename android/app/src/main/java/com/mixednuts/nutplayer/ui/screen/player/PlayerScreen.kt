@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -89,6 +91,8 @@ fun PlayerScreen(
                 },
             )
         },
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         if (track == null) {
             EmptyMessage("再生中の曲がありません。", Modifier.padding(inner))

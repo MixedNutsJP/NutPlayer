@@ -2,8 +2,10 @@ package com.mixednuts.nutplayer.ui.screen.library
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +92,8 @@ fun LibraryScreen(
             )
         },
         bottomBar = bottomBar,
+        // 既定の systemBars は displayCutout を含まない（docs/06 §5.5、adr/0020）。
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { inner ->
         Column(modifier = Modifier.fillMaxSize().padding(inner)) {
             // 通信に失敗してもキャッシュは表示したままにする。
