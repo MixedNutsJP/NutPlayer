@@ -24,6 +24,12 @@
 **[server-side-claude-prompt.md](server-side-claude-prompt.md)** を使う
 （`04-api-design.md` を添付すること）。
 
+不具合の報告は依頼書を分ける。契約は変わらないので `04-api-design.md` の添付は不要。
+
+| 依頼書 | 内容 |
+|---|---|
+| [server-side-claude-prompt-scanner-fix.md](server-side-claude-prompt-scanner-fix.md) | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ |
+
 ## 関連ディレクトリ
 
 | パス | 内容 |
