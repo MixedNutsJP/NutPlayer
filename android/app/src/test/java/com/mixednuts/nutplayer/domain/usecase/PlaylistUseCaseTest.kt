@@ -6,6 +6,7 @@ import com.mixednuts.nutplayer.data.fake.FakePlaylistRepository
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -21,8 +22,11 @@ private class RecordingPlaybackController : PlaybackController {
     val queued = MutableStateFlow<List<Track>>(emptyList())
     val startIndexes = MutableStateFlow<List<Int>>(emptyList())
 
+    private val modeFlow = MutableStateFlow(PlaybackMode.Default)
+
     override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState.Idle)
     override val queue: StateFlow<PlaybackQueue> = MutableStateFlow(PlaybackQueue(emptyList(), 0))
+    override val mode: StateFlow<PlaybackMode> = modeFlow
 
     override suspend fun setQueue(tracks: List<Track>, startIndex: Int) {
         queued.value = tracks
@@ -34,6 +38,9 @@ private class RecordingPlaybackController : PlaybackController {
     override fun seekTo(positionMs: Long) = Unit
     override fun skipToNext() = Unit
     override fun skipToPrevious() = Unit
+    override fun setMode(mode: PlaybackMode) {
+        modeFlow.value = mode
+    }
     override suspend fun stopAndClear() = Unit
 }
 

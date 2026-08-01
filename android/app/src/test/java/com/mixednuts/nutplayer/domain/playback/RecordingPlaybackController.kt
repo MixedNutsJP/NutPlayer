@@ -16,9 +16,11 @@ class RecordingPlaybackController : PlaybackController {
 
     private val stateFlow = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
     private val queueFlow = MutableStateFlow(PlaybackQueue.Empty)
+    private val modeFlow = MutableStateFlow(PlaybackMode.Default)
 
     override val state: StateFlow<PlaybackState> = stateFlow.asStateFlow()
     override val queue: StateFlow<PlaybackQueue> = queueFlow.asStateFlow()
+    override val mode: StateFlow<PlaybackMode> = modeFlow.asStateFlow()
 
     override suspend fun setQueue(tracks: List<Track>, startIndex: Int) {
         queueFlow.value = PlaybackQueue(tracks, startIndex)
@@ -34,6 +36,11 @@ class RecordingPlaybackController : PlaybackController {
     override fun skipToNext() = Unit
 
     override fun skipToPrevious() = Unit
+
+    // 本番は player へ書いて読み戻すが、ここでは即座に反映する。
+    override fun setMode(mode: PlaybackMode) {
+        modeFlow.value = mode
+    }
 
     override suspend fun stopAndClear() {
         queueFlow.value = PlaybackQueue.Empty

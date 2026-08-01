@@ -4,12 +4,14 @@ import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
 import com.mixednuts.nutplayer.data.file.AndroidDocumentGateway
+import com.mixednuts.nutplayer.data.repository.PlaybackModeRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.PlaylistRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.SettingsRepositoryImpl
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.file.DocumentGateway
+import com.mixednuts.nutplayer.domain.repository.PlaybackModeRepository
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.time.Clock
@@ -54,6 +56,12 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindPlaylistRepository(impl: PlaylistRepositoryImpl): PlaylistRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlaybackModeRepository(
+        impl: PlaybackModeRepositoryImpl,
+    ): PlaybackModeRepository
 
     @Binds
     @Singleton

@@ -13,8 +13,10 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 import com.mixednuts.nutplayer.di.ApplicationScope
+import com.mixednuts.nutplayer.domain.repository.PlaybackModeRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +43,8 @@ import javax.inject.Singleton
 class PlaybackConnection @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mediaItemFactory: MediaItemFactory,
+    private val modeRepository: PlaybackModeRepository,
+    private val modeMapper: PlaybackModeMapper,
     @ApplicationScope private val scope: CoroutineScope,
 ) : PlaybackController {
 
@@ -49,9 +54,18 @@ class PlaybackConnection @Inject constructor(
     private val playbackQueue = MutableStateFlow(PlaybackQueue.Empty)
     override val queue: StateFlow<PlaybackQueue> = playbackQueue.asStateFlow()
 
+    private val playbackMode = MutableStateFlow(PlaybackMode.Default)
+    override val mode: StateFlow<PlaybackMode> = playbackMode.asStateFlow()
+
     /** MediaController は非同期生成のため、初回アクセスで待ち合わせる。 */
     private val controllerDeferred = CompletableDeferred<MediaController>()
     private val connectMutex = Mutex()
+
+    init {
+        // モードボタンは再生していないときも出るので、接続を待たずに保存値を出す。
+        // 接続後は publish() が player の実値で上書きする。
+        scope.launch { playbackMode.value = modeRepository.observe().first() }
+    }
 
     private suspend fun controller(): MediaController {
         if (!controllerDeferred.isCompleted) {
@@ -68,6 +82,9 @@ class PlaybackConnection @Inject constructor(
         future.addListener(
             {
                 val controller = future.get()
+                // 保存済みのモードを player へ流し込んでから listener を付ける。
+                // 先に付けると、既定値のままの publish() が保存値を上書きしてしまう。
+                applyMode(controller, playbackMode.value)
                 controller.addListener(PlayerObserver(controller))
                 controllerDeferred.complete(controller)
             },
@@ -95,6 +112,19 @@ class PlaybackConnection @Inject constructor(
     override fun skipToNext() = onMain { it.seekToNextMediaItem() }
 
     override fun skipToPrevious() = onMain { it.seekToPreviousMediaItem() }
+
+    override fun setMode(mode: PlaybackMode) {
+        // サービスが未接続でもボタンの表示は即時に変える。
+        // 接続後は publish() が player から読み戻すので、値は最終的に一致する。
+        playbackMode.value = mode
+        scope.launch { modeRepository.save(mode) }
+        onMain { applyMode(it, mode) }
+    }
+
+    private fun applyMode(controller: MediaController, mode: PlaybackMode) {
+        controller.shuffleModeEnabled = mode.shuffleEnabled
+        controller.repeatMode = modeMapper.toMedia3(mode.repeat)
+    }
 
     override suspend fun stopAndClear() {
         val controller = controller()
@@ -146,6 +176,17 @@ class PlaybackConnection @Inject constructor(
             val current = playbackQueue.value
             if (current.tracks.isNotEmpty() && index != current.currentIndex) {
                 playbackQueue.value = current.copy(currentIndex = index)
+            }
+
+            // 通知・Bluetooth・Android Auto からの変更もここで拾う（docs/adr/0019 決定3）。
+            // onEvents は再生位置の更新でも来るので、**変わったときだけ**保存する。
+            val fromPlayer = modeMapper.toDomain(
+                shuffleEnabled = controller.shuffleModeEnabled,
+                repeatMode = controller.repeatMode,
+            )
+            if (fromPlayer != playbackMode.value) {
+                playbackMode.value = fromPlayer
+                scope.launch { modeRepository.save(fromPlayer) }
             }
         }
     }

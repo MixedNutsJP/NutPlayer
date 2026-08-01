@@ -17,6 +17,15 @@ interface PlaybackController {
 
     val queue: StateFlow<PlaybackQueue>
 
+    /**
+     * シャッフルとリピートの組。
+     *
+     * 接続が済むまでは保存値、接続後は player の実値を流す。
+     * **player を正とすることで、通知や Bluetooth からの変更も同じ経路で拾える**
+     * （docs/adr/0019 決定3）。
+     */
+    val mode: StateFlow<PlaybackMode>
+
     /** キューを差し替えて [startIndex] から再生を開始する。 */
     suspend fun setQueue(tracks: List<Track>, startIndex: Int)
 
@@ -29,6 +38,8 @@ interface PlaybackController {
     fun skipToNext()
 
     fun skipToPrevious()
+
+    fun setMode(mode: PlaybackMode)
 
     /** ログアウト時に再生を止めてキューを捨てる。 */
     suspend fun stopAndClear()
