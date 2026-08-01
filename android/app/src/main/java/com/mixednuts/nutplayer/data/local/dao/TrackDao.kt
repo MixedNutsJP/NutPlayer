@@ -94,4 +94,8 @@ interface TrackDao {
      */
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun findByIds(ids: List<Long>): List<TrackEntity>
+
+    /** 全曲。M3U の照合とフォルダツリーの材料（docs/08）。 */
+    @Query("SELECT * FROM tracks ORDER BY rel_path COLLATE NOCASE, title COLLATE NOCASE")
+    fun observeAll(): Flow<List<TrackEntity>>
 }

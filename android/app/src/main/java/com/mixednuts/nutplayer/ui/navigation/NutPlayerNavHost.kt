@@ -3,6 +3,9 @@ package com.mixednuts.nutplayer.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -24,6 +27,10 @@ import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
 import com.mixednuts.nutplayer.ui.screen.series.SeriesDetailScreen
 import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
 import com.mixednuts.nutplayer.ui.screen.playlist.PlaylistDetailScreen
+import com.mixednuts.nutplayer.ui.screen.playlist.rememberM3uPickers
+import com.mixednuts.nutplayer.ui.screen.playlist.TransferResultDialog
+import com.mixednuts.nutplayer.ui.screen.playlist.PlaylistTransferViewModel
+import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.ui.screen.settings.SettingsScreen
 
 @Composable
@@ -91,13 +98,21 @@ fun NutPlayerNavHost(
         }
 
         composable(Destination.Library.route) {
+            val transfer: PlaylistTransferViewModel = hiltViewModel()
+            val transferState by transfer.state.collectAsStateWithLifecycle()
+            val pickers = rememberM3uPickers(
+                onOpen = transfer::onFileChosenForImport,
+                onCreate = {},
+            )
+
+            TransferResultDialog(transferState, transfer::onResultHandled)
+
             LibraryScreen(
                 onSeriesClick = { navController.navigate(Destination.SeriesDetail(it).route) },
                 onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 onPlaylistClick = { navController.navigate(Destination.PlaylistDetail(it).route) },
-                // インポートは段6で配線する。今は押しても何も起きない。
-                onImportPlaylistClick = {},
+                onImportPlaylistClick = pickers.openFile,
                 onSettingsClick = { navController.navigate(Destination.Settings.route) },
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
@@ -127,10 +142,28 @@ fun NutPlayerNavHost(
                 },
             ),
         ) {
+            val transfer: PlaylistTransferViewModel = hiltViewModel()
+            val transferState by transfer.state.collectAsStateWithLifecycle()
+
+            // 「どのプレイリストを書き出すか」は保存先を選ぶ間だけ覚えておく。
+            var exporting by remember { mutableStateOf<Playlist?>(null) }
+            val pickers = rememberM3uPickers(
+                onOpen = {},
+                onCreate = { target ->
+                    exporting?.let { transfer.onFileChosenForExport(it.id, it.name, target) }
+                    exporting = null
+                },
+            )
+
+            TransferResultDialog(transferState, transfer::onResultHandled)
+
             PlaylistDetailScreen(
                 onBack = navController::popBackStack,
-                // 書き出しは段6で配線する。
-                onExportClick = {},
+                onExportClick = { playlist ->
+                    exporting = playlist
+                    // 既定のファイル名は非同期に決まる。返ってから保存画面を出す。
+                    transfer.suggestFileName(playlist.id, pickers.createFile)
+                },
                 bottomBar = miniPlayer,
             )
         }

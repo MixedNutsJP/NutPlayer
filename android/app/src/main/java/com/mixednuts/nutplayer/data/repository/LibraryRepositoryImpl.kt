@@ -65,6 +65,9 @@ class LibraryRepositoryImpl @Inject constructor(
     override fun observeTracks(albumId: AlbumId): Flow<List<Track>> =
         trackDao.observeByAlbum(albumId.value).map(entityMapper::toDomain)
 
+    override fun observeAllTracks(): Flow<List<Track>> =
+        trackDao.observeAll().map { entities -> entities.map(entityMapper::toDomain) }
+
     override suspend fun getTrack(id: TrackId): AppResult<Track> {
         val cached = trackDao.findById(id.value)
         if (cached != null) {

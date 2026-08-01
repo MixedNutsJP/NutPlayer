@@ -34,6 +34,12 @@ interface LibraryRepository {
 
     fun observeTracks(albumId: AlbumId): Flow<List<Track>>
 
+    /**
+     * 全曲。**M3U の照合とフォルダツリーの組み立てに使う**。
+     * 実測 2,035 曲なので、まとめて読んでも問題にならない。
+     */
+    fun observeAllTracks(): Flow<List<Track>>
+
     suspend fun getTrack(id: TrackId): AppResult<Track>
 
     /** 前回同期以降の差分を取り込む。 */

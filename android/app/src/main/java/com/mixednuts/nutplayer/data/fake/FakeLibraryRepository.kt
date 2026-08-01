@@ -93,6 +93,8 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
             .sortedWith(compareBy({ it.discNumber ?: 1 }, { it.trackNumber ?: 0 }))
     }
 
+    override fun observeAllTracks(): Flow<List<Track>> = tracks
+
     override suspend fun getTrack(id: TrackId): AppResult<Track> {
         val track = tracks.value.firstOrNull { it.id == id }
         return if (track == null) {

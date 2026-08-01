@@ -280,7 +280,10 @@ grep -rn 'route.*\${.*\.value}' app/src/main/java/com/mixednuts/nutplayer/ui/nav
 grep -rn "^import android"   app/src/main/java/com/mixednuts/nutplayer/data/m3u   app/src/main/java/com/mixednuts/nutplayer/domain/playlist   app/src/main/java/com/mixednuts/nutplayer/domain/folder
 
 # SAF の Uri が data/file の外へ漏れていないか（§2.4）
-grep -rn "android.net.Uri" app/src/main --include=*.kt   | grep -v "data/file/"
+# コメントと、Media3 が Uri を要求する playback 層は除く。
+# 「SAF で選ばれたファイルを Uri として解釈するのは data/file だけ」が守りたい規則で、
+# Media3 の setArtworkUri(Uri) は避けようがない。
+grep -rn "android\.net\.Uri" app/src/main --include=*.kt   | grep -vE ':\s*(//|\*|/\*)'   | grep -vE '/(data/file|playback)/'
 ```
 
 いずれも**ヒット 0 件**を基本とする。
