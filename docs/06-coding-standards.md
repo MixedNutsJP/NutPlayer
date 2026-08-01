@@ -280,7 +280,7 @@ private val phase = DoubleArray(1)
 |---|---|
 | 場所 | `playback/effect/dsp/` 配下のみ |
 | 理由 | 宣言の直上にコメントで明記する |
-| 命名 | 裸の添字を避け、**状態ごとに小さなクラスを切る**（`BiquadState` / `DelayLine` / `Lfo` / `EnvelopeFollower` / `GainRamp`） |
+| 命名 | 裸の添字を避け、**状態ごとに小さなクラスを切る**（`BiquadState` / `DelayLine` / `Lfo` / `EnvelopeFollower` / `OutputLimiter`） |
 
 ### 7.2 割り当てをしない
 

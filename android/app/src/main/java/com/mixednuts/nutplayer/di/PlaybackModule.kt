@@ -5,13 +5,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.RenderersFactory
 import com.mixednuts.nutplayer.data.preference.SettingsDataStore
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.playback.PlaybackConnection
-import com.mixednuts.nutplayer.playback.effect.AudioEffectController
-import com.mixednuts.nutplayer.playback.effect.NoOpAudioEffectController
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -53,19 +49,6 @@ object PlaybackModule {
         )
     }
 
-    /**
-     * 将来 AudioProcessor チェーンを挟むための差し込み口（docs/adr/0009）。
-     *
-     * ここを DI 経由にしておかないと、EQ を入れる際に PlaybackService の
-     * 組み立てを書き換える必要が生じる。
-     */
-    @Provides
-    @Singleton
-    @UnstableApi
-    fun provideRenderersFactory(
-        @ApplicationContext context: Context,
-    ): RenderersFactory = DefaultRenderersFactory(context)
-
     /** プロセス全体で生きるスコープ。再生操作の投げ込み先。 */
     @Provides
     @Singleton
@@ -83,11 +66,4 @@ abstract class PlaybackBindsModule {
     @Singleton
     @UnstableApi
     abstract fun bindPlaybackController(impl: PlaybackConnection): PlaybackController
-
-    /** v1 は No-Op。実装を入れるときはこの1行を差し替えるだけでよい（docs/adr/0009）。 */
-    @Binds
-    @Singleton
-    abstract fun bindAudioEffectController(
-        impl: NoOpAudioEffectController,
-    ): AudioEffectController
 }

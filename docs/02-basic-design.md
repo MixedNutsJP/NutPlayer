@@ -112,7 +112,7 @@ stateDiagram-v2
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
 | Player | 再生中の曲、シークバー、キュー |
 | Settings | ログアウト、キャッシュ管理、オーディオ効果への導線 |
-| **AudioEffect** | 4バンド EQ・Filter・PlayVolume・VEFX の設定 |
+| **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
 
 一覧系（Library / SeriesDetail / ArtistDetail）と AlbumDetail の下端には
 常に **ミニプレーヤー**を表示する。
@@ -306,7 +306,10 @@ graph LR
 ### 信号連鎖
 
 ```
-VEFX（1種類だけ） → EQ（4バンド） → Filter → プリアンプ×PlayVolume → クランプ
+効果量（各パラメータへ掛かる係数。信号段ではない）
+VEFX（1種類だけ） → EQ（4バンド） → Filter → リミッター → 波形整形
 ```
 
 係数の式・定数・順序の根拠は [07. オーディオ DSP](07-audio-dsp.md)。
+**出力音量は持たない**（→ [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md)）。
+端末の音量ボタンと役割が重複し、「音が小さい」ときにどちらを疑うか分からなくなるため。

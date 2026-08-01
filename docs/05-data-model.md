@@ -349,12 +349,26 @@ data class UserDto(
 ```
 key: "audio_effect_config"
 value: {
-  "schema": 2,
+  "schema": 3,
   "vefx": "CHORUS", "vefx_depth": 0.6,
   "eq_low_db": 3.0, "eq_low_mid_db": 0.0, "eq_hi_mid_db": 2.0, "eq_hi_db": 3.0,
-  "filter": 0.0, "volume": 1.0
+  "filter": 0.0, "intensity": 1.0
 }
 ```
+
+`schema` の変遷:
+
+| 版 | 内容 |
+|---|---|
+| 1 | `audiofx` 前提のミリベル形式（実データなし） |
+| 2 | IIDX 準拠へ全面置換（`volume` = 出力音量） |
+| **3** | `volume` → `intensity`（効果量）。→ [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md) |
+
+`schema` に**既定値を持たせない**のが要点。
+kotlinx.serialization は既定値と同じ値のフィールドを書き出さないため、
+`= SCHEMA_VERSION` にすると schema が常に省略され、
+**どんな古いデータでも現行スキーマとして通ってしまう**（実機の保存内容で発覚した）。
+必須にすれば、欠けているデータは復号に失敗して既定へ落ちる。
 
 **キーは v1 から据え置く。** v1 は UI が無効で `update()` を呼ぶ経路が存在せず、
 **実データが1件も書かれていない**ため移行対象がない。
@@ -366,7 +380,7 @@ value: {
 |---|---|
 | `schema` が一致しない | `EffectSettings.Default` を返す |
 | JSON が壊れている | 同上（`runCatching {}.getOrElse {}` で受ける。例外を投げない） |
-| **`vefx` が未知の文字列** | **その項目だけ `OFF` に落とし、EQ / Filter / Volume は保持する** |
+| **`vefx` が未知の文字列** | **その項目だけ `OFF` に落とし、EQ / Filter / 効果量は保持する** |
 | 値が範囲外 | `value class` の `of()` ファクトリがクランプする |
 
 未知の `vefx` で全体を捨てないのは、将来 `"ECHO"` を保存した版から旧版に戻したときに

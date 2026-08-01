@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.repository.AppSettings
+import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveSessionUseCase
+import com.mixednuts.nutplayer.ui.screen.effect.EffectPresets
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,18 +22,25 @@ import javax.inject.Inject
 data class SettingsUiState(
     val session: Session,
     val settings: AppSettings,
+    /** 現在のエフェクト設定の要約。一覧から状態が読めるようにする。 */
+    val effectSummary: String,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     observeSession: ObserveSessionUseCase,
     settingsRepository: SettingsRepository,
+    audioEffectRepository: AudioEffectRepository,
     private val logOut: LogOutUseCase,
 ) : ViewModel() {
 
     val state: StateFlow<SettingsUiState?> =
-        combine(observeSession(), settingsRepository.observeSettings()) { session, settings ->
-            SettingsUiState(session, settings)
+        combine(
+            observeSession(),
+            settingsRepository.observeSettings(),
+            audioEffectRepository.observeSettings(),
+        ) { session, settings, effect ->
+            SettingsUiState(session, settings, EffectPresets.labelFor(effect))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val loggedOutState = MutableStateFlow(false)

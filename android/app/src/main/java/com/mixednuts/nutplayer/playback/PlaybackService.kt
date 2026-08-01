@@ -3,7 +3,6 @@ package com.mixednuts.nutplayer.playback
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
@@ -13,7 +12,6 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.MoreExecutors
-import com.mixednuts.nutplayer.playback.effect.AudioEffectController
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.concurrent.Executors
 import javax.inject.Inject
@@ -31,10 +29,11 @@ class PlaybackService : MediaSessionService() {
     // Hilt のフィールド注入は lateinit var が不可避。docs/06 §1.2 の明示的な例外。
     @Inject lateinit var dataSourceFactory: PlayerDataSourceFactory
 
-    /** 将来 AudioProcessor チェーンを挟むための差し込み口（docs/adr/0009）。 */
+    /**
+     * EQ / FX の AudioProcessor を挿した実装が供給される（docs/adr/0012）。
+     * サービス自身はエフェクトを知らない。音の加工はレンダラの内側の話。
+     */
     @Inject lateinit var renderersFactory: RenderersFactory
-
-    @Inject lateinit var audioEffectController: AudioEffectController
 
     // var を使わずに遅延生成と解放判定を両立させる（docs/06-coding-standards.md §1.2）。
     private val sessionDelegate = lazy { createSession() }
@@ -60,8 +59,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         // 一度も再生されずに破棄された場合、セッションの生成自体を走らせない。
+        // AudioProcessor の解放は player.release() が DefaultAudioSink 経由で届かせる。
         if (sessionDelegate.isInitialized()) {
-            audioEffectController.release()
             mediaSession.player.release()
             mediaSession.release()
         }
@@ -75,15 +74,6 @@ class PlaybackService : MediaSessionService() {
             // ヘッドフォンが抜かれたら止める。無音で流し続けない。
             .setHandleAudioBecomingNoisy(true)
             .build()
-
-        player.addListener(
-            object : Player.Listener {
-                override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                    // v1 の実装は No-Op。EQ を入れるときはここが起点になる。
-                    audioEffectController.attach(audioSessionId)
-                }
-            },
-        )
 
         return MediaSession.Builder(this, player)
             // ジャケットにも認証が要る。既定の BitmapLoader は素の HTTP 接続を使うため

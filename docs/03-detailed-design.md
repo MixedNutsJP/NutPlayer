@@ -17,7 +17,7 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   │                AudioQuality, AudioCodec, PlaybackQueue
 │   ├── auth/        Session, User, Credentials, Permission
 │   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
-│   │                GainDb, EffectAmount, FilterPosition, PlayVolume
+│   │                GainDb, EffectAmount, FilterPosition, EffectIntensity
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
 │   │                AudioEffectRepository
 │   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut
@@ -201,7 +201,7 @@ UseCase:
 @JvmInline value class GainDb        private constructor(val decibels: Float)  // ±12
 @JvmInline value class EffectAmount  private constructor(val value: Float)     // 0..1
 @JvmInline value class FilterPosition private constructor(val value: Float)    // -1..+1、0 がバイパス
-@JvmInline value class PlayVolume    private constructor(val value: Float)     // 0..1
+@JvmInline value class EffectIntensity private constructor(val value: Float)   // 0..1、既定 1.0
 
 // List ではなく固定4フィールド。バンド構成は設計定数であり、
 // List だと「3バンドの設定」「Low が2回」が型として作れてしまう。
@@ -229,8 +229,15 @@ data class EffectSettings(
     val vefx: Vefx,
     val equalizer: EqualizerSettings,
     val filter: FilterPosition,
-    val playVolume: PlayVolume,
+    /** 各パラメータへ掛かる係数。出力音量ではない（→ ADR-0014）。 */
+    val intensity: EffectIntensity,
 ) {
+    /**
+     * 効果量を各パラメータへ畳んだ実効設定。DSP はこれだけを見る。
+     * 畳んだ結果の intensity は Full になるので冪等。
+     */
+    fun resolved(): EffectSettings
+
     companion object { val Default: EffectSettings }
 }
 
@@ -865,12 +872,17 @@ Settings の「オーディオ効果」から遷移する。IIDX の意匠は借
 VEFX の種類（FilterChip）→ 深さスライダー（OFF / EQ ONLY では無効）
 イコライザ 4本（−12 … 0 … +12 dB、中央スナップ）
 Filter（LPF ← バイパス → HPF、中央スナップ。現在値を「LPF 1.2 kHz」等で表示）
-PlayVolume
-プリセット（横スクロールのチップ）／「フラットに戻す」
+効果量（EQ・Filter・VEFX の設定値すべてに掛かる倍率。最上段に置く）
+プリセット（横スクロールのチップ）
+「FX を既定値に戻す」／「イコライザをフラットに戻す」
 ```
 
 - **VEFX の OFF が実質のマスタースイッチ**なので、別の ON/OFF スイッチは置かない
   （`Off` の定義がそのまま A/B 比較になる。§3.4）
+- **トーンを触ったら `EQ ONLY` へ自動で引き上げる。**
+  `Off` は EQ と Filter もバイパスする定義なので、既定状態のままスライダーを動かすと
+  **何も起きない死んだ操作**になる（実機で確認した）。つまみを動かす＝効かせたい、と解釈する。
+  素の音に戻すときは OFF を明示的に選び直す。切り替わったことはチップの選択状態で見える
 - **縦スライダーにしない。** Material3 に縦 `Slider` が無く、`graphicsLayer` で回転させると
   当たり判定とアクセシビリティが壊れる
 - **保存は確定時、音への反映は即時。** `onValueChange` で UiState 更新と
@@ -880,6 +892,19 @@ PlayVolume
   一致しなければ「カスタム」（§3.4）
 - 種別を切り替えても深さを保つ挙動は `lastDepth` が担う。
   **UI の記憶であって保存すべき設定ではない**
+- **効果量は最上段に置く。** EQ・Filter・VEFX すべてに掛かる係数なので、
+  下に置くと「出力音量」に見える（→ [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md)）。
+  何に掛かるかを1行のキャプションで明示する
+- **スライダーの左右に追加の余白を取る。** 実機（SM-F956Q）で
+  **画面端のスワイプが戻るジェスチャーとして拾われ、操作が誤爆する**という指摘を受けた。
+  `Modifier.systemGestureExclusion()` は**採らない**。
+  OS が1辺あたり合計 200 dp までしか除外を受け付けず、
+  本画面は7本のスライダー（約 340 dp 相当）を積むので**どれが効くかが端末とスクロール位置に依存する**。
+  余白なら決定的に効く
+- **リセットは FX 用と EQ 用の2つに分ける。** EQ を作り込んだ状態で VEFX だけ戻したいことがある
+- **FX リセットで `Off` に落とすのは EQ がフラットなときだけ。**
+  `Off` は EQ と Filter もバイパスする定義なので、EQ が効いている状態で `Off` にすると
+  **「EQ は保持する」と言いながら EQ が黙る**。フラットでなければ `EqOnly` に落とす
 
 共通コンポーネント: `MiniPlayer`, `albumItems`, `TrackRow`, `HighResBadge`, `ErrorBanner`。
 

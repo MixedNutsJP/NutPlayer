@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +32,7 @@ import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onAudioEffectClick: () -> Unit,
     onLoggedOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -87,19 +90,14 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
-            // 将来のエフェクト実装の置き場（docs/adr/0009）。
-            // 設定できるのに効かない状態を避けるため無効表示にしてある。
             ListItem(
-                headlineContent = {
-                    Text(
-                        "オーディオ効果",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                supportingContent = {
-                    Text(
-                        "準備中（イコライザ・エフェクト）",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onAudioEffectClick() },
+                headlineContent = { Text("オーディオ効果") },
+                supportingContent = { Text(current.effectSummary) },
+                trailingContent = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
                     )
                 },
             )

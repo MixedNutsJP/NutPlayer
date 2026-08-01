@@ -64,4 +64,8 @@ sealed interface Destination {
     data object Settings : Destination {
         override val route: String = "settings"
     }
+
+    data object AudioEffect : Destination {
+        override val route: String = "audio-effect"
+    }
 }

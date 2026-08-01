@@ -41,7 +41,7 @@ Android スマートフォンから快適に再生する。市販のサブスク
 |---|---|
 | **シリーズ（フォルダ）表示** | 第1階層フォルダ 45 件の一覧とシリーズ詳細（→ [ADR-0011](adr/0011-browse-folders-by-series.md)） |
 | **アーティスト詳細** | 一覧のタップでそのアーティストのアルバムへ |
-| **イコライザ / エフェクト** | 4バンド EQ・Filter・PlayVolume・VEFX 5種を自前 DSP で実装（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md) / [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md)、[07. オーディオ DSP](07-audio-dsp.md)） |
+| **イコライザ / エフェクト** | 4バンド EQ・Filter・効果量・VEFX 5種を自前 DSP で実装（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md) / [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md) / [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md)、[07. オーディオ DSP](07-audio-dsp.md)） |
 
 v1 では EQ / FX の**差し込み口だけ**を確保していた
 （→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)）。

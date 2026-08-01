@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +39,7 @@ import com.mixednuts.nutplayer.ui.component.HighResBadge
 @Composable
 fun PlayerScreen(
     onCollapse: () -> Unit,
+    onAudioEffectClick: () -> Unit,
     viewModel: PlaybackViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -50,6 +52,12 @@ fun PlayerScreen(
                 navigationIcon = {
                     IconButton(onClick = onCollapse) {
                         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "閉じる")
+                    }
+                },
+                actions = {
+                    // 音を聴きながら調整したい場面が多いので、再生画面から直接開く。
+                    IconButton(onClick = onAudioEffectClick) {
+                        Icon(Icons.Filled.Tune, contentDescription = "オーディオ効果")
                     }
                 },
             )

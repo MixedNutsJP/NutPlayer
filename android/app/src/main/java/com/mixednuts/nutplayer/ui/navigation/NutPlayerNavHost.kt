@@ -13,6 +13,7 @@ import androidx.navigation.navArgument
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.ui.component.MiniPlayer
 import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
+import com.mixednuts.nutplayer.ui.screen.effect.AudioEffectScreen
 import com.mixednuts.nutplayer.ui.screen.artist.ArtistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
 import com.mixednuts.nutplayer.ui.screen.login.LoginScreen
@@ -144,13 +145,23 @@ fun NutPlayerNavHost(
         composable(Destination.Player.route) {
             PlayerScreen(
                 onCollapse = navController::popBackStack,
+                onAudioEffectClick = {
+                    navController.navigate(Destination.AudioEffect.route)
+                },
                 viewModel = playbackViewModel,
             )
+        }
+
+        composable(Destination.AudioEffect.route) {
+            AudioEffectScreen(onBack = navController::popBackStack)
         }
 
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = navController::popBackStack,
+                onAudioEffectClick = {
+                    navController.navigate(Destination.AudioEffect.route)
+                },
                 onLoggedOut = {
                     navController.navigate(Destination.Login.route) {
                         popUpTo(0) { inclusive = true }
