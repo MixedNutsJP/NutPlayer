@@ -58,6 +58,28 @@ override fun onDestroy() {
 }
 ```
 
+#### Compose のローカル状態は例外
+
+`var name by remember { mutableStateOf("") }` は `var` でなければ書けない。
+`by` の委譲が `setValue` を要求するため、言語仕様上の制約である。
+
+```kotlin
+// OK: Compose の慣用。確定するまで外に意味を持たない値
+var creating by remember { mutableStateOf(false) }
+
+// 避ける: .value が散らかり、読みづらくなるだけで不変にはならない
+val creating = remember { mutableStateOf(false) }
+creating.value = true
+```
+
+**条件は「その Composable の中で完結すること」。**
+ダイアログの入力途中の文字列、メニューの開閉、ドラッグ中の位置など、
+**確定するまで外に意味を持たない値**に限る。
+
+確定した値を保持したくなったら、それは ViewModel の仕事になる。
+逆に、入力のたびに UiState を作り直すと一覧まで再コンポーズされるため、
+**Composable に閉じる方が正しい**場面がある（`NameInputDialog` がそれ）。
+
 ### 1.3 ID はプリミティブで持たない
 
 `Long` や `String` のまま扱うと引数の取り違えがコンパイルを通ってしまう。
@@ -235,14 +257,18 @@ grep -rnE ": Any\b|<Any>|, Any\b" app/src --include=*.kt
 # var の混入。src/main のみを対象とし、以下を除外する
 #   - コメント行と KDoc（「var を使わずに…」という説明文が引っかかるため）
 #   - @Inject lateinit var（Hilt のフィールド注入）
+#   - var ... by remember（Compose のローカル状態。§1.2 の例外）
 grep -rn "\bvar \b" app/src/main --include=*.kt \
-  | grep -vE ':\s*(//|\*|/\*)' | grep -v '@Inject lateinit var'
+  | grep -vE ':\s*(//|\*|/\*)' | grep -v '@Inject lateinit var' \
+  | grep -v 'by remember'
 
 # domain の Android 依存
 grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
 
 # 危険な null 解除
-grep -rn '!!' app/src --include=*.kt
+# 素朴に '!!' を探すと曲名「ときめき分類学!!」のような実データに当たる。
+# Kotlin の !! は必ず式の直後に来るので、識別子・閉じ括弧に続く場合だけを見る。
+grep -rnE '[a-zA-Z0-9_)\]]!!' app/src --include=*.kt
 
 # DSP の Android / media3 依存（端末なしテストの前提を守る）
 grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/playback/effect/dsp
