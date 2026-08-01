@@ -3,7 +3,7 @@ package com.mixednuts.nutplayer.domain.model
 /**
  * アルバム一覧の絞り込み条件。
  *
- * `observeAlbums(albumArtist: ArtistName?, series: SeriesName?)` のように
+ * `observeAlbums(albumArtist: ArtistName?, ...)` のように
  * nullable を並べると「両方指定」という意味のない組み合わせが型として作れてしまう
  * （docs/06-coding-standards.md §1.5）。
  *
@@ -16,5 +16,4 @@ sealed interface AlbumFilter {
 
     data class ByArtist(val artist: ArtistName) : AlbumFilter
 
-    data class BySeries(val series: SeriesName) : AlbumFilter
 }

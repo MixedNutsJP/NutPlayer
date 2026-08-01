@@ -1,10 +1,10 @@
 package com.mixednuts.nutplayer.domain.repository
 
+import com.mixednuts.nutplayer.domain.folder.FolderTree
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Artist
-import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -25,7 +25,11 @@ data class SyncSummary(
 interface LibraryRepository {
 
     /** 第1階層フォルダの集約（docs/adr/0011）。 */
-    fun observeSeries(): Flow<List<Series>>
+    /**
+     * `rel_path` から組んだフォルダツリー（docs/adr/0018）。
+     * サーバが未対応の版では空になる。
+     */
+    fun observeFolderTree(): Flow<FolderTree>
 
     fun observeArtists(): Flow<List<Artist>>
 

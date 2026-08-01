@@ -34,7 +34,7 @@ fun ArtistList(artists: List<Artist>, onArtistClick: (ArtistName) -> Unit) {
                 TwoLineText(
                     primary = artist.name.value,
                     // シリーズはフォルダ由来の別軸。ユニット名との違いが分かるよう併記する。
-                    secondary = "${artist.series.value} ・ ${artist.albumCount}枚 ・ ${artist.trackCount}曲",
+                    secondary = "${artist.series} ・ ${artist.albumCount}枚 ・ ${artist.trackCount}曲",
                     modifier = Modifier.weight(1f),
                 )
             }

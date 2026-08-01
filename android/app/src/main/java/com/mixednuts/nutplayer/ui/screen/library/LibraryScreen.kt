@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.ui.screen.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,19 +28,17 @@ import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.PlaylistId
-import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.ui.component.ErrorBanner
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 import com.mixednuts.nutplayer.ui.component.NameInputDialog
 import com.mixednuts.nutplayer.ui.screen.library.component.AlbumList
 import com.mixednuts.nutplayer.ui.screen.library.component.ArtistList
 import com.mixednuts.nutplayer.ui.screen.library.component.PlaylistList
-import com.mixednuts.nutplayer.ui.screen.library.component.SeriesList
+import com.mixednuts.nutplayer.ui.screen.library.component.FolderList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    onSeriesClick: (SeriesName) -> Unit,
     onArtistClick: (ArtistName) -> Unit,
     onAlbumClick: (AlbumId) -> Unit,
     onPlaylistClick: (PlaylistId) -> Unit,
@@ -53,7 +52,14 @@ fun LibraryScreen(
     val syncError by viewModel.syncError.collectAsStateWithLifecycle()
     val tab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val createdPlaylist by viewModel.createdPlaylist.collectAsStateWithLifecycle()
+    val folderPath by viewModel.folderPath.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+
+    // フォルダを潜っているときは、戻るで1段上がる。
+    // アプリを抜けるより「上のフォルダへ」の方が期待に合う。
+    BackHandler(enabled = tab == LibraryTab.FOLDERS && folderPath.isNotEmpty()) {
+        viewModel.onFolderUp()
+    }
 
     // 作成直後は詳細画面へ送る。曲を足したいから作るのであって、一覧に戻されても困る。
     LaunchedEffect(createdPlaylist) {
@@ -107,7 +113,12 @@ fun LibraryScreen(
                 is LibraryUiState.Ready -> when (tab) {
                     LibraryTab.ARTISTS -> ArtistList(current.artists, onArtistClick)
                     LibraryTab.ALBUMS -> AlbumList(current.albums, coverUrlOf, onAlbumClick)
-                    LibraryTab.SERIES -> SeriesList(current.series, onSeriesClick)
+                    LibraryTab.FOLDERS -> FolderList(
+                        path = folderPath,
+                        nodes = current.folders.childrenOf(folderPath),
+                        onEnter = viewModel::onFolderEnter,
+                        onPlay = viewModel::onFolderTrackClick,
+                    )
                     LibraryTab.PLAYLISTS -> PlaylistList(
                         playlists = current.playlists,
                         onPlaylistClick = onPlaylistClick,

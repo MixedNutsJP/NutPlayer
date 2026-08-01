@@ -13,7 +13,7 @@ class LibraryTabTest {
             listOf(
                 LibraryTab.ARTISTS,
                 LibraryTab.ALBUMS,
-                LibraryTab.SERIES,
+                LibraryTab.FOLDERS,
                 LibraryTab.PLAYLISTS,
             ),
             LibraryTab.entries,

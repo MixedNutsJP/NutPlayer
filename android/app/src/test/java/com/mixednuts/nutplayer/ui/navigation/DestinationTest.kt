@@ -2,20 +2,10 @@ package com.mixednuts.nutplayer.ui.navigation
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
-import com.mixednuts.nutplayer.domain.model.SeriesName
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DestinationTest {
-
-    @Test
-    fun `スラッシュを含む値でも route のセグメントが割れない`() {
-        val route = Destination.SeriesDetail(SeriesName("V.A. / Various")).route
-
-        // "series/{series}" の形を保つ = スラッシュはちょうど1つ。
-        assertEquals(1, route.count { it == '/' })
-        assertEquals("series", route.substringBefore('/'))
-    }
 
     @Test
     fun `アーティスト名の route が復号できる`() {
@@ -36,7 +26,6 @@ class DestinationTest {
     @Test
     fun `引数付きの route が PATTERN と同じセグメント数になる`() {
         val cases = listOf(
-            Destination.SeriesDetail(SeriesName("ラブライブ")).route to Destination.SeriesDetail.PATTERN,
             Destination.ArtistDetail(ArtistName("μ's")).route to Destination.ArtistDetail.PATTERN,
             Destination.AlbumDetail(AlbumId("abc")).route to Destination.AlbumDetail.PATTERN,
         )

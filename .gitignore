@@ -19,3 +19,4 @@ fixes/copy_to_*.txt
 
 # 会話で参照する画面写真の置き場。リポジトリには残さない
 screenshots/
+android/.kotlin/

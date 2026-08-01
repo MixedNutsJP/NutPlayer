@@ -9,7 +9,7 @@ package com.mixednuts.nutplayer.domain.model
 data class Artist(
     val name: ArtistName,
     /** 所属シリーズ。同一アーティストが複数シリーズに跨る場合は代表値。 */
-    val series: SeriesName,
+    val series: String,
     val albumCount: Int,
     val trackCount: Int,
 )

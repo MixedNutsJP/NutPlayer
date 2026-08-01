@@ -14,7 +14,7 @@ data class Track(
     /** 集約キー。 */
     val albumArtist: ArtistName,
     /** 第1階層フォルダ名。一覧の副題に使う表示用の値（docs/adr/0018）。 */
-    val series: SeriesName,
+    val series: String,
     /**
      * 音源ルートからの相対パス。`ラブライブ/μ's/アルバム/曲.flac` の形。
      *

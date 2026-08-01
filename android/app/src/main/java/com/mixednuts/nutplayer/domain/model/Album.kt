@@ -5,7 +5,7 @@ data class Album(
     val id: AlbumId,
     val title: String,
     val albumArtist: ArtistName,
-    val series: SeriesName,
+    val series: String,
     val year: Int?,
     val trackCount: Int,
     val discCount: Int,

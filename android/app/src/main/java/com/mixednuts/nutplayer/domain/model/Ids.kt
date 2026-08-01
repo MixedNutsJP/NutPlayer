@@ -22,15 +22,6 @@ value class AlbumId(val value: String)
 value class ArtistName(val value: String)
 
 /**
- * 第1階層フォルダ名。「ラブライブ」「THE IDOLM@STER」等のフランチャイズ軸。
- *
- * 一覧のキー・絞り込み引数・画面遷移の引数として [ArtistName] と同格に扱うため
- * 型を付ける（docs/adr/0011）。
- */
-@JvmInline
-value class SeriesName(val value: String)
-
-/**
  * プレイリストの ID。Room の autoGenerate による連番。
  *
  * 数値なので route にそのまま埋めても壊れないが、**例外を作らず符号化する**。

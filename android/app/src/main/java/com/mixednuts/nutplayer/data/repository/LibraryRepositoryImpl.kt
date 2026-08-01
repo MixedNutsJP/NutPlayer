@@ -4,18 +4,17 @@ import com.mixednuts.nutplayer.data.local.dao.SyncStateDao
 import com.mixednuts.nutplayer.data.local.dao.TrackDao
 import com.mixednuts.nutplayer.data.local.mapper.AlbumProjectionMapper
 import com.mixednuts.nutplayer.data.local.mapper.ArtistProjectionMapper
-import com.mixednuts.nutplayer.data.local.mapper.SeriesProjectionMapper
 import com.mixednuts.nutplayer.data.local.mapper.TrackEntityMapper
 import com.mixednuts.nutplayer.data.preference.SettingsDataStore
 import com.mixednuts.nutplayer.data.remote.ErrorMapper
 import com.mixednuts.nutplayer.data.remote.api.NutPlayerApi
 import com.mixednuts.nutplayer.data.remote.mapper.TrackDtoMapper
 import com.mixednuts.nutplayer.data.remote.runCatchingApi
+import com.mixednuts.nutplayer.domain.folder.FolderTree
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Artist
-import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
@@ -35,13 +34,9 @@ class LibraryRepositoryImpl @Inject constructor(
     private val entityMapper: TrackEntityMapper,
     private val albumMapper: AlbumProjectionMapper,
     private val artistMapper: ArtistProjectionMapper,
-    private val seriesMapper: SeriesProjectionMapper,
     private val settings: SettingsDataStore,
     private val errorMapper: ErrorMapper,
 ) : LibraryRepository {
-
-    override fun observeSeries(): Flow<List<Series>> =
-        trackDao.observeSeries().map(seriesMapper::toDomain)
 
     override fun observeArtists(): Flow<List<Artist>> =
         trackDao.observeArtists().map(artistMapper::toDomain)
@@ -53,17 +48,20 @@ class LibraryRepositoryImpl @Inject constructor(
     override fun observeAlbums(filter: AlbumFilter): Flow<List<Album>> {
         val albumArtist = when (filter) {
             is AlbumFilter.ByArtist -> filter.artist.value
-            AlbumFilter.All, is AlbumFilter.BySeries -> null
+            AlbumFilter.All -> null
         }
-        val series = when (filter) {
-            is AlbumFilter.BySeries -> filter.series.value
-            AlbumFilter.All, is AlbumFilter.ByArtist -> null
-        }
-        return trackDao.observeAlbums(albumArtist, series).map(albumMapper::toDomain)
+        return trackDao.observeAlbums(albumArtist).map(albumMapper::toDomain)
     }
 
     override fun observeTracks(albumId: AlbumId): Flow<List<Track>> =
         trackDao.observeByAlbum(albumId.value).map(entityMapper::toDomain)
+
+    /**
+     * ツリーは全曲から組む。**画面を潜るたびに組み直さない**よう
+     * ViewModel 側で保持する（docs/08 §7.2）。
+     */
+    override fun observeFolderTree(): Flow<FolderTree> =
+        observeAllTracks().map(::FolderTree)
 
     override fun observeAllTracks(): Flow<List<Track>> =
         trackDao.observeAll().map { entities -> entities.map(entityMapper::toDomain) }

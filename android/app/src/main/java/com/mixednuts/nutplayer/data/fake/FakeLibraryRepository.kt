@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.data.fake
 
+import com.mixednuts.nutplayer.domain.folder.FolderTree
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
@@ -7,8 +8,6 @@ import com.mixednuts.nutplayer.domain.model.Artist
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.AudioQuality
-import com.mixednuts.nutplayer.domain.model.Series
-import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
@@ -33,22 +32,6 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
 
     private val tracks = MutableStateFlow(SampleLibrary.tracks)
 
-    override fun observeSeries(): Flow<List<Series>> = tracks.map { all ->
-        all.groupBy { it.series }
-            .map { (name, group) ->
-                val artists = group.map { it.albumArtist }.distinct()
-                Series(
-                    name = name,
-                    albumCount = group.map { it.albumId }.distinct().size,
-                    trackCount = group.size,
-                    artistCount = artists.size,
-                    // DAO 側の MIN(album_artist) と同じ選び方にする。
-                    representativeArtist = artists.minBy { it.value },
-                )
-            }
-            .sortedBy { it.name.value }
-    }
-
     override fun observeArtists(): Flow<List<Artist>> = tracks.map { all ->
         all.groupBy { it.albumArtist }
             .map { (name, group) ->
@@ -67,7 +50,6 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
             when (filter) {
                 AlbumFilter.All -> true
                 is AlbumFilter.ByArtist -> track.albumArtist == filter.artist
-                is AlbumFilter.BySeries -> track.series == filter.series
             }
         }
             .groupBy { it.albumId }
@@ -94,6 +76,8 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
     }
 
     override fun observeAllTracks(): Flow<List<Track>> = tracks
+
+    override fun observeFolderTree(): Flow<FolderTree> = tracks.map(::FolderTree)
 
     override suspend fun getTrack(id: TrackId): AppResult<Track> {
         val track = tracks.value.firstOrNull { it.id == id }
@@ -144,7 +128,7 @@ internal object SampleLibrary {
         albumId = AlbumId(albumId),
         albumTitle = albumTitle,
         albumArtist = ArtistName(albumArtist),
-        series = SeriesName(series),
+        series = series,
         discNumber = 1,
         trackNumber = trackNumber,
         durationSeconds = 240.0 + id,

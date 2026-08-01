@@ -4,7 +4,6 @@ import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.AudioQuality
-import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import org.junit.Assert.assertEquals
@@ -31,7 +30,7 @@ class TrackMatcherTest {
         albumId = AlbumId(albumId),
         albumTitle = "アルバム",
         albumArtist = ArtistName("アーティスト"),
-        series = SeriesName("シリーズ"),
+        series = "シリーズ",
         relativePath = path,
         discNumber = 1,
         trackNumber = id.toInt(),

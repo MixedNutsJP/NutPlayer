@@ -6,14 +6,16 @@ import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.Artist
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.PlaylistSummary
-import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
 import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
 import com.mixednuts.nutplayer.domain.usecase.CreatePlaylistUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObservePlaylistsUseCase
-import com.mixednuts.nutplayer.domain.usecase.ObserveSeriesUseCase
+import com.mixednuts.nutplayer.domain.folder.FolderTree
+import com.mixednuts.nutplayer.domain.model.TrackId
+import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
 import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +32,7 @@ sealed interface LibraryUiState {
     data class Ready(
         val artists: List<Artist>,
         val albums: List<Album>,
-        val series: List<Series>,
+        val folders: FolderTree,
         val playlists: List<PlaylistSummary>,
     ) : LibraryUiState
 }
@@ -39,9 +41,10 @@ sealed interface LibraryUiState {
 class LibraryViewModel @Inject constructor(
     observeArtists: ObserveArtistsUseCase,
     observeAlbums: ObserveAlbumsUseCase,
-    observeSeries: ObserveSeriesUseCase,
+    observeFolders: ObserveFolderUseCase,
     observePlaylists: ObservePlaylistsUseCase,
     private val createPlaylist: CreatePlaylistUseCase,
+    private val playFolder: PlayFolderUseCase,
     private val syncLibrary: SyncLibraryUseCase,
 ) : ViewModel() {
 
@@ -56,10 +59,10 @@ class LibraryViewModel @Inject constructor(
         combine(
             observeArtists(),
             observeAlbums(),
-            observeSeries(),
+            observeFolders(),
             observePlaylists(),
-        ) { artists, albums, series, playlists ->
-            LibraryUiState.Ready(artists, albums, series, playlists)
+        ) { artists, albums, folders, playlists ->
+            LibraryUiState.Ready(artists, albums, folders, playlists)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryUiState.Loading)
 
     private val createdPlaylistState = MutableStateFlow<PlaylistId?>(null)
@@ -90,6 +93,36 @@ class LibraryViewModel @Inject constructor(
 
     private val selectedTabState = MutableStateFlow(LibraryTab.ARTISTS)
     val selectedTab: StateFlow<LibraryTab> = selectedTabState.asStateFlow()
+
+    private val folderPathState = MutableStateFlow("")
+
+    /**
+     * 今いるフォルダ。ルートは空文字。
+     *
+     * **ViewModel に置くのは、タブを切り替えて戻ったときに位置を保つため。**
+     * Composable に閉じると、アルバムタブを見て戻るたびに最上位へ falls back する。
+     */
+    val folderPath: StateFlow<String> = folderPathState.asStateFlow()
+
+    /**
+     * フォルダの曲をタップ。**そのフォルダをキューに載せてから**再生する。
+     * 1曲だけ鳴らすと次が続かず、ファイルブラウザとしての期待に反する。
+     */
+    fun onFolderTrackClick(trackId: TrackId) {
+        viewModelScope.launch { playFolder(folderPathState.value, trackId) }
+    }
+
+    fun onFolderEnter(path: String) {
+        folderPathState.value = path
+    }
+
+    /** 1段上がる。上がれなければ false を返し、画面が戻るキーを消費しない。 */
+    fun onFolderUp(): Boolean {
+        val current = folderPathState.value
+        if (current.isEmpty()) return false
+        folderPathState.value = current.substringBeforeLast('/', missingDelimiterValue = "")
+        return true
+    }
 
     init {
         refresh()

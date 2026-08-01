@@ -7,7 +7,6 @@ import com.mixednuts.nutplayer.domain.model.AudioQuality
 import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.domain.model.PlaylistEntry
 import com.mixednuts.nutplayer.domain.model.PlaylistId
-import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.playlist.MatchSource
@@ -41,7 +40,7 @@ class M3uRoundTripTest {
         albumId = AlbumId(albumId),
         albumTitle = "アルバム",
         albumArtist = ArtistName("アルバムアーティスト"),
-        series = SeriesName("シリーズ"),
+        series = "シリーズ",
         relativePath = relativePath,
         discNumber = 1,
         trackNumber = id.toInt(),

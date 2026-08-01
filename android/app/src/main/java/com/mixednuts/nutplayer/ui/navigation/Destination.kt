@@ -3,7 +3,6 @@ package com.mixednuts.nutplayer.ui.navigation
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.PlaylistId
-import com.mixednuts.nutplayer.domain.model.SeriesName
 
 /**
  * 画面。文字列を直接扱わず sealed で持つ（docs/06-coding-standards.md §1.5）。
@@ -31,14 +30,6 @@ sealed interface Destination {
         override val route: String = "library"
     }
 
-    data class SeriesDetail(val series: SeriesName) : Destination {
-        override val route: String = "series/${RouteArgumentCodec.encode(series.value)}"
-
-        companion object {
-            const val PATTERN: String = "series/{series}"
-            const val ARG_SERIES: String = "series"
-        }
-    }
 
     data class ArtistDetail(val artistName: ArtistName) : Destination {
         override val route: String = "artist/${RouteArgumentCodec.encode(artistName.value)}"

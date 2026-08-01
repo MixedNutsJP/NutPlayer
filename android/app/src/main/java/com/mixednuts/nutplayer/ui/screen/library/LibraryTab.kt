@@ -10,6 +10,6 @@ package com.mixednuts.nutplayer.ui.screen.library
 enum class LibraryTab(val label: String) {
     ARTISTS("アーティスト"),
     ALBUMS("アルバム"),
-    SERIES("シリーズ"),
+    FOLDERS("フォルダ"),
     PLAYLISTS("プレイリスト"),
 }

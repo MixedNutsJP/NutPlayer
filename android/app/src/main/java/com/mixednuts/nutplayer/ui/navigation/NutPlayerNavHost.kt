@@ -24,7 +24,6 @@ import com.mixednuts.nutplayer.ui.screen.player.PlaybackViewModel
 import com.mixednuts.nutplayer.ui.screen.player.PlayerScreen
 import com.mixednuts.nutplayer.ui.screen.root.RootUiState
 import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
-import com.mixednuts.nutplayer.ui.screen.series.SeriesDetailScreen
 import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
 import com.mixednuts.nutplayer.ui.screen.playlist.PlaylistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.playlist.rememberM3uPickers
@@ -108,7 +107,6 @@ fun NutPlayerNavHost(
             TransferResultDialog(transferState, transfer::onResultHandled)
 
             LibraryScreen(
-                onSeriesClick = { navController.navigate(Destination.SeriesDetail(it).route) },
                 onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 onPlaylistClick = { navController.navigate(Destination.PlaylistDetail(it).route) },
@@ -119,20 +117,6 @@ fun NutPlayerNavHost(
             )
         }
 
-        composable(
-            route = Destination.SeriesDetail.PATTERN,
-            arguments = listOf(
-                navArgument(Destination.SeriesDetail.ARG_SERIES) { type = NavType.StringType },
-            ),
-        ) {
-            SeriesDetailScreen(
-                onBack = navController::popBackStack,
-                onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
-                onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
-                coverUrlOf = playbackViewModel::coverUrlOf,
-                bottomBar = miniPlayer,
-            )
-        }
 
         composable(
             route = Destination.PlaylistDetail.PATTERN,
