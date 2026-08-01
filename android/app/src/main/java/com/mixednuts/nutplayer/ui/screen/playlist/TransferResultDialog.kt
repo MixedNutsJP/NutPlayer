@@ -1,7 +1,6 @@
 package com.mixednuts.nutplayer.ui.screen.playlist
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,7 +53,11 @@ private fun ImportedDialog(report: ImportReport, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
                     )
-                    Column(modifier = Modifier.heightIn(max = MISSING_LIST_MAX_HEIGHT)) {
+                    // 高さの上限は掛けない。外側の Column に verticalScroll があり、
+                    // AlertDialog 自身も画面に収まる高さへ制限する。
+                    // ここで上限を掛けると、**スクロールできないまま末尾が切れる**
+                    // （Flip6 のカバー画面は 339dp しかなく、260dp では収まらない）。
+                    Column {
                         report.unresolved.take(MISSING_LIST_LIMIT).forEach { entry ->
                             Text(
                                 text = "・${entry.label}",
@@ -91,4 +94,3 @@ private fun SimpleDialog(title: String, body: String, onDismiss: () -> Unit) {
 }
 
 private const val MISSING_LIST_LIMIT = 20
-private val MISSING_LIST_MAX_HEIGHT = 260.dp

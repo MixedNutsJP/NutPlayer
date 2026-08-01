@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +87,15 @@ fun AddToPlaylistSheet(
             return@ModalBottomSheet
         }
 
-        LazyColumn(modifier = Modifier.heightIn(max = SHEET_LIST_MAX_HEIGHT)) {
+        // 固定 320dp だと、Flip6 のカバー画面（339dp）ではシートが画面を覆い尽くす。
+        // 画面高の半分を上限にして、下の内容が必ず見えるようにする（docs/adr/0020）。
+        // ここは BoxWithConstraints を使えない。シートの中で測ると
+        // **シート自身の大きさ**が返り、画面の大きさが分からないため。
+        val maxListHeight = (LocalConfiguration.current.screenHeightDp * SHEET_LIST_MAX_FRACTION)
+            .dp
+            .coerceAtMost(SHEET_LIST_MAX_HEIGHT)
+
+        LazyColumn(modifier = Modifier.heightIn(max = maxListHeight)) {
             items(playlists, key = { it.id.value }) { playlist ->
                 Column(
                     modifier = Modifier
@@ -108,3 +117,6 @@ fun AddToPlaylistSheet(
 
 /** シートが画面を覆い尽くさない高さ。下の内容が見えていた方が文脈を失わない。 */
 private val SHEET_LIST_MAX_HEIGHT = 320.dp
+
+/** 画面がこれより低いときは、固定値ではなく画面高に追随させる。 */
+private const val SHEET_LIST_MAX_FRACTION = 0.5f

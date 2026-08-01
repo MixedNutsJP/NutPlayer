@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.ui.screen.album
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.Dp
 import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.ui.ScreenHeightClass
 import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
@@ -102,22 +105,32 @@ fun AlbumDetailScreen(
                     EmptyMessage("曲がありません。", Modifier.padding(inner))
                     return@Scaffold
                 }
-                LazyColumn(modifier = Modifier.fillMaxSize().padding(inner)) {
-                    item {
-                        AlbumHeader(
-                            track = current.tracks.first(),
-                            trackCount = current.tracks.size,
-                            coverUrl = coverUrlOf(current.tracks.first()),
-                            onPlay = { viewModel.play() },
-                            onShuffle = { viewModel.playShuffled() },
-                        )
+                // 低い画面ではジャケットを縮める。200dp のままだとヘッダだけで約 356dp を占め、
+                // **曲が1行も見えないまま画面が埋まる**（docs/adr/0020）。
+                // LocalConfiguration ではなく実際の描画領域から測る（PlayerScreen と同じ理由）。
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(inner)) {
+                    val artworkSize = when (ScreenHeightClass.of(maxHeight.value.toInt())) {
+                        ScreenHeightClass.REGULAR -> REGULAR_ARTWORK_SIZE
+                        ScreenHeightClass.COMPACT -> COMPACT_ARTWORK_SIZE
                     }
-                    items(current.tracks, key = { it.id.value }) { track ->
-                        TrackRow(
-                            track = track,
-                            onClick = { viewModel.play(track.id) },
-                            onAddToPlaylist = { pendingTracks = listOf(track) },
-                        )
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            AlbumHeader(
+                                track = current.tracks.first(),
+                                trackCount = current.tracks.size,
+                                coverUrl = coverUrlOf(current.tracks.first()),
+                                artworkSize = artworkSize,
+                                onPlay = { viewModel.play() },
+                                onShuffle = { viewModel.playShuffled() },
+                            )
+                        }
+                        items(current.tracks, key = { it.id.value }) { track ->
+                            TrackRow(
+                                track = track,
+                                onClick = { viewModel.play(track.id) },
+                                onAddToPlaylist = { pendingTracks = listOf(track) },
+                            )
+                        }
                     }
                 }
             }
@@ -130,6 +143,7 @@ private fun AlbumHeader(
     track: Track,
     trackCount: Int,
     coverUrl: String?,
+    artworkSize: Dp,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
 ) {
@@ -141,7 +155,7 @@ private fun AlbumHeader(
         Artwork(
             url = coverUrl,
             contentDescription = track.albumTitle,
-            modifier = Modifier.size(200.dp),
+            modifier = Modifier.size(artworkSize),
         )
         Text(track.albumTitle, style = MaterialTheme.typography.titleLarge)
         Text(
@@ -252,3 +266,9 @@ private fun formatDuration(seconds: Double): String {
     val total = seconds.toInt()
     return "%d:%02d".format(total / 60, total % 60)
 }
+
+/** 通常の高さの画面。v1 からの寸法。 */
+private val REGULAR_ARTWORK_SIZE = 200.dp
+
+/** 低い画面。ヘッダを詰めて、曲の行を最低でも1行は見せる。 */
+private val COMPACT_ARTWORK_SIZE = 96.dp

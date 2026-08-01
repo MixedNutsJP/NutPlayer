@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.ui.screen.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
@@ -65,7 +67,14 @@ fun SettingsScreen(
             return@Scaffold
         }
 
-        Column(modifier = Modifier.fillMaxSize().padding(inner)) {
+        // 低い画面では中身が縦に収まらない。**Flip6 のカバー画面では
+        // 末尾の「ログアウト」が物理的に押せなかった**（docs/adr/0020）。
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .verticalScroll(rememberScrollState()),
+        ) {
             val session = current.session
             ListItem(
                 headlineContent = { Text("アカウント") },

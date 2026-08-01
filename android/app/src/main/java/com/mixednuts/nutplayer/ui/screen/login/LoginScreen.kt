@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.ui.screen.login
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +50,8 @@ fun LoginScreen(
                 .fillMaxSize()
                 .padding(inner)
                 .padding(24.dp)
+                // 低い画面や IME 展開時にボタンが画面外へ出る（docs/adr/0020）。
+                .verticalScroll(rememberScrollState())
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {

@@ -292,16 +292,19 @@ Surface(
 **Composable の中に閾値を直書きすると検証手段が無くなる**。
 
 ```kotlin
-// ui/screen/player/PlayerLayout.kt
-enum class PlayerLayout { TALL, SHORT;
+// ui/ScreenHeightClass.kt
+enum class ScreenHeightClass { REGULAR, COMPACT;
     companion object {
-        const val SHORT_MAX_HEIGHT_DP: Int = 480
-        fun of(heightDp: Int): PlayerLayout = if (heightDp < SHORT_MAX_HEIGHT_DP) SHORT else TALL
+        const val COMPACT_MAX_HEIGHT_DP: Int = 480
+        fun of(heightDp: Int): ScreenHeightClass =
+            if (heightDp < COMPACT_MAX_HEIGHT_DP) COMPACT else REGULAR
     }
 }
 ```
 
 `EffectSliderScale` / `LibraryTab` / `moveItem` と同じ置き方（§4）。
+**画面ごとに閾値を分けない。** 同じ端末で画面によって扱いが変わると、
+どこが「低い画面向け」なのかを画面ごとに覚えることになる。
 
 **テストで固定できるのは境界だけで、配置の正しさは実機で確かめる。**
 この線引きを意識的に受け入れている。

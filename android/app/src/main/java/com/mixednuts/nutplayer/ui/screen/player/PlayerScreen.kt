@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.ui.ScreenHeightClass
 import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.HighResBadge
@@ -77,21 +78,21 @@ fun PlayerScreen(
     }
 
     // 上部バーの高さも配置で変えるため、Scaffold の外で高さを測る。
-    // LocalConfiguration は**ウィンドウではなくディスプレイ**の値を返すので使わない
-    // （カバー画面やマルチウィンドウで実際の描画領域とずれる）。
+    // **この Composable が実際に使える領域**を直接測れるのが利点で、
+    // インセットや将来のマルチウィンドウを自分で計算しなくて済む。
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val layout = PlayerLayout.of(maxHeight.value.toInt())
+        val layout = ScreenHeightClass.of(maxHeight.value.toInt())
 
         Scaffold(
             topBar = {
                 when (layout) {
-                    PlayerLayout.TALL -> TallTopBar(
+                    ScreenHeightClass.REGULAR -> RegularTopBar(
                         showAddToPlaylist = track != null,
                         onCollapse = onCollapse,
                         onAddToPlaylist = { addingToPlaylist = true },
                         onAudioEffectClick = onAudioEffectClick,
                     )
-                    PlayerLayout.SHORT -> ShortTopBar(
+                    ScreenHeightClass.COMPACT -> CompactTopBar(
                         showAddToPlaylist = track != null,
                         onCollapse = onCollapse,
                         onAddToPlaylist = { addingToPlaylist = true },
@@ -109,8 +110,8 @@ fun PlayerScreen(
 
             val body = Modifier.fillMaxSize().padding(inner)
             when (layout) {
-                PlayerLayout.TALL -> TallPlayer(body, state, track, mode, viewModel)
-                PlayerLayout.SHORT -> ShortPlayer(body, state, track, mode, viewModel)
+                ScreenHeightClass.REGULAR -> RegularPlayer(body, state, track, mode, viewModel)
+                ScreenHeightClass.COMPACT -> CompactPlayer(body, state, track, mode, viewModel)
             }
         }
     }
@@ -121,7 +122,7 @@ fun PlayerScreen(
 /** 通常の高さの画面。M3 の TopAppBar をそのまま使う（64dp）。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TallTopBar(
+private fun RegularTopBar(
     showAddToPlaylist: Boolean,
     onCollapse: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -162,7 +163,7 @@ private fun TallTopBar(
  * **押しやすさは削っていない**。
  */
 @Composable
-private fun ShortTopBar(
+private fun CompactTopBar(
     showAddToPlaylist: Boolean,
     onCollapse: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -203,7 +204,7 @@ private fun ShortTopBar(
 
 /** 縦積み。v2 からの配置をそのまま保つ。 */
 @Composable
-private fun TallPlayer(
+private fun RegularPlayer(
     modifier: Modifier,
     state: PlaybackState,
     track: Track,
@@ -256,7 +257,7 @@ private fun TallPlayer(
  * こうすると文字サイズや端末が変わっても破綻しない。
  */
 @Composable
-private fun ShortPlayer(
+private fun CompactPlayer(
     modifier: Modifier,
     state: PlaybackState,
     track: Track,

@@ -1208,20 +1208,23 @@ Flip6 のカバー画面は **352 × 339dp**。幅はメイン画面（360dp）�
 **高さだけが 39%** しかない（→ [ADR-0020](adr/0020-adapt-to-short-screens.md)）。
 
 ```kotlin
-// ui/screen/player/PlayerLayout.kt
-enum class PlayerLayout {
-    /** 縦積み。ジャケットを大きく出す。 */
-    TALL,
-    /** 横並び。ジャケットを左、曲情報を右に置いて約 100dp 節約する。 */
-    SHORT;
+// ui/ScreenHeightClass.kt
+enum class ScreenHeightClass {
+    /** 通常。既存の配置をそのまま使う。 */
+    REGULAR,
+    /** 低い。ジャケットを小さくし、縦に積むものを減らす。 */
+    COMPACT;
 
     companion object {
         /** Material の compact height の境界。 */
-        const val SHORT_MAX_HEIGHT_DP: Int = 480
-        fun of(heightDp: Int): PlayerLayout
+        const val COMPACT_MAX_HEIGHT_DP: Int = 480
+        fun of(heightDp: Int): ScreenHeightClass
     }
 }
 ```
+
+**画面ごとに別々の閾値を持たせない。** プレイヤー・アルバム詳細・追加シートで
+同じ判断を使うため `ui/` 直下に置いてある。
 
 高さは `BoxWithConstraints` の `maxHeight` から取る。
 `LocalConfiguration` は**ウィンドウではなくディスプレイの値**を返すため、
@@ -1229,12 +1232,12 @@ enum class PlayerLayout {
 
 | 画面 | 扱い |
 |---|---|
-| Player | `SHORT` で横並びに切り替える。**操作行まで1画面に収める** |
-| Library / AlbumDetail | 固定サイズのジャケットを高さに追随させる |
+| Player | `COMPACT` で横並びに切り替える。上部バーも 48dp に薄くする。**操作行まで1画面に収める** |
+| AlbumDetail | ジャケットを 200dp → 96dp に。**曲を最低1行は見せる** |
 | Settings / Login / ServerSetup | `verticalScroll` を足し、**到達不能な操作を無くす**だけに留める |
 | AudioEffect | 既に `verticalScroll` がある。インセットのみ |
 
-**メイン画面の見た目は変えない。** `TALL` は既存コードの切り出しに留める。
+**メイン画面の見た目は変えない。** `REGULAR` は既存コードの切り出しに留める。
 
 インセットは全 `Scaffold` に `contentWindowInsets = WindowInsets.safeDrawing` を渡し、
 `MiniPlayer` は自分で `windowInsetsPadding` する
