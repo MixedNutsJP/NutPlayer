@@ -254,8 +254,13 @@ sequenceDiagram
 | `accessTokenExpiresAt` | `Long` | 0 | EncryptedSharedPreferences |
 | `audioCacheLimitBytes` | `Long` | 2 GiB | DataStore |
 | `cellularStreamingEnabled` | `Boolean` | `true` | DataStore |
-| `lastSyncedAt` | `String?` | `null` | DataStore |
+| `lastSyncedAt` | `String?` | `null` | **キャッシュ DB の `sync_state`**（v3 で DataStore から移した。→ [05 §3](05-data-model.md)） |
 | `effectSettings` | `EffectSettings` | フラット / VEFX OFF | DataStore（JSON 1キー） |
+| `playbackMode` | `PlaybackMode` | `SEQUENTIAL`（順再生） | DataStore（列挙名を1キー） |
+
+`playbackMode` は「アプリ設定」ではなく**再生の状態**なので、`AppSettings` には入れない。
+設定画面が購読する Flow が、再生モードを変えるたびに再発火するのを避ける
+（→ [ADR-0019](adr/0019-single-playback-mode-enum.md)）。
 
 ---
 

@@ -463,6 +463,12 @@ data class UserDto(
 | アクセストークン / リフレッシュトークン | EncryptedSharedPreferences | Room に置かない。バックアップ対象外（`allowBackup=false`） |
 | `User` | 保持しない | 起動時に `GET /auth/me` で取り直す。古い権限で動かないため |
 | `EffectSettings` | DataStore | 端末ごとの好み。サーバと同期しない |
+| `PlaybackMode` | DataStore | 同上。**Room には置かない**（再生キューと違い、1つの列挙値で足りる） |
+| `PlaybackQueue` | 保持しない | Media3 の `MediaController` が持つ。アプリ再起動で消えるのは許容する |
+
+`PlaybackMode` は**列挙名を1キーに格納**する（`playback_mode` = `"SHUFFLE_REPEAT_ALL"` など）。
+序数だと宣言順を変えたときに黙って別のモードになるため使わない。
+未知の名前（新しい版で保存した値を古い版が読む場合）は `SEQUENTIAL` に落とす。
 
 `EffectSettings` は JSON 文字列として1キーに格納する。
 効果ごとに Preferences のキーを切ると、種類が増えるたびにキーが増えて

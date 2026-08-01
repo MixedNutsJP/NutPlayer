@@ -22,8 +22,12 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   │                ★ Android を import しない純 Kotlin
 │   ├── folder/      FolderNode, FolderTree
 │   │                ★ 同上。build() は純粋関数
+│   ├── playback/    PlaybackController, PlaybackState,
+│   │                PlaybackMode, RepeatMode, QueueStarter
+│   │                ★ 再生の契約と状態。Media3 を import しない
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
-│   │                AudioEffectRepository, PlaylistRepository
+│   │                AudioEffectRepository, PlaylistRepository,
+│   │                PlaybackModeRepository
 │   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut/
 │   │                Create|Rename|Delete|AddTracksTo|Move*Playlist*,
 │   │                Import|ExportPlaylist
@@ -36,13 +40,14 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
 │   │                ★ Android を import しない純 Kotlin
 │   ├── file/        DocumentGateway   ★ android.net.Uri をここより外へ出さない
-│   ├── preference/  SettingsDataStore, SessionStore, AudioEffectDataStore
+│   ├── preference/  SettingsDataStore, SessionStore, AudioEffectDataStore,
+│   │                PlaybackModeDataStore
 │   ├── repository/  LibraryRepositoryImpl, SettingsRepositoryImpl,
 │   │                AuthRepositoryImpl, AudioEffectRepositoryImpl,
-│   │                PlaylistRepositoryImpl
+│   │                PlaylistRepositoryImpl, PlaybackModeRepositoryImpl
 │   └── fake/        FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
-│   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackState
+│   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackModeMapper
 │   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
 │       │            EffectSettingsBus, EffectSettingsApplier, PcmCodec
 │       └── dsp/     Biquad*, EqualizerStage, FilterStage, VefxStage,
@@ -760,6 +765,8 @@ class LibraryRepositoryImpl(
 interface PlaybackController {
     val state: StateFlow<PlaybackState>
     val queue: StateFlow<PlaybackQueue>
+    /** シャッフルとリピートの組。**player 側を正とする**（→ ADR-0019 決定3）。 */
+    val mode: StateFlow<PlaybackMode>
 
     suspend fun setQueue(tracks: List<Track>, startIndex: Int)
     fun play()
@@ -767,12 +774,62 @@ interface PlaybackController {
     fun seekTo(positionMs: Long)
     fun skipToNext()
     fun skipToPrevious()
+    fun setMode(mode: PlaybackMode)
     /** ログアウト時に再生停止とキュー破棄を行う。 */
     suspend fun stopAndClear()
 }
 ```
 
 `PlaybackState` も domain（`domain/playback/`）に置く。`Track` を参照するため。
+
+#### 再生モード（v4）
+
+シャッフルとリピートを `Boolean` + `enum` で並べず、**6値の列挙1つ**で持つ
+（→ [ADR-0019](adr/0019-single-playback-mode-enum.md)）。
+
+```kotlin
+// domain/playback/RepeatMode.kt
+enum class RepeatMode { OFF, ALL, ONE }
+
+// domain/playback/PlaybackMode.kt
+enum class PlaybackMode(val label: String, val shuffleEnabled: Boolean, val repeat: RepeatMode) {
+    SEQUENTIAL("順再生", false, RepeatMode.OFF),
+    REPEAT_ALL("全曲リピート", false, RepeatMode.ALL),
+    REPEAT_ONE("1曲リピート", false, RepeatMode.ONE),
+    SHUFFLE("シャッフル", true, RepeatMode.OFF),
+    SHUFFLE_REPEAT_ALL("シャッフル + 全曲リピート", true, RepeatMode.ALL),
+    /** 巡回には現れない。通知・Bluetooth・Android Auto から来たときだけ到達する。 */
+    SHUFFLE_REPEAT_ONE("シャッフル + 1曲リピート", true, RepeatMode.ONE);
+
+    /** 巡回は5状態。**`ordinal` に依存させない**（6番目が巡回に入ってしまう）。 */
+    fun next(): PlaybackMode
+
+    /** リピートの段を保ったままシャッフルだけを切り替える。「シャッフル再生」で使う。 */
+    fun withShuffle(enabled: Boolean): PlaybackMode
+
+    companion object {
+        /** 6値あるので**全域**。読み替えも既定値へのフォールバックも要らない。 */
+        fun of(shuffleEnabled: Boolean, repeat: RepeatMode): PlaybackMode
+    }
+}
+```
+
+`Player.REPEAT_MODE_*` は `androidx.media3.common` の Int 定数なので domain に置けない。
+写像は playback 層の `PlaybackModeMapper` が持つ（§5.7）。
+
+#### キューの載せ方（v4）
+
+「シャッフル再生」は ①シャッフルを ON にし ②**開始曲も無作為に選ぶ** の2つが要る。
+3つの `Play*UseCase` に複製せず、1クラスに閉じる。
+
+```kotlin
+// domain/playback/QueueStarter.kt
+class QueueStarter(private val controller: PlaybackController, private val random: Random) {
+    suspend fun start(tracks: List<Track>, startIndex: Int, shuffled: Boolean)
+}
+```
+
+`Random` は注入する。**テストで種を固定して開始位置を検証できるようにするため。**
 
 ### 5.1 状態遷移
 
@@ -784,10 +841,15 @@ stateDiagram-v2
     Playing --> Paused: 一時停止 / フォーカス喪失
     Paused --> Playing: 再開
     Playing --> Buffering: シーク / 次の曲
-    Playing --> Idle: キュー終端
+    Playing --> Idle: キュー終端（リピート OFF のとき）
+    Playing --> Buffering: キュー終端（リピート ALL は先頭へ / ONE は同じ曲へ）
     Buffering --> Failed: 通信失敗
     Failed --> Buffering: 再試行
 ```
+
+**終端の遷移だけが再生モードで変わる。** それ以外の遷移は影響を受けない。
+モード自体は `PlaybackState` に載せず、独立した `StateFlow<PlaybackMode>` で流す
+（`Idle` を含む全状態に付いて回る値であり、`sealed` の各枝に足すのは筋が悪い）。
 
 ```kotlin
 sealed interface PlaybackState {
@@ -836,9 +898,12 @@ class PlaybackConnection(
     private val context: Context,
     private val scope: CoroutineScope,
     private val mediaItemFactory: MediaItemFactory,
+    private val modeRepository: PlaybackModeRepository,
+    private val modeMapper: PlaybackModeMapper,
 ) {
     val state: StateFlow<PlaybackState>
     val queue: StateFlow<PlaybackQueue?>
+    val mode: StateFlow<PlaybackMode>
 
     suspend fun setQueue(tracks: List<Track>, startIndex: Int)
     fun play()
@@ -846,8 +911,29 @@ class PlaybackConnection(
     fun seekTo(positionMs: Long)
     fun skipToNext()
     fun skipToPrevious()
+    fun setMode(mode: PlaybackMode)
 }
 ```
+
+#### 再生モードの往復（v4）
+
+`MediaController` は非同期生成で、`PlaybackService` が動くまで存在しない。
+一方でモードボタンは**再生していないときも表示される**ので、
+接続前と接続後で値の出どころが変わる。
+
+| 時点 | `mode` の出どころ |
+|---|---|
+| 初期化直後 | `modeRepository` の保存値（`init` で1度読む） |
+| 接続時 | 保存値を **player へ流し込む**（`controllerDeferred` を完了させる前） |
+| 接続後 | `publish()` が読む **player の実値** |
+
+**接続後は player を唯一の正とする**ことで、通知・Bluetooth・Android Auto からの
+外部変更が同じ経路で拾える（→ [ADR-0019](adr/0019-single-playback-mode-enum.md) 決定3）。
+`onShuffleModeEnabledChanged` / `onRepeatModeChanged` は実装しない。
+`onEvents` の一括再計算で足りる。
+
+保存は**値が変わったときだけ**行う。`onEvents` は再生位置の更新でも来るため、
+毎回 DataStore を叩かない。直下の `currentIndex` の更新が既に同じ形をしている。
 
 ### 5.4 PlayerDataSourceFactory（重要）
 
@@ -956,6 +1042,28 @@ AudioEffectViewModel → AudioEffectRepository（DataStore）
 | 非対応形式 | `AudioFormat.NOT_SET` を返す。`UnhandledAudioFormatException` を投げると**再生自体が失敗する** |
 | スレッド | オーディオスレッドで**ロックを取らない・割り当てをしない・I/O を呼ばない**（§8） |
 
+### 5.7 PlaybackModeMapper（v4）
+
+domain の `RepeatMode` と Media3 の `Player.REPEAT_MODE_*` を写す。
+
+```kotlin
+@UnstableApi
+class PlaybackModeMapper {
+    fun toMedia3(repeat: RepeatMode): Int
+    /** 未知の `repeatMode` は OFF に落とす。 */
+    fun toDomain(shuffleEnabled: Boolean, repeatMode: Int): PlaybackMode
+}
+```
+
+**`Player.REPEAT_MODE_*` はコンパイル時の Int 定数**なので、
+このクラスは Robolectric なしの JVM テストで検証できる
+（`RouteArgumentCodec` に `android.net.Uri` ではなく `java.util.Base64` を選んだのと同じ理由。
+→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+
+写像を `PlaybackConnection` に直接書かないのは、
+そこがテスト不能な領域（`MediaController` を要する）だからである。
+**判定と変換を、テストできる場所へ寄せる。**
+
 ---
 
 ## 6. ui 層
@@ -1019,7 +1127,7 @@ sealed interface RootUiState {
 | **PlaylistDetail** | `Loading` / `Ready(playlist)` / `NotFound` | `PlaylistRepository`, `PlayPlaylistUseCase`, `Move/RemovePlaylistEntryUseCase`, `ExportPlaylistUseCase` |
 | **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)` |
 | AlbumDetail | `Loading` / `Ready(album, tracks)` / `Failed` | `GetAlbumDetailUseCase`, `PlayAlbumUseCase` |
-| Player | `PlaybackState` をそのまま利用 | `PlaybackConnection` |
+| Player | `PlaybackState` と `PlaybackMode` をそのまま利用 | `PlaybackConnection` |
 | Settings | `Ready(user, settings, effectSummary)` | `ObserveSessionUseCase`, `LogOutUseCase`, `SettingsRepository`, `AudioEffectRepository` |
 | **AudioEffect** | `Ready(settings, lastDepth, presetLabel)` | `AudioEffectRepository`, `EffectSettingsBus` |
 
@@ -1027,15 +1135,21 @@ sealed interface RootUiState {
 
 ```kotlin
 enum class LibraryTab(val label: String) {
-    ARTISTS("アーティスト"), ALBUMS("アルバム"), SERIES("シリーズ")
+    ARTISTS("アーティスト"), ALBUMS("アルバム"), FOLDERS("フォルダ"), PLAYLISTS("プレイリスト")
 }
 ```
 
-ラベルを enum に持たせるのは、`TabRow(selectedTabIndex = tab.ordinal)` で
+ラベルを enum に持たせるのは、`ScrollableTabRow(selectedTabIndex = tab.ordinal)` で
 **宣言順が表示順を決めている**ため。表示順とラベルを同じ場所に置く方が壊れにくく、
 タブ追加時はコンストラクタ引数が必須なのでコンパイラが漏れを検出する。
 
-`Ready` が3リストを持ち `combine` が3本になるが、**実データは 45 / 71 / 204 行**で
+**「アーティスト」は `ALBUMARTIST` で集約している**（→ [ADR-0003](adr/0003-aggregate-by-albumartist.md)）。
+ラベルは短さを優先しているが、中身はアルバムアーティストであってトラックの実演者ではない。
+
+4つを等分割の `TabRow` に置くと「アーティスト」「プレイリスト」が2行に折り返す
+（実機の外側ディスプレイで確認）ため、`ScrollableTabRow` を使う。
+
+`Ready` が4リストを持ち `combine` が4本になるが、**実データは 45 / 71 / 2,035 / 数件**で
 Room の集約は数ミリ秒。`flatMapLatest(selectedTab)` で遅延購読すると
 タブ切替のたびに `Loading` が挟まるか直前タブが1フレーム残るため採らない。
 アルバムが1万行規模になったら切り替える。
