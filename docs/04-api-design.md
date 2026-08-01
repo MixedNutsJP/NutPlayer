@@ -222,6 +222,7 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
       "album": "真っ白なものは汚したくなる (Complete Edition)",
       "album_artist": "欅坂46",
       "series": "欅坂46",
+      "rel_path": "欅坂46/真っ白なものは汚したくなる (Complete Edition)/07 ひらがなけやき.flac",
       "disc_no": 1,
       "track_no": 7,
       "year": 2017,
@@ -247,7 +248,20 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
 - `album_id` は **内容から決まる安定した文字列**にすること
   （例 `md5(album_artist + "\x1f" + album)` の先頭16桁）。
   連番だと再スキャンで ID が変わり、端末キャッシュとジャケットキャッシュが壊れる
-- `artist` は null 可。`album_artist` / `album` / `series` / `title` は必須
+- `artist` は null 可。`album_artist` / `album` / `series` / `title` / `rel_path` は必須
+- **`rel_path` は音源ルートからの相対パス。** 区切りは `/`、**先頭に `/` を付けない**。
+  絶対パス（`/storage/...`）を返さないこと。サーバ側の配置はクライアントの関心事ではない
+- **`rel_path` を正規化しない。** 実ファイル名をそのまま返す。
+  NFKC を掛けると `μ's` `☆` `≡` が別文字に潰れる（→ [ADR-0004](adr/0004-avoid-nfkc-normalization.md)）
+
+`rel_path` はクライアントが2つの用途に使う。
+
+| 用途 | 内容 |
+|---|---|
+| M3U のエクスポート | プレイリストを他アプリでも読める形で書き出す |
+| フォルダ表示 | `/` で分割して階層を組み立てる。**階層用のエンドポイントは要らない** |
+
+実測で平均 69 バイト、全 2,035 曲で 137 KB の増分（→ [08](08-playlist-and-m3u.md)）。
 
 ### GET /api/v1/tracks/{id}
 

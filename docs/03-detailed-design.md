@@ -13,33 +13,45 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 ├── NutPlayerApp.kt
 ├── MainActivity.kt
 ├── domain/
-│   ├── model/       Ids, Track, Album, Artist, Series, AlbumFilter,
+│   ├── model/       Ids, Track, Album, Artist, AlbumFilter, Playlist,
 │   │                AudioQuality, AudioCodec, PlaybackQueue
 │   ├── auth/        Session, User, Credentials, Permission
 │   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
 │   │                GainDb, EffectAmount, FilterPosition, EffectIntensity
+│   ├── playlist/    TrackMatcher, MatchKey, MatchSource, ImportReport
+│   │                ★ Android を import しない純 Kotlin
+│   ├── folder/      FolderNode, FolderTree
+│   │                ★ 同上。build() は純粋関数
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
-│   │                AudioEffectRepository
-│   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut
+│   │                AudioEffectRepository, PlaylistRepository
+│   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut/
+│   │                Create|Rename|Delete|AddTracksTo|Move*Playlist*,
+│   │                Import|ExportPlaylist
 │   ├── result/      AppResult, AppError
 │   └── text/        TextNormalizer
 ├── data/
 │   ├── remote/      api/, dto/, mapper/, interceptor/, authenticator/
-│   ├── local/       NutPlayerDatabase, entity/, dao/, mapper/
+│   ├── local/       NutPlayerDatabase, entity/, dao/, mapper/   ← キャッシュ。破棄可
+│   │   └── user/    UserDatabase, entity/, dao/, mapper/        ← ユーザーデータ。破棄不可
+│   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
+│   │                ★ Android を import しない純 Kotlin
+│   ├── file/        DocumentGateway   ★ android.net.Uri をここより外へ出さない
 │   ├── preference/  SettingsDataStore, SessionStore, AudioEffectDataStore
 │   ├── repository/  LibraryRepositoryImpl, SettingsRepositoryImpl,
-│   │                AuthRepositoryImpl, AudioEffectRepositoryImpl
-│   └── fake/        FakeLibraryRepository, FakeAuthRepository
+│   │                AuthRepositoryImpl, AudioEffectRepositoryImpl,
+│   │                PlaylistRepositoryImpl
+│   └── fake/        FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackState
 │   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
 │       │            EffectSettingsBus, EffectSettingsApplier, PcmCodec
-│       └── dsp/     Biquad*, EqualizerStage, FilterStage, HeadroomEstimator,
-│                    EffectChain, DelayLine, Lfo, vefx/*
+│       └── dsp/     Biquad*, EqualizerStage, FilterStage, VefxStage,
+│                    EffectChain, DelayLine, Lfo, Dynamics,
+│                    OutputLimiter, SoftClipper
 │                    ★ media3 も android も import しない純 Kotlin
 ├── ui/              theme/, navigation/{Destination, RouteArgument, NavHost},
 │                    component/, screen/{splash,serversetup,login,library,
-│                    series,artist,album,player,settings,effect}
+│                    folder,artist,album,player,settings,effect,playlist}
 └── di/              NetworkModule, DatabaseModule, RepositoryModule,
                      PlaybackModule, AuthModule, AudioEffectModule, ImageModule
 ```
@@ -47,6 +59,15 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 `playback/effect/dsp/` を純 Kotlin に保つのは、**端末なしのユニットテストで
 DSP を固定できる状態を維持するため**（[06 §7.4](06-coding-standards.md)）。
 media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory` だけ。
+
+同じ狙いで **`data/m3u/` `domain/playlist/` `domain/folder/` も Android に依存させない**。
+M3U の往復と照合、ツリーの組み立ては**端末なしで固定できる**
+（→ [08](08-playlist-and-m3u.md)）。SAF に触れるのは `data/file/DocumentGateway` だけで、
+`android.net.Uri` はここより外へ出さない。
+
+**`local/` と `local/user/` を分けているのは移行方針が正反対だから。**
+キャッシュは `fallbackToDestructiveMigration()`、ユーザーデータは明示的な `Migration`
+（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
 
 ---
 
@@ -56,8 +77,8 @@ media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory`
 classDiagram
     class LibraryRepository {
         <<interface>>
-        +observeSeries() Flow~List~Series~~
         +observeArtists() Flow~List~Artist~~
+        +observeFolderTree() Flow~FolderTree~
         +observeAlbums(AlbumFilter) Flow~List~Album~~
         +observeTracks(AlbumId) Flow~List~Track~~
         +getTrack(TrackId) AppResult~Track~
@@ -125,7 +146,11 @@ inline fun <T> AppResult<T>.getOrNull(): T?
 ### 3.2 model
 
 定義は [05. データモデル](05-data-model.md) §2 を参照。
-v2 で `SeriesName` / `Series` / `AlbumFilter` を追加した。追加で再生キューを持つ。
+v2 で `AlbumFilter` を追加し、v3 で `Playlist` を追加した。追加で再生キューを持つ。
+
+**v3 で `Series` / `SeriesName` を削除した。** フォルダ表示を実ツリーにしたため
+（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)）。
+`Track.series` などのフィールド自体は一覧の副題に使うので残す。
 
 ```kotlin
 data class PlaybackQueue(
@@ -269,12 +294,101 @@ object TextNormalizer {
 }
 ```
 
-### 3.6 repository（契約）
+### 3.6 playlist / folder（v3）
+
+数式と規則は [08. プレイリストと M3U](08-playlist-and-m3u.md)。ここでは型だけ。
+
+```kotlin
+// domain/model/Playlist.kt
+@JvmInline value class PlaylistId(val value: Long)
+
+data class Playlist(
+    val id: PlaylistId,
+    val name: String,
+    val entries: List<PlaylistEntry>,
+) {
+    val trackCount: Int get() = entries.size
+    /** キューに載せられる曲だけ。ライブラリに居ない曲は飛ばす。 */
+    val playableTracks: List<Track> get() = entries.mapNotNull { it.track }
+}
+
+/**
+ * [track] が null なのは、キャッシュ DB を捨てた直後や
+ * サーバから曲が消えた場合。行は消さず [titleSnapshot] で描く（→ ADR-0016）。
+ */
+data class PlaylistEntry(
+    val position: Int,
+    val trackId: TrackId,
+    val titleSnapshot: String,
+    val track: Track?,
+) {
+    val displayTitle: String get() = track?.title ?: titleSnapshot
+    val isPlayable: Boolean get() = track != null
+}
+```
+
+```kotlin
+// domain/folder/FolderNode.kt
+// 同じ階層にフォルダと曲が混在する（実測: 深さ1 に 173 曲）。
+sealed interface FolderNode {
+    val name: String
+
+    data class Directory(
+        override val name: String,
+        val path: String,
+        val trackCount: Int,
+    ) : FolderNode
+
+    data class Song(
+        override val name: String,
+        val trackId: TrackId,
+    ) : FolderNode
+}
+
+// domain/folder/FolderTree.kt — build() は純粋関数。端末なしでテストする。
+class FolderTree(private val tracks: List<Track>) {
+    fun childrenOf(path: String): List<FolderNode>   // フォルダが先、曲が後
+    fun tracksUnder(path: String): List<Track>
+}
+```
+
+```kotlin
+// domain/playlist/ImportReport.kt
+data class ImportReport(
+    val playlistName: String,
+    val resolved: List<ResolvedEntry>,
+    val unresolved: List<UnresolvedEntry>,
+) {
+    val addedCount: Int get() = resolved.size
+    val missingCount: Int get() = unresolved.size
+}
+
+/** どの段で当たったか。段を増やすと when が漏れを指摘する（→ 08 §4）。 */
+sealed interface MatchSource {
+    data object TrackId : MatchSource
+    data object AlbumIdAndTitle : MatchSource
+    data object ExactPath : MatchSource
+    data object FolderAndFileName : MatchSource
+    data object UniqueTitle : MatchSource
+}
+```
+
+設計上の判断:
+
+| 判断 | 理由 |
+|---|---|
+| `PlaylistEntry.track` を nullable にする | キャッシュを捨てても行を残す。**曲が減ったことがユーザーに見える**方がよい |
+| `FolderNode` を sealed にする | 同じ階層にフォルダと曲が混在するため。`when` で描き分けを強制できる |
+| `MatchSource` を sealed にする | 照合の段を増やしたとき、報告の分岐がコンパイルエラーで分かる |
+| `ImportReport` に未解決を残す | **黙って捨てない。** 実運用で取りこぼしに気づかず重複を作った経験がある（→ 08 §6） |
+
+### 3.7 repository（契約）
 
 ```kotlin
 interface LibraryRepository {
-    fun observeSeries(): Flow<List<Series>>
     fun observeArtists(): Flow<List<Artist>>
+    /** rel_path から組み立てた木。サーバ対応前は空を返す（→ ADR-0018）。 */
+    fun observeFolderTree(): Flow<FolderTree>
     fun observeAlbums(filter: AlbumFilter): Flow<List<Album>>
     fun observeTracks(albumId: AlbumId): Flow<List<Track>>
     suspend fun getTrack(id: TrackId): AppResult<Track>
@@ -305,22 +419,59 @@ data class AppSettings(
 再生層は `TokenStore` から直接読む。
 
 `observeAlbums` が **nullable 引数ではなく `AlbumFilter` を取る**のは、
-`(albumArtist: ArtistName?, series: SeriesName?)` にすると
+`(albumArtist: ArtistName?, ...)` のように並べると
 「両方指定」という意味のない組み合わせが型として作れてしまうため（[06 §1.5](06-coding-standards.md)）。
 SQL 側の `(:p IS NULL OR col = :p)` という都合を domain に漏らさない。
 
-### 3.7 usecase
+```kotlin
+interface PlaylistRepository {
+    fun observePlaylists(): Flow<List<Playlist>>
+    fun observePlaylist(id: PlaylistId): Flow<Playlist?>
+    suspend fun create(name: String): PlaylistId
+    suspend fun rename(id: PlaylistId, name: String)
+    suspend fun delete(id: PlaylistId)
+    suspend fun addTracks(id: PlaylistId, tracks: List<Track>)
+    suspend fun removeEntry(id: PlaylistId, position: Int)
+    suspend fun move(id: PlaylistId, from: Int, to: Int)
+}
+```
+
+`PlaylistRepository` を `LibraryRepository` と分けるのは、
+**支えている DB が違う**ため（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
+実装は `PlaylistDao`（ユーザー DB）と `TrackDao`（キャッシュ DB）の両方を読み、
+**DB をまたぐので JOIN が書けず** Kotlin 側で突き合わせる。
+
+### 3.8 usecase
 
 1ユースケース1クラス。`operator fun invoke` で呼び出す。
 
 | クラス | シグネチャ |
 |---|---|
-| `ObserveSeriesUseCase` | `operator fun invoke(): Flow<List<Series>>` |
 | `ObserveArtistsUseCase` | `operator fun invoke(): Flow<List<Artist>>` |
 | `ObserveAlbumsUseCase` | `operator fun invoke(filter: AlbumFilter = AlbumFilter.All): Flow<List<Album>>` |
 | `GetAlbumDetailUseCase` | `operator fun invoke(albumId: AlbumId): Flow<List<Track>>` |
 | `SyncLibraryUseCase` | `suspend operator fun invoke(): AppResult<SyncSummary>` |
 | `PlayAlbumUseCase` | `suspend operator fun invoke(albumId: AlbumId, startAt: TrackId?): AppResult<Unit>` |
+| `ObserveFolderUseCase` | `operator fun invoke(path: String): Flow<List<FolderNode>>` |
+| `PlayFolderUseCase` | `suspend operator fun invoke(path: String, startAt: TrackId?): AppResult<Unit>` |
+| `ObservePlaylistsUseCase` | `operator fun invoke(): Flow<List<Playlist>>` |
+| `CreatePlaylistUseCase` | `suspend operator fun invoke(name: String): PlaylistId` |
+| `RenamePlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, name: String)` |
+| `DeletePlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId)` |
+| `AddTracksToPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, tracks: List<Track>)` |
+| `RemovePlaylistEntryUseCase` | `suspend operator fun invoke(id: PlaylistId, position: Int)` |
+| `MovePlaylistEntryUseCase` | `suspend operator fun invoke(id: PlaylistId, from: Int, to: Int)` |
+| `PlayPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, startAt: Int): AppResult<Unit>` |
+| `ImportPlaylistUseCase` | `suspend operator fun invoke(source: DocumentRef): AppResult<ImportReport>` |
+| `ExportPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, target: DocumentRef): AppResult<Unit>` |
+
+`CreatePlaylistUseCase` は**名前が衝突したら `(2)` を付ける**。上書きしない。
+
+`PlayFolderUseCase` / `PlayPlaylistUseCase` は `PlayAlbumUseCase` と同じ形で
+`playbackController.setQueue(tracks, startIndex)` に落とす。**再生の起点はここに一本化する。**
+
+`DocumentRef` は SAF の `Uri` を包んだ値オブジェクトで、
+**`android.net.Uri` を domain に持ち込まない**ための境界（[06](06-coding-standards.md)）。
 
 `PlayAlbumUseCase` は `LibraryRepository` からトラック一覧を取り、
 `PlaybackConnection` にキューを渡す。**再生の起点はここに一本化する**
@@ -428,11 +579,10 @@ interface TrackDao {
                MAX(sample_rate) AS maxSampleRate, MAX(bit_depth) AS maxBitDepth
         FROM tracks
         WHERE (:albumArtist IS NULL OR album_artist = :albumArtist)
-          AND (:series      IS NULL OR series       = :series)
         GROUP BY album_id
         ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE
     """)
-    fun observeAlbums(albumArtist: String?, series: String?): Flow<List<AlbumProjection>>
+    fun observeAlbums(albumArtist: String?): Flow<List<AlbumProjection>>
 
     @Query("""
         SELECT album_artist AS albumArtist, MIN(series) AS series,
@@ -441,36 +591,70 @@ interface TrackDao {
     """)
     fun observeArtists(): Flow<List<ArtistProjection>>
 
-    @Query("""
-        SELECT series                       AS series,
-               MIN(album_artist)            AS representativeArtist,
-               COUNT(DISTINCT album_artist) AS artistCount,
-               COUNT(DISTINCT album_id)     AS albumCount,
-               COUNT(*)                     AS trackCount
-        FROM tracks GROUP BY series ORDER BY series COLLATE NOCASE
-    """)
-    fun observeSeries(): Flow<List<SeriesProjection>>
+    /** プレイリストの曲を解決する。DB をまたぐので JOIN が書けない（→ ADR-0016）。 */
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun findByIds(ids: List<Long>): List<TrackEntity>
+
+    /** フォルダツリーの材料。rel_path 到着後に使う。 */
+    @Query("SELECT * FROM tracks WHERE rel_path IS NOT NULL ORDER BY rel_path COLLATE NOCASE")
+    fun observeTracksWithPath(): Flow<List<TrackEntity>>
 
     @Upsert suspend fun upsertAll(tracks: List<TrackEntity>)
     @Query("DELETE FROM tracks WHERE id IN (:ids)") suspend fun deleteByIds(ids: List<Long>)
 }
 ```
 
-`MIN(album_artist)` は `observeArtists()` の `MIN(series)` と同じ形で、
-**「1組のときだけ意味を持つ代表値」**。この条件は `Series.soleArtist` が型の外に漏らさず担保する。
+`observeAlbums` の絞り込みが nullable 引数なのは SQL の都合。
+domain には `AlbumFilter` で出し、`LibraryRepositoryImpl` の `when` が翻訳する（§3.7）。
 
-`observeAlbums` の絞り込みが nullable 2引数なのは SQL の都合。
-domain には `AlbumFilter` で出し、`LibraryRepositoryImpl` の `when` が翻訳する（§3.6）。
-
-**series の集約でスキーマは変わらない。** `TrackEntity` には既に `Index(["series"])` があり、
-version は 1 のまま、マイグレーションも不要。
+**v3 で `rel_path` 列を足す**（サーバ対応後）。キャッシュなので
+`fallbackToDestructiveMigration()` に任せ、**マイグレーションは書かない**
+（捨てて `/sync` で取り直せば済む）。version を 2 に上げる。
 
 ```kotlin
-@Database(entities = [TrackEntity::class], version = 1, exportSchema = true)
+@Database(entities = [TrackEntity::class], version = 2, exportSchema = true)
 abstract class NutPlayerDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
 }
 ```
+
+#### ユーザーデータ DB（v3）
+
+**別ファイルにする**（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
+`fallbackToDestructiveMigration()` を**付けない**。
+
+```kotlin
+@Database(
+    entities = [PlaylistEntity::class, PlaylistEntryEntity::class],
+    version = 1,
+    exportSchema = true,
+)
+abstract class UserDatabase : RoomDatabase() {
+    abstract fun playlistDao(): PlaylistDao
+
+    companion object { const val NAME: String = "nutplayer_user.db" }
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY updated_at DESC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist_entries WHERE playlist_id = :id ORDER BY position")
+    fun observeEntries(id: Long): Flow<List<PlaylistEntryEntity>>
+
+    /**
+     * 並べ替え。**1トランザクションにまとめる。**
+     * 分けると途中状態が Flow に流れ、UI が一瞬乱れる（→ 08 §1.2）。
+     */
+    @Transaction
+    suspend fun move(playlistId: Long, from: Int, to: Int)
+}
+```
+
+`position` は **0..n-1 の隙間なし**で持つ。浮動小数の順序値は採らない。
+プレイリストは高々数百行で、全書き直しのコストが問題にならず、
+**不変条件が単純なほうがテストで固定しやすい**（→ [08 §1.2](08-playlist-and-m3u.md)）。
 
 Mapper:
 
@@ -484,12 +668,14 @@ class AlbumProjectionMapper {
 class ArtistProjectionMapper {
     fun toDomain(projection: ArtistProjection): Artist
 }
-class SeriesProjectionMapper {
-    fun toDomain(projection: SeriesProjection): Series
+class PlaylistMapper {
+    /** [tracks] はキャッシュ DB から引いた解決済みの曲。居なければ null が入る。 */
+    fun toDomain(playlist: PlaylistEntity, entries: List<PlaylistEntryEntity>,
+                 tracks: Map<Long, Track>): Playlist
 }
 ```
 
-射影は `String` で受け、`SeriesName` / `ArtistName` への変換は Mapper が行う
+射影は `String` で受け、`ArtistName` への変換は Mapper が行う
 （[05 §5](05-data-model.md) の「境界で変換する」方針）。
 
 ### 4.3 preference
@@ -774,19 +960,24 @@ sealed interface Destination {
     data object ServerSetup : Destination
     data object Login : Destination
     data object Library : Destination
-    data class SeriesDetail(val series: SeriesName) : Destination
+    data class FolderBrowser(val path: String) : Destination
     data class ArtistDetail(val artistName: ArtistName) : Destination
     data class AlbumDetail(val albumId: AlbumId) : Destination
     data object Player : Destination
+    data class PlaylistDetail(val playlistId: PlaylistId) : Destination
     data object Settings : Destination
     data object AudioEffect : Destination
 }
 ```
 
 **route に載る可変引数はすべて `RouteArgumentCodec` を通す。**
-`ArtistName` の `μ's`、`SeriesName` の `V.A. / Various` のように
-スラッシュや記号を含む値があり、生で埋めると画面が開かない。
-`AlbumId` も例外にしない（→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+`ArtistName` の `μ's`、`FolderBrowser` の `ラブライブ/Aqours/AZALEA` のように
+スラッシュや記号を含む値があり、生で埋めるとセグメントが割れて画面が開かない。
+`AlbumId` も `PlaylistId` も例外にしない（→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+
+**フォルダのパスがこの判断の正しさを裏づけた。** v2 で「例外を1つでも残すと
+毎回判断することになる」として全引数を通す決定をしてあり、
+v3 でスラッシュ入りの引数が出てきても**追加作業がゼロ**で済んだ。
 
 ```kotlin
 // ui/navigation/RouteArgument.kt — android.* を import しない（テスト可能に保つ）
@@ -813,8 +1004,9 @@ sealed interface RootUiState {
 | Splash | `RootUiState` | `RestoreSessionUseCase`, `SettingsRepository` |
 | ServerSetup | `Editing(url)` / `Verifying` / `Failed(error)` | `SettingsRepository` |
 | **Login** | `Idle` / `Submitting` / `Failed(error)` | `LogInUseCase` |
-| Library | `Loading` / `Ready(series, artists, albums)` / `Failed` | `ObserveSeriesUseCase`, `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `SyncLibraryUseCase` |
-| **SeriesDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(BySeries)` |
+| Library | `Loading` / `Ready(artists, albums, folders, playlists)` / `Failed` | `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `ObserveFolderUseCase`, `ObservePlaylistsUseCase`, `SyncLibraryUseCase` |
+| **FolderBrowser** | `Loading` / `Ready(breadcrumb, nodes)` | `ObserveFolderUseCase`, `PlayFolderUseCase` |
+| **PlaylistDetail** | `Loading` / `Ready(playlist)` / `NotFound` | `PlaylistRepository`, `PlayPlaylistUseCase`, `Move/RemovePlaylistEntryUseCase`, `ExportPlaylistUseCase` |
 | **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)` |
 | AlbumDetail | `Loading` / `Ready(album, tracks)` / `Failed` | `GetAlbumDetailUseCase`, `PlayAlbumUseCase` |
 | Player | `PlaybackState` をそのまま利用 | `PlaybackConnection` |
@@ -838,23 +1030,49 @@ Room の集約は数ミリ秒。`flatMapLatest(selectedTab)` で遅延購読す�
 タブ切替のたびに `Loading` が挟まるか直前タブが1フレーム残るため採らない。
 アルバムが1万行規模になったら切り替える。
 
-#### SeriesDetail
+#### FolderBrowser
 
 ```kotlin
-data class Ready(val albums: List<Album>) : SeriesDetailUiState {
-    /** 配下のアーティスト。アルバムは album_artist 順に並ぶので distinct で足りる。 */
-    val artists: List<ArtistName> = albums.map { it.albumArtist }.distinct()
+data class Ready(
+    val path: String,
+    val nodes: List<FolderNode>,
+) : FolderBrowserUiState {
+    /** パンくず。ルートは空文字で表す。 */
+    val breadcrumb: List<String> = path.split("/").filter { it.isNotEmpty() }
+    val isRoot: Boolean get() = breadcrumb.isEmpty()
 }
 ```
 
-**本体はアルバム一覧**とし、アーティストは上部の横スクロールのチップ行にする
-（ボカロ系は12組いるため縦に積むとアルバムが押し出される）。
+**同じ画面で潜る。** 階層が1〜4と一定でないため、画面種別を階層ごとに分けられない。
+`Destination.FolderBrowser(path)` を積み重ね、戻るで1段上がる。
 
-**チップ行は `artists.size > 1` のときだけ出す。判定は `Ready` の派生プロパティで持つ**
-（§2.1「Composable は状態を生成しない」）。Composable に `if` を書くと画面が状態を解釈する。
+**フォルダを先、曲を後に並べる。** 同じ階層に両方が混在する（実測: 深さ1 に 173 曲）。
+並び順は `FolderTree.childrenOf()` が決め、**Composable は並べ替えをしない**
+（§2.1「Composable は状態を生成しない」）。
 
-チップのタップは**画面内フィルタではなくアーティスト詳細への遷移**にする。
-画面内フィルタにすると `selectedArtist` という可変状態が増え、戻る操作の意味も曖昧になる。
+曲をタップしたら**そのフォルダの曲をキューに載せて**、選んだ曲から再生する。
+1曲だけ再生すると次が続かず、ファイルブラウザとしての期待に反する。
+
+#### PlaylistDetail
+
+```kotlin
+sealed interface PlaylistDetailUiState {
+    data object Loading : PlaylistDetailUiState
+    data object NotFound : PlaylistDetailUiState
+    data class Ready(val playlist: Playlist, val editing: Boolean) : PlaylistDetailUiState {
+        val missingCount: Int = playlist.entries.count { !it.isPlayable }
+    }
+}
+```
+
+**ライブラリに居ない曲も行として残す**（`titleSnapshot` で描き、再生不可を示す）。
+黙って消えるより、**減ったことが見える**ほうがよい（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
+
+並べ替えはドラッグ&ドロップ。**添字の計算は `moveItem(list, from, to)` として
+純粋関数に切り出し、ユニットテストで固定する**。
+上下ボタン方式は 100 曲のプレイリストで実用にならないため採らない。
+
+`NotFound` を持たせるのは、**削除した直後に戻るで再訪される**経路があるため。
 
 Login 画面の要件:
 
@@ -906,11 +1124,20 @@ Filter（LPF ← バイパス → HPF、中央スナップ。現在値を「LPF 
   `Off` は EQ と Filter もバイパスする定義なので、EQ が効いている状態で `Off` にすると
   **「EQ は保持する」と言いながら EQ が黙る**。フラットでなければ `EqOnly` に落とす
 
-共通コンポーネント: `MiniPlayer`, `albumItems`, `TrackRow`, `HighResBadge`, `ErrorBanner`。
+共通コンポーネント: `MiniPlayer`, `albumItems`, `TrackRow`, `HighResBadge`, `ErrorBanner`,
+`AddToPlaylistSheet`, `ReorderableColumn`。
 
 `albumItems` は `LazyListScope` の拡張として `ui/component/` に置き、
-Library / SeriesDetail / ArtistDetail の3画面で共有する。
-**各画面が自分の `LazyColumn` を持てる**ので、SeriesDetail のチップ行をヘッダに差し込める。
+Library / ArtistDetail の2画面で共有する。
+**各画面が自分の `LazyColumn` を持てる**ので、ヘッダを差し込める。
+
+`AddToPlaylistSheet` は既存プレイリストの一覧と「新規作成」を出すボトムシート。
+**追加の導線は4か所**（アルバム詳細のトラック行 / アルバム全曲 / プレイヤー / フォルダ全曲）
+あるので、シートを共有して**追加のたびに同じ操作感**にする。
+
+`ReorderableColumn` はドラッグ&ドロップの並べ替え。**ライブラリを追加せず自前で実装する**
+（`detectDragGesturesAfterLongPress` + `LazyListState`）。
+添字の計算は純粋関数に切り出してテストする。
 
 `HighResBadge` は `AudioQuality.isHighResolution` を見て表示する。
 **「音源が HR であること」と「端末が HR で出力していること」は別**なので、
@@ -924,7 +1151,7 @@ Player 画面では音源スペック（96kHz/24bit）を表示し、出力の�
 |---|---|
 | `NetworkModule` | `Json`, `Retrofit`, `NutPlayerApi`。**認証付き**の `OkHttpClient`（`ServerUrlInterceptor` + `AuthInterceptor` + `TokenAuthenticator`） |
 | `AuthModule` | `SessionStore`, `AuthApi`。**認証を付けない** `OkHttpClient`（`@Named("noAuth")`） |
-| `DatabaseModule` | `NutPlayerDatabase`, `TrackDao` |
+| `DatabaseModule` | `NutPlayerDatabase`, `TrackDao`, **`UserDatabase`, `PlaylistDao`**。ユーザー DB には `fallbackToDestructiveMigration()` を**付けない**（→ [ADR-0016](adr/0016-separate-user-data-database.md)） |
 | `RepositoryModule` | `@Binds` で実装をインターフェースへ束ねる |
 | `PlaybackModule` | `SimpleCache`（`@Singleton`）, `PlayerDataSourceFactory`, `PlaybackConnection` |
 | `AudioEffectModule` | `RenderersFactory` を `EffectRenderersFactory` として供給 |

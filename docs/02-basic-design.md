@@ -51,7 +51,11 @@ Mapper と UseCase の検証が JVM 上で完結する。
 ### data
 
 - `remote`: Retrofit インターフェース、DTO、`AuthInterceptor`
-- `local`: Room（Database / Entity / DAO）
+- `local`: Room。**DB を2本持つ**（→ [ADR-0016](adr/0016-separate-user-data-database.md)）
+  - `local/` … ライブラリのキャッシュ。破棄してよい
+  - `local/user/` … プレイリスト。**破棄してはいけない**
+- `m3u`: M3U の解析と書き出し。**Android に依存しない純粋ロジック**
+- `file`: SAF の読み書き。`android.net.Uri` をここより外へ出さない
 - `preference`: 設定（DataStore）と秘匿値（EncryptedSharedPreferences）
 - `repository`: リモートとローカルを束ねる実装
 - `fake`: サーバ完成前の先行開発用（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md)）
@@ -87,12 +91,14 @@ stateDiagram-v2
     Login --> Library: 認証成功
     Login --> ServerSetup: サーバを変更
 
-    Library --> SeriesDetail: シリーズ選択
+    Library --> FolderBrowser: フォルダ選択
     Library --> ArtistDetail: アーティスト選択
     Library --> AlbumDetail: アルバム選択
-    SeriesDetail --> ArtistDetail: アーティストのチップ
-    SeriesDetail --> AlbumDetail: アルバム選択
+    Library --> PlaylistDetail: プレイリスト選択
+    FolderBrowser --> FolderBrowser: 一段深く潜る
+    FolderBrowser --> Player: 曲を選んで再生
     ArtistDetail --> AlbumDetail: アルバム選択
+    PlaylistDetail --> Player: 再生開始
     Library --> Player: ミニプレーヤー展開
     AlbumDetail --> Player: 再生開始
     Player --> AlbumDetail: 戻る
@@ -106,20 +112,24 @@ stateDiagram-v2
 | Splash | セッション判定のみ。表示は一瞬 |
 | ServerSetup | サーバ URL の入力と疎通確認 |
 | **Login** | ユーザ名・パスワード入力。会員のみが通過できる |
-| Library | シリーズ / アーティスト / アルバムの一覧（タブ切替） |
-| **SeriesDetail** | シリーズ配下のアルバム一覧。**複数アーティストのときだけ**上部にアーティストのチップ行 |
+| Library | アーティスト / アルバム / フォルダ / プレイリストの一覧（タブ切替） |
+| **FolderBrowser** | NAS の実フォルダ階層。同じ画面で潜る。上部にパンくず（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)） |
 | **ArtistDetail** | そのアルバムアーティストのアルバム一覧 |
+| **PlaylistDetail** | プレイリストの曲一覧。並べ替え・削除・エクスポート |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
 | Player | 再生中の曲、シークバー、キュー |
 | Settings | ログアウト、キャッシュ管理、オーディオ効果への導線 |
 | **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
 
-一覧系（Library / SeriesDetail / ArtistDetail）と AlbumDetail の下端には
+一覧系（Library / FolderBrowser / ArtistDetail / PlaylistDetail）と AlbumDetail の下端には
 常に **ミニプレーヤー**を表示する。
 
-**シリーズ詳細で単一アーティストのとき中間階層を挟まない**理由は
-[ADR-0011](adr/0011-browse-folders-by-series.md)。45 中 38 が単一アーティストのため、
-素直に3階層にすると「1行しかない一覧」を毎回経由することになる。
+**フォルダは同じ画面で潜る。** 階層が1〜4と一定でないため、
+画面種別を階層ごとに分けられない。パンくずで現在位置を示す
+（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)、[08 §7](08-playlist-and-m3u.md)）。
+
+v2 の SeriesDetail は廃止した。**実ツリーが series 軸を包含する**ため
+（ツリーの第1階層がシリーズ45件そのもの）。経緯は ADR-0018。
 
 ### セッションの扱い
 
@@ -198,13 +208,21 @@ sequenceDiagram
 
 | 対象 | 保存先 | 破棄条件 |
 |---|---|---|
-| ライブラリのメタデータ | Room | 明示的なリセット時のみ |
+| ライブラリのメタデータ | Room `nutplayer.db` | 明示的なリセット時、**およびスキーマ変更時**（破棄してよい） |
+| **プレイリスト** | Room `nutplayer_user.db` | **破棄しない。** `Migration` を明示的に書く |
 | ジャケット画像 | Coil のディスクキャッシュ | LRU（既定） |
 | 音声データ | Media3 `SimpleCache` | LRU（上限は設定可能。既定 2GB） |
 | 認証トークン | EncryptedSharedPreferences | ログアウト時 |
 
 音声キャッシュにより、一度再生した曲の再取得が発生しない。
 `album_id` は内容から決まる安定値のため、ジャケットは長期キャッシュしてよい。
+
+**DB を2本に分けているのが要点。** ライブラリのキャッシュは `/sync` で必ず再構築できるので
+`fallbackToDestructiveMigration()` で気軽に捨てられる。
+プレイリストはサーバに複製が無く、**一度消えたら復元できない**ので同居させられない
+（→ [ADR-0015](adr/0015-keep-playlists-on-device.md) / [ADR-0016](adr/0016-separate-user-data-database.md)）。
+
+外部キー制約が張れなくなるが、**それによってキャッシュを捨ててもプレイリストが生き残る**。
 
 ---
 
@@ -313,3 +331,54 @@ VEFX（1種類だけ） → EQ（4バンド） → Filter → リミッター �
 係数の式・定数・順序の根拠は [07. オーディオ DSP](07-audio-dsp.md)。
 **出力音量は持たない**（→ [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md)）。
 端末の音量ボタンと役割が重複し、「音が小さい」ときにどちらを疑うか分からなくなるため。
+
+---
+
+## 11. プレイリストと M3U
+
+詳細は [08. プレイリストと M3U](08-playlist-and-m3u.md)。ここでは全体の流れだけ示す。
+
+### 保持と持ち運び
+
+```
+プレイリスト  Room nutplayer_user.db     端末ローカルのみ。サーバと同期しない
+持ち運び      M3U のエクスポート/インポート
+```
+
+サーバに複製が無いため、**エクスポートが唯一の退避手段**になる
+（→ [ADR-0015](adr/0015-keep-playlists-on-device.md)）。
+「あると便利な機能」ではなく必須機能として扱い、導線を目立つ位置に置く。
+
+### インポートの流れ
+
+```mermaid
+flowchart LR
+    SAF[SAF でファイル選択] --> DEC[文字コード判定<br/>BOM → UTF-8 → Shift_JIS]
+    DEC --> PARSE[M3uParser]
+    PARSE --> MATCH[TrackMatcher<br/>5段で照合]
+    MATCH --> OK[解決 → プレイリストへ追加]
+    MATCH --> NG[未解決 → 報告に残す]
+    OK --> REPORT[結果ダイアログ]
+    NG --> REPORT
+```
+
+**未解決を黙って捨てない。** 「31行中 28曲を追加。3曲が見つかりませんでした」と
+曲名付きで出す。黙って減るのが最も危険で、見えていれば人間が判断できる。
+
+### 照合が多段である理由
+
+`#NUTPLAYER:` コメントで `id` と `album_id` の両方を書き出しておき、
+`id` が振り直されても `album_id` + 曲名で追跡できるようにする。
+外部の M3U はパスから照合する（→ [ADR-0017](adr/0017-m3u-dialect-and-matching.md)）。
+
+### レイヤの置き方
+
+| 層 | 置くもの | 理由 |
+|---|---|---|
+| `data/m3u/` | 解析・書き出し・文字コード判定 | **Android に依存させない。** 端末なしでテストできる |
+| `domain/playlist/` | 照合の段階、正規化キー、報告 | ドメインモデルを扱うため |
+| `data/file/` | SAF の読み書き | `android.net.Uri` をここより外へ出さない |
+
+EQ / FX で純粋 Kotlin の DSP を端末なしで検証できたのと同じ狙い
+（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md)）。
+**往復の恒等性はユニットテストで固定する。**

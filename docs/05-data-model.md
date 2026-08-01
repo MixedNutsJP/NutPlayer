@@ -10,9 +10,22 @@
 
 ---
 
-## 1. 保持方針: トラックを単一の真実とする
+## 1. 保持方針
 
-Room に永続化するのは **`TrackEntity` のみ**。
+Room の DB は**2本ある**。性質が正反対なので分けている
+（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
+
+| DB | 中身 | 由来 | 失ったら |
+|---|---|---|---|
+| `nutplayer.db` | `tracks` | サーバ | **`/sync` で再構築できる** |
+| `nutplayer_user.db` | `playlists`, `playlist_entries` | ユーザーの操作 | **復元できない** |
+
+前者は `fallbackToDestructiveMigration()` で気軽に捨てる。
+後者は `Migration` を明示的に書く。**同居させると、次のスキーマ変更でプレイリストが消える。**
+
+### 1.1 キャッシュ側: トラックを単一の真実とする
+
+`nutplayer.db` に永続化するのは **`TrackEntity` のみ**。
 アルバムとアーティストは DAO のクエリで**射影として導出**する。
 
 理由:
@@ -39,6 +52,17 @@ Room に永続化するのは **`TrackEntity` のみ**。
 `/api/v1/albums` と `/api/v1/artists` はサーバ側の確認用途で存在するが、
 **クライアントは通常使わない**（`/sync` で得たトラックから導出する）。
 
+フォルダツリーも同じ考え方で、`rel_path` の列から**端末側で組み立てる**。
+サーバに階層用のエンドポイントは足さない（→ [08 §7](08-playlist-and-m3u.md)）。
+
+### 1.2 ユーザーデータ側: 曲は ID で参照する
+
+`playlist_entries` は `track_id` を素の `Long` で持つ。
+**DB が別なので外部キー制約が張れない。**
+
+これは制約ではなく性質で、**キャッシュを捨ててもプレイリストが生き残る**ことを意味する。
+解決できない `track_id` は `title_snapshot` で描く（§2）。
+
 ---
 
 ## 2. Domain モデル
@@ -48,7 +72,7 @@ Room に永続化するのは **`TrackEntity` のみ**。
 @JvmInline value class TrackId(val value: Long)
 @JvmInline value class AlbumId(val value: String)
 @JvmInline value class ArtistName(val value: String)
-@JvmInline value class SeriesName(val value: String)
+@JvmInline value class PlaylistId(val value: Long)
 
 // domain/model/AudioCodec.kt
 enum class AudioCodec { FLAC, MP3, UNKNOWN }
@@ -74,7 +98,8 @@ data class Track(
     val albumId: AlbumId,
     val albumTitle: String,
     val albumArtist: ArtistName, // 集約キー
-    val series: SeriesName,      // 第1階層フォルダ名
+    val series: String,          // 第1階層フォルダ名。副題の表示にのみ使う
+    val relativePath: String?,   // rel_path。サーバ対応前は null（→ ADR-0018）
     val discNumber: Int?,
     val trackNumber: Int?,
     val durationSeconds: Double,
@@ -87,7 +112,7 @@ data class Album(
     val id: AlbumId,
     val title: String,
     val albumArtist: ArtistName,
-    val series: SeriesName,
+    val series: String,
     val year: Int?,
     val trackCount: Int,
     val discCount: Int,
@@ -98,29 +123,36 @@ data class Album(
 // domain/model/Artist.kt
 data class Artist(
     val name: ArtistName,
-    val series: SeriesName,      // 代表値。複数シリーズに跨る場合は MIN が入る
+    val series: String,          // 代表値。複数シリーズに跨る場合は MIN が入る
     val albumCount: Int,
     val trackCount: Int,
 )
-
-// domain/model/Series.kt
-data class Series(
-    val name: SeriesName,
-    val albumCount: Int,
-    val trackCount: Int,
-    val artistCount: Int,
-    /** 代表アーティスト。artistCount が 1 のときだけ「唯一のアーティスト」を意味する。 */
-    val representativeArtist: ArtistName,
-) {
-    /** 配下が1組だけならその名前。複数なら null。判定規則をここに一本化する。 */
-    val soleArtist: ArtistName? get() = representativeArtist.takeIf { artistCount == 1 }
-}
 
 // domain/model/AlbumFilter.kt
 sealed interface AlbumFilter {
     data object All : AlbumFilter
     data class ByArtist(val artist: ArtistName) : AlbumFilter
-    data class BySeries(val series: SeriesName) : AlbumFilter
+}
+
+// domain/model/Playlist.kt（v3）
+data class Playlist(
+    val id: PlaylistId,
+    val name: String,
+    val entries: List<PlaylistEntry>,
+) {
+    val trackCount: Int get() = entries.size
+    val playableTracks: List<Track> get() = entries.mapNotNull { it.track }
+}
+
+data class PlaylistEntry(
+    val position: Int,
+    val trackId: TrackId,
+    /** 追加した時点の曲名。track が解決できないときだけ表に出る。 */
+    val titleSnapshot: String,
+    val track: Track?,
+) {
+    val displayTitle: String get() = track?.title ?: titleSnapshot
+    val isPlayable: Boolean get() = track != null
 }
 ```
 
@@ -128,17 +160,21 @@ sealed interface AlbumFilter {
 取り違えをコンパイル時に防ぐため。実測で `artist` は 210 種に散り、
 `album_artist` は 71 種。**一覧に使うのは後者**（→ [ADR-0003](adr/0003-aggregate-by-albumartist.md)）。
 
-`series` も v2 で `SeriesName` に型付けした。一覧のキー・絞り込み引数・route の引数と、
-`ArtistName` と同格の識別子になったため（§1.3）。
+**`series` は v3 で素の `String` に戻した。** v2 では `SeriesName` に型付けしていたが、
+フォルダ表示を実ツリーにしたことで**識別子としての役割が無くなり**、
+一覧の副題（`ラブライブ ・ 1枚 ・ 45曲`）を出すだけの表示用文字列になったため
+（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)）。
+階層を辿る鍵は `relativePath` が担う。
 
 **絞り込みは nullable 引数を並べず `AlbumFilter` で受ける。**
-`observeAlbums(albumArtist: ArtistName?, series: SeriesName?)` にすると
+`observeAlbums(albumArtist: ArtistName?, ...)` のように並べると
 「両方指定」という意味のない組み合わせが型として作れてしまう（[06 §1.5](06-coding-standards.md)）。
 DAO 側は `(:p IS NULL OR col = :p)` のままで、Repository 実装が `when` で翻訳する。
 
-`Series.soleArtist` を計算プロパティにしているのは、「配下が1組かどうか」の判定を
-**1か所に集めるため**。一覧の副題の出し分けとシリーズ詳細のチップ行の有無が
-同じ規則から決まる（→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。
+**`PlaylistEntry.track` を nullable にしているのが要点。**
+キャッシュ DB を捨てた直後やサーバから曲が消えた場合に解決できなくなるが、
+**行は消さず `titleSnapshot` で描く**。曲が減ったことがユーザーに見える方がよい
+（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
 
 ---
 
@@ -151,6 +187,8 @@ DAO 側は `(:p IS NULL OR col = :p)` のままで、Repository 実装が `when`
         Index(value = ["album_id"]),
         Index(value = ["album_artist"]),
         Index(value = ["series"]),
+        // v3。ツリー組み立てと M3U の照合で引く
+        Index(value = ["rel_path"]),
     ],
 )
 data class TrackEntity(
@@ -171,12 +209,55 @@ data class TrackEntity(
     @ColumnInfo(name = "channels") val channels: Int,
     @ColumnInfo(name = "bitrate") val bitrateKbps: Int?,
     @ColumnInfo(name = "has_art") val hasArtwork: Boolean,
+    // v3。サーバが未対応の間は null（→ ADR-0018）
+    @ColumnInfo(name = "rel_path") val relativePath: String?,
     // 検索用。サーバと同一規則で正規化した値（→ §6）
     @ColumnInfo(name = "title_norm") val titleNormalized: String,
     @ColumnInfo(name = "album_norm") val albumNormalized: String,
     @ColumnInfo(name = "artist_norm") val artistNormalized: String,
 )
 ```
+
+### ユーザーデータ側（v3）
+
+**別 DB。外部キーは同じ DB 内なので張れる**（`playlists` ↔ `playlist_entries`）。
+`track_id` だけが DB をまたぐので制約なし。
+
+```kotlin
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "created_at") val createdAtEpochMs: Long,
+    @ColumnInfo(name = "updated_at") val updatedAtEpochMs: Long,
+)
+
+@Entity(
+    tableName = "playlist_entries",
+    primaryKeys = ["playlist_id", "position"],
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlist_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("playlist_id"), Index("track_id")],
+)
+data class PlaylistEntryEntity(
+    @ColumnInfo(name = "playlist_id") val playlistId: Long,
+    /** 0..n-1 の隙間なし。並べ替えは1トランザクションで全行を書き直す（→ 08 §1.2）。 */
+    @ColumnInfo(name = "position") val position: Int,
+    /** キャッシュ DB の tracks.id。**DB をまたぐので外部キーは張れない。** */
+    @ColumnInfo(name = "track_id") val trackId: Long,
+    /** 追加した時点の曲名。キャッシュを捨てても行を描ける（→ ADR-0016）。 */
+    @ColumnInfo(name = "title_snapshot") val titleSnapshot: String,
+)
+```
+
+`position` を主キーに含めるのは、**同じ位置に2行入る状態を DB が拒む**ようにするため。
+並べ替えの実装を間違えても、不整合がその場で例外になる。
 
 ### 射影（DAO の戻り値専用クラス）
 
@@ -390,12 +471,33 @@ kotlinx.serialization は既定値と同じ値のフィールドを書き出さ�
 
 ## 8. Room マイグレーション方針
 
-- スキーマを `app/schemas` に出力する（`ksp { arg("room.schemaLocation", ...) }` は設定済み）
-- v1 の間は破壊的変更を許容し、`fallbackToDestructiveMigration()` を使う。
-  キャッシュに過ぎず、失っても `/sync` で再取得できるため
-- v1 リリース後は `Migration` を明示的に書く
+**DB ごとに方針が正反対**（→ [ADR-0016](adr/0016-separate-user-data-database.md)）。
+
+| DB | version | 方針 |
+|---|---|---|
+| `nutplayer.db`（キャッシュ） | 2 | `fallbackToDestructiveMigration()`。**`Migration` を書かない** |
+| `nutplayer_user.db`（ユーザーデータ） | 1 | **破壊的移行を使わない。** `Migration` を明示的に書く |
+
+どちらもスキーマを `app/schemas` に出力する
+（`ksp { arg("room.schemaLocation", ...) }` は設定済み）。
+
+### キャッシュ側に `Migration` を書かない理由
+
+失っても `/sync` で再取得できるため、**移行コードを書く手間に見合わない**。
+「捨てられること」はキャッシュの性質であり、守るべき設計上の資産と考える。
 
 **v2 の series 対応ではスキーマを変えていない。**
 `TrackEntity` には既に `Index(["series"])` があり、集約クエリを1本足すだけで済んだ。
-version は 1 のまま、スキーマ JSON の再出力もマイグレーションも不要
-（→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。
+
+**v3 で `rel_path` 列と索引を足すため version を 2 に上げる。**
+既存端末のキャッシュは一度破棄され、次回の `/sync` で作り直される。
+実害は初回同期のやり直し（2,035 曲・数秒）だけ。
+
+### ユーザーデータ側に `Migration` を書く理由
+
+サーバに複製が無く、**一度消えたら復元できない**
+（→ [ADR-0015](adr/0015-keep-playlists-on-device.md)）。
+`fallbackToDestructiveMigration()` を付けないことを `DatabaseModule` にコメントで明示する。
+
+将来スキーマを変えるときは、`Migration(1, 2)` を書き、
+**移行前後でプレイリストが保たれることをテストで確認してから**リリースする。

@@ -13,6 +13,7 @@
 | 05 | [データモデル](05-data-model.md) | domain / entity / dto の3表現と対応 |
 | 06 | [コーディング規約](06-coding-standards.md) | 型規約・クラス設計原則・命名 |
 | 07 | [オーディオ DSP](07-audio-dsp.md) | EQ / Filter / VEFX の信号処理と係数 |
+| 08 | [プレイリストと M3U](08-playlist-and-m3u.md) | プレイリストの保持、M3U の書式・文字コード・照合、フォルダツリー |
 | — | [ADR](adr/) | 設計判断とその根拠 |
 
 ## 担当分界
@@ -26,9 +27,10 @@
 
 不具合の報告は依頼書を分ける。契約は変わらないので `04-api-design.md` の添付は不要。
 
-| 依頼書 | 内容 |
-|---|---|
-| [server-side-claude-prompt-scanner-fix.md](server-side-claude-prompt-scanner-fix.md) | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ |
+| 依頼書 | 内容 | 状態 |
+|---|---|---|
+| [server-side-claude-prompt-scanner-fix.md](server-side-claude-prompt-scanner-fix.md) | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ | **対応済み**（2026-08-01） |
+| [server-side-claude-prompt-relpath.md](server-side-claude-prompt-relpath.md) | `TrackOut` に `rel_path` を追加。**契約の変更を伴う**ので `04-api-design.md` を添付する | 依頼待ち |
 
 ## 関連ディレクトリ
 

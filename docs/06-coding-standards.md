@@ -76,7 +76,7 @@ play(albumId)   // ← 型が違う
 
 #### 画面遷移の引数は必ず符号化する
 
-route に載る文字列は `ArtistName` の `μ's`、`SeriesName` の `V.A. / Various` のように
+route に載る文字列は `ArtistName` の `μ's`、フォルダのパス `ラブライブ/Aqours/AZALEA` のように
 アポストロフィ・スラッシュ・日本語を含む。**スラッシュは route のセグメントを割る。**
 
 ```kotlin
@@ -90,6 +90,9 @@ override val route: String = "artist/${RouteArgumentCodec.encode(artistName.valu
 **生値を埋めてよい引数は作らない。** 例外を1つでも残すと、引数を足すたびに
 「これは安全か」を判断することになり、判断が要る規則は必ず破られる
 （→ [ADR-0010](adr/0010-encode-route-arguments.md)）。
+
+v3 でフォルダのパスという**スラッシュそのものを含む引数**が出てきたが、
+例外を作っていなかったので**追加作業がゼロで済んだ**。この規則が実際に効いた例。
 
 ### 1.4 失敗は例外ではなく型で返す
 
@@ -161,6 +164,23 @@ DTO ↔ Domain ↔ Entity の3表現があるため、変換を拡張関数の�
 `domain` パッケージで `android.*` / `androidx.*` を import しない。
 （`kotlinx.coroutines` と `kotlinx.serialization` は可）
 
+#### SAF の `Uri` を境界の外へ出さない
+
+`android.net.Uri` は `data/file/DocumentGateway` の内側に閉じ、
+domain には値オブジェクト（`DocumentRef`）で渡す。
+
+```kotlin
+// NG: domain が Android を知ることになる
+suspend fun import(uri: Uri): AppResult<ImportReport>
+
+// OK
+suspend fun import(source: DocumentRef): AppResult<ImportReport>
+```
+
+`android.net.Uri` は `src/test` で `Stub!` を投げるため、
+**持ち込んだ時点で UseCase がユニットテストできなくなる**
+（→ [ADR-0010](adr/0010-encode-route-arguments.md) で `java.util.Base64` を選んだのと同じ理由）。
+
 ---
 
 ## 3. 命名
@@ -229,6 +249,12 @@ grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/playback/ef
 
 # route への生値の展開（ADR-0010）
 grep -rn 'route.*\${.*\.value}' app/src/main/java/com/mixednuts/nutplayer/ui/navigation
+
+# M3U / 照合 / ツリーの Android 依存（端末なしテストの前提を守る）
+grep -rn "^import android"   app/src/main/java/com/mixednuts/nutplayer/data/m3u   app/src/main/java/com/mixednuts/nutplayer/domain/playlist   app/src/main/java/com/mixednuts/nutplayer/domain/folder
+
+# SAF の Uri が data/file の外へ漏れていないか（§2.4）
+grep -rn "android.net.Uri" app/src/main --include=*.kt   | grep -v "data/file/"
 ```
 
 いずれも**ヒット 0 件**を基本とする。
@@ -310,3 +336,8 @@ private val phase = DoubleArray(1)
 media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory` だけにする。
 
 詳細は [07. オーディオ DSP §9](07-audio-dsp.md)。
+
+**同じ規則を `data/m3u/` `domain/playlist/` `domain/folder/` にも適用する。**
+M3U の解析・書き出し・照合と、フォルダツリーの組み立ては純粋 Kotlin にする。
+往復の恒等性と照合の段階を**端末なしで固定できる**
+（→ [08. プレイリストと M3U](08-playlist-and-m3u.md)）。

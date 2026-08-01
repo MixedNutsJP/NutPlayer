@@ -39,7 +39,7 @@ Android スマートフォンから快適に再生する。市販のサブスク
 
 | 機能 | 内容 |
 |---|---|
-| **シリーズ（フォルダ）表示** | 第1階層フォルダ 45 件の一覧とシリーズ詳細（→ [ADR-0011](adr/0011-browse-folders-by-series.md)） |
+| **シリーズ（フォルダ）表示** | 第1階層フォルダ 45 件の一覧とシリーズ詳細（→ [ADR-0011](adr/0011-browse-folders-by-series.md)。**v3 で実ツリーに置き換え**） |
 | **アーティスト詳細** | 一覧のタップでそのアーティストのアルバムへ |
 | **イコライザ / エフェクト** | 4バンド EQ・Filter・効果量・VEFX 5種を自前 DSP で実装（→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md) / [ADR-0013](adr/0013-model-effects-after-iidx-vefx.md) / [ADR-0014](adr/0014-scale-parameters-instead-of-output-volume.md)、[07. オーディオ DSP](07-audio-dsp.md)） |
 
@@ -47,12 +47,22 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
 （→ [ADR-0009](adr/0009-reserve-audio-effect-seam.md)）。
 その見込みのうち何が当たり何が外れたかは ADR-0012 に記録している。
 
-### v1 / v2 に含まない（将来）
+### v3 で追加（2026-08-01）
+
+| 機能 | 内容 |
+|---|---|
+| **プレイリスト** | 作成・改名・削除・曲の追加/削除・並べ替え・再生。**端末ローカルに保持**（→ [ADR-0015](adr/0015-keep-playlists-on-device.md)） |
+| **M3U インポート / エクスポート** | バックアップと端末移行が主用途。照合は5段（→ [ADR-0017](adr/0017-m3u-dialect-and-matching.md)、[08](08-playlist-and-m3u.md)） |
+| **フォルダ表示の実ツリー化** | series 軸を NAS の実階層に置き換える。`rel_path` が前提（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)） |
+
+プレイリストはサーバに複製を持たないため、**エクスポートが唯一の退避手段**になる。
+
+### v1〜v3 に含まない（将来）
 
 | 機能 | 見送り理由 |
 |---|---|
 | 検索 | 縦切りを最優先。データ層は検索を見越した設計にしておく |
-| プレイリスト | 同上 |
+| プレイリストのサーバ同期 | 端末は1台で、持ち運びは M3U で足りる（→ [ADR-0015](adr/0015-keep-playlists-on-device.md)） |
 | オフラインダウンロード | Media3 のキャッシュで初回以降の通信は削減できるため、優先度は次点 |
 | トランスコード | FLAC 直配信で足りると判断（→ [ADR-0002](adr/0002-serve-flac-without-transcoding.md)） |
 | 会員登録・パスワード再設定 | アカウント管理は NutStream サーバ側の責務（管理 CLI で発行） |
@@ -102,7 +112,7 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
      <配信ルート>/Music  ─────┬─── nutbox_backend    アップロード/管理UI
                                       │
                                       └─── nutplayer-api     ★ 新規
-                                             ├ scanner (mutagen) → PostgreSQL music スキーマ
+                                             ├ scanner (mutagen) → PostgreSQL nutstream_db
                                              ├ /api/v1/*            ライブラリ・認証
                                              └ /api/v1/stream/{id}  → nginx X-Accel-Redirect
                                       ▲
@@ -149,8 +159,29 @@ VPN は必須ではない。サーバは既に公開 HTTPS を持つため、外
 残り 38 は album_artist と1対1
 ```
 
-この偏りが「シリーズ詳細を1画面にまとめる」判断の根拠になっている
+この偏りが「シリーズ詳細を1画面にまとめる」判断の根拠になっていた
 （→ [ADR-0011](adr/0011-browse-folders-by-series.md)）。
+**v3 で実ツリーに置き換えたため、この数値は判断の根拠ではなくなった**が、
+ライブラリの性質を示す値として残す（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)）。
+
+### フォルダ階層の分布（実ツリー表示の設計根拠）
+
+NAS を直接走査して実測（2026-08-01）。
+
+```
+深さ1  173件   Pile/チェックメイト.flac
+深さ2 1643件   capsule/FLASH BEST/レトロメモリー.flac
+深さ3  213件   けいおん/放課後ティータイム/「けいおん!」放課後ティータイム Disc 1/カレーのちライス.flac
+深さ4    6件   ラブライブ/Aqours/AZALEA/トリコリコPLEASE!!/ときめき分類学.flac
+
+深さが混在するシリーズ: 4 / 45（AKB48・THE IDOLM@STER・けいおん・ラブライブ）
+rel_path のバイト長: 平均 69 / 中央 59 / 最大 269 → 全2,035曲で 137 KB
+```
+
+**深さは1〜4に収まり、混在も4シリーズだけ。** ツリー表示に無理がない。
+同じ階層にフォルダと曲が混在する（深さ1 の 173 件）ため、一覧はフォルダを先に並べる。
+
+同期ペイロードと Room への増分は 137 KB で、**階層用のエンドポイントは要らない**。
 
 ---
 
@@ -187,4 +218,6 @@ VPN は必須ではない。サーバは既に公開 HTTPS を持つため、外
 - [04. API 設計](04-api-design.md)
 - [05. データモデル](05-data-model.md)
 - [06. コーディング規約](06-coding-standards.md)
+- [07. オーディオ DSP](07-audio-dsp.md)
+- [08. プレイリストと M3U](08-playlist-and-m3u.md)
 - [ADR 一覧](adr/)
