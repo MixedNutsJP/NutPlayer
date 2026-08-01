@@ -21,18 +21,18 @@
 - **クライアント（本リポジトリ `android/`）**: Kotlin + Compose + Media3
 - **サーバ（別担当）**: `04-api-design.md` が唯一の契約。本リポジトリからサーバは操作しない
 
-サーバ側へ作業を依頼するときは
-**[server-side-claude-prompt.md](server-side-claude-prompt.md)** を使う
-（`04-api-design.md` を添付すること）。
+サーバ側へ作業を依頼するときは `04-api-design.md` を渡す。**契約はこれ1本**で、
+本書の他の文書はクライアント側の都合なので送らなくてよい。
 
-不具合の報告は依頼書を分ける。契約は変わらないので `04-api-design.md` の添付は不要。
+**これまでの依頼はすべて完了している**（下表）。依頼書そのものは役目を終えたので
+リポジトリからは消してある。**必要なら git 履歴から取り出せる**（〜`1749fa2`）。
 
-| 依頼書 | 内容 | 状態 |
+| 依頼 | 内容 | 状態 |
 |---|---|---|
-| [server-side-claude-prompt-scanner-fix.md](server-side-claude-prompt-scanner-fix.md) | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ | **対応済み**（2026-08-01） |
-| [server-side-claude-prompt-relpath.md](server-side-claude-prompt-relpath.md) | `TrackOut` に `rel_path` を追加 | **対応済み**（2026-08-01。受け入れ条件を全件検証） |
-
-**サーバ側の依頼はすべて完了している。** `04-api-design.md` の転送も済み。
+| API サーバの新規実装 | `nutplayer-api` 一式 | **完了** |
+| スキャナ不具合 | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ効く | **対応済み**（2026-08-01） |
+| `rel_path` の追加 | `TrackOut` に `rel_path` を足す | **対応済み**（2026-08-01。受け入れ条件を全件検証） |
+| 招待からの引き継ぎ | `POST /api/v1/auth/exchange` | **対応済み**（2026-08-02） |
 
 ## ライブラリの整備記録
 
