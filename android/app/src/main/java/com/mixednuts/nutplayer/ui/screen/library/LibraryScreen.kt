@@ -10,22 +10,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.SeriesName
 import com.mixednuts.nutplayer.ui.component.ErrorBanner
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
+import com.mixednuts.nutplayer.ui.component.NameInputDialog
 import com.mixednuts.nutplayer.ui.screen.library.component.AlbumList
 import com.mixednuts.nutplayer.ui.screen.library.component.ArtistList
+import com.mixednuts.nutplayer.ui.screen.library.component.PlaylistList
 import com.mixednuts.nutplayer.ui.screen.library.component.SeriesList
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +42,8 @@ fun LibraryScreen(
     onSeriesClick: (SeriesName) -> Unit,
     onArtistClick: (ArtistName) -> Unit,
     onAlbumClick: (AlbumId) -> Unit,
+    onPlaylistClick: (PlaylistId) -> Unit,
+    onImportPlaylistClick: () -> Unit,
     onSettingsClick: () -> Unit,
     coverUrlOf: (Album) -> String?,
     bottomBar: @Composable () -> Unit,
@@ -42,6 +52,25 @@ fun LibraryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val syncError by viewModel.syncError.collectAsStateWithLifecycle()
     val tab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val createdPlaylist by viewModel.createdPlaylist.collectAsStateWithLifecycle()
+    var creating by remember { mutableStateOf(false) }
+
+    // 作成直後は詳細画面へ送る。曲を足したいから作るのであって、一覧に戻されても困る。
+    LaunchedEffect(createdPlaylist) {
+        createdPlaylist?.let { id ->
+            onPlaylistClick(id)
+            viewModel.onCreatedPlaylistHandled()
+        }
+    }
+
+    if (creating) {
+        NameInputDialog(
+            title = "プレイリストを作成",
+            confirmLabel = "作成",
+            onConfirm = viewModel::onCreatePlaylist,
+            onDismiss = { creating = false },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -60,12 +89,15 @@ fun LibraryScreen(
             // 通信に失敗してもキャッシュは表示したままにする。
             syncError?.let { ErrorBanner(it, onRetry = viewModel::refresh) }
 
-            TabRow(selectedTabIndex = tab.ordinal) {
+            // 4つになると等分割の TabRow では「アーティスト」「プレイリスト」が
+            // 2行に折り返す（実機の外側ディスプレイで確認）。
+            // ScrollableTabRow は各タブが必要な幅を取り、余れば横スクロールになる。
+            ScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 0.dp) {
                 LibraryTab.entries.forEach { entry ->
                     Tab(
                         selected = tab == entry,
                         onClick = { viewModel.onTabSelected(entry) },
-                        text = { Text(entry.label) },
+                        text = { Text(entry.label, maxLines = 1) },
                     )
                 }
             }
@@ -76,6 +108,12 @@ fun LibraryScreen(
                     LibraryTab.ARTISTS -> ArtistList(current.artists, onArtistClick)
                     LibraryTab.ALBUMS -> AlbumList(current.albums, coverUrlOf, onAlbumClick)
                     LibraryTab.SERIES -> SeriesList(current.series, onSeriesClick)
+                    LibraryTab.PLAYLISTS -> PlaylistList(
+                        playlists = current.playlists,
+                        onPlaylistClick = onPlaylistClick,
+                        onCreateClick = { creating = true },
+                        onImportClick = onImportPlaylistClick,
+                    )
                 }
             }
         }

@@ -23,6 +23,7 @@ import com.mixednuts.nutplayer.ui.screen.root.RootUiState
 import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
 import com.mixednuts.nutplayer.ui.screen.series.SeriesDetailScreen
 import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
+import com.mixednuts.nutplayer.ui.screen.playlist.PlaylistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.settings.SettingsScreen
 
 @Composable
@@ -94,6 +95,9 @@ fun NutPlayerNavHost(
                 onSeriesClick = { navController.navigate(Destination.SeriesDetail(it).route) },
                 onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
+                onPlaylistClick = { navController.navigate(Destination.PlaylistDetail(it).route) },
+                // インポートは段6で配線する。今は押しても何も起きない。
+                onImportPlaylistClick = {},
                 onSettingsClick = { navController.navigate(Destination.Settings.route) },
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
@@ -111,6 +115,22 @@ fun NutPlayerNavHost(
                 onArtistClick = { navController.navigate(Destination.ArtistDetail(it).route) },
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 coverUrlOf = playbackViewModel::coverUrlOf,
+                bottomBar = miniPlayer,
+            )
+        }
+
+        composable(
+            route = Destination.PlaylistDetail.PATTERN,
+            arguments = listOf(
+                navArgument(Destination.PlaylistDetail.ARG_PLAYLIST_ID) {
+                    type = NavType.StringType
+                },
+            ),
+        ) {
+            PlaylistDetailScreen(
+                onBack = navController::popBackStack,
+                // 書き出しは段6で配線する。
+                onExportClick = {},
                 bottomBar = miniPlayer,
             )
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -24,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -34,6 +38,7 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackState
 import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.HighResBadge
+import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +49,14 @@ fun PlayerScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val track = state.currentTrack
+    var addingToPlaylist by remember { mutableStateOf(false) }
+
+    if (addingToPlaylist && track != null) {
+        AddToPlaylistSheet(
+            tracks = { listOf(track) },
+            onDismiss = { addingToPlaylist = false },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -55,6 +68,14 @@ fun PlayerScreen(
                     }
                 },
                 actions = {
+                    if (track != null) {
+                        IconButton(onClick = { addingToPlaylist = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "プレイリストに追加",
+                            )
+                        }
+                    }
                     // 音を聴きながら調整したい場面が多いので、再生画面から直接開く。
                     IconButton(onClick = onAudioEffectClick) {
                         Icon(Icons.Filled.Tune, contentDescription = "オーディオ効果")

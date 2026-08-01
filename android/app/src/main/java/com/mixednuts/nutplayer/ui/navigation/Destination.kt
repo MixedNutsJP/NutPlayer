@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.ui.navigation
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.SeriesName
 
 /**
@@ -54,6 +55,20 @@ sealed interface Destination {
         companion object {
             const val PATTERN: String = "album/{albumId}"
             const val ARG_ALBUM_ID: String = "albumId"
+        }
+    }
+
+    /**
+     * 数値なので生で埋めても壊れないが、**例外を作らず符号化する**。
+     * 「この引数は生で埋めてよいか」を毎回判断する状態にしないため（docs/adr/0010）。
+     */
+    data class PlaylistDetail(val playlistId: PlaylistId) : Destination {
+        override val route: String =
+            "playlist/${RouteArgumentCodec.encode(playlistId.value.toString())}"
+
+        companion object {
+            const val PATTERN: String = "playlist/{playlistId}"
+            const val ARG_PLAYLIST_ID: String = "playlistId"
         }
     }
 

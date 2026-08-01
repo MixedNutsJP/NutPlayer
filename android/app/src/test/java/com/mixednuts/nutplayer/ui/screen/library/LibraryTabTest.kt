@@ -10,7 +10,12 @@ class LibraryTabTest {
     fun `宣言順がそのままタブの表示順になる`() {
         // TabRow に tab.ordinal を渡しているため、順序は仕様であって偶然ではない。
         assertEquals(
-            listOf(LibraryTab.ARTISTS, LibraryTab.ALBUMS, LibraryTab.SERIES),
+            listOf(
+                LibraryTab.ARTISTS,
+                LibraryTab.ALBUMS,
+                LibraryTab.SERIES,
+                LibraryTab.PLAYLISTS,
+            ),
             LibraryTab.entries,
         )
     }

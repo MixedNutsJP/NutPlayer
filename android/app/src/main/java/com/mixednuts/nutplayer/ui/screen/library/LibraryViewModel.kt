@@ -4,11 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.model.PlaylistId
+import com.mixednuts.nutplayer.domain.model.PlaylistSummary
 import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
 import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
+import com.mixednuts.nutplayer.domain.usecase.CreatePlaylistUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObservePlaylistsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveSeriesUseCase
 import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +31,7 @@ sealed interface LibraryUiState {
         val artists: List<Artist>,
         val albums: List<Album>,
         val series: List<Series>,
+        val playlists: List<PlaylistSummary>,
     ) : LibraryUiState
 }
 
@@ -35,6 +40,8 @@ class LibraryViewModel @Inject constructor(
     observeArtists: ObserveArtistsUseCase,
     observeAlbums: ObserveAlbumsUseCase,
     observeSeries: ObserveSeriesUseCase,
+    observePlaylists: ObservePlaylistsUseCase,
+    private val createPlaylist: CreatePlaylistUseCase,
     private val syncLibrary: SyncLibraryUseCase,
 ) : ViewModel() {
 
@@ -46,9 +53,32 @@ class LibraryViewModel @Inject constructor(
      * Room の集約は数ミリ秒。タブ切替のたびに購読し直すと Loading が挟まる方が体感が悪い。
      */
     val state: StateFlow<LibraryUiState> =
-        combine(observeArtists(), observeAlbums(), observeSeries()) { artists, albums, series ->
-            LibraryUiState.Ready(artists, albums, series)
+        combine(
+            observeArtists(),
+            observeAlbums(),
+            observeSeries(),
+            observePlaylists(),
+        ) { artists, albums, series, playlists ->
+            LibraryUiState.Ready(artists, albums, series, playlists)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryUiState.Loading)
+
+    private val createdPlaylistState = MutableStateFlow<PlaylistId?>(null)
+
+    /**
+     * 新規作成した直後の遷移先。**画面が消費したら null に戻す。**
+     * StateFlow に残すと、戻ってきたときに再遷移してしまう。
+     */
+    val createdPlaylist: StateFlow<PlaylistId?> = createdPlaylistState.asStateFlow()
+
+    fun onCreatePlaylist(name: String) {
+        viewModelScope.launch {
+            createdPlaylistState.value = createPlaylist(name)
+        }
+    }
+
+    fun onCreatedPlaylistHandled() {
+        createdPlaylistState.value = null
+    }
 
     private val syncErrorState = MutableStateFlow<AppError?>(null)
 

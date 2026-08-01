@@ -11,4 +11,5 @@ enum class LibraryTab(val label: String) {
     ARTISTS("アーティスト"),
     ALBUMS("アルバム"),
     SERIES("シリーズ"),
+    PLAYLISTS("プレイリスト"),
 }

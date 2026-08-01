@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -20,9 +21,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
+import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
 import com.mixednuts.nutplayer.ui.component.HighResBadge
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 
@@ -45,6 +52,16 @@ fun AlbumDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val head = (state as? AlbumDetailUiState.Ready)?.tracks?.firstOrNull()
+
+    // 追加対象。null ならシートを出さない。曲単位とアルバム単位を同じ口で扱う。
+    var pendingTracks by remember { mutableStateOf<List<Track>?>(null) }
+
+    pendingTracks?.let { tracks ->
+        AddToPlaylistSheet(
+            tracks = { tracks },
+            onDismiss = { pendingTracks = null },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -60,6 +77,13 @@ fun AlbumDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
                     }
+                },
+                actions = {
+                    (state as? AlbumDetailUiState.Ready)?.tracks
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { tracks ->
+                            AlbumMenu(onAddAll = { pendingTracks = tracks })
+                        }
                 },
             )
         },
@@ -82,7 +106,11 @@ fun AlbumDetailScreen(
                         )
                     }
                     items(current.tracks, key = { it.id.value }) { track ->
-                        TrackRow(track = track, onClick = { viewModel.play(track.id) })
+                        TrackRow(
+                            track = track,
+                            onClick = { viewModel.play(track.id) },
+                            onAddToPlaylist = { pendingTracks = listOf(track) },
+                        )
                     }
                 }
             }
@@ -121,7 +149,7 @@ private fun AlbumHeader(
 }
 
 @Composable
-private fun TrackRow(track: Track, onClick: () -> Unit) {
+private fun TrackRow(track: Track, onClick: () -> Unit, onAddToPlaylist: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -161,6 +189,45 @@ private fun TrackRow(track: Track, onClick: () -> Unit) {
             text = formatDuration(track.durationSeconds),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TrackMenu(onAddToPlaylist = onAddToPlaylist)
+    }
+}
+
+/** 曲単位の追加。行のタップは再生に使うので、メニューに分ける。 */
+@Composable
+private fun TrackMenu(onAddToPlaylist: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+
+    IconButton(onClick = { expanded = true }) {
+        Icon(Icons.Filled.MoreVert, contentDescription = "この曲のメニュー")
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenuItem(
+            text = { Text("プレイリストに追加") },
+            onClick = {
+                expanded = false
+                onAddToPlaylist()
+            },
+        )
+    }
+}
+
+/** アルバム全曲の追加。 */
+@Composable
+private fun AlbumMenu(onAddAll: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+
+    IconButton(onClick = { expanded = true }) {
+        Icon(Icons.Filled.MoreVert, contentDescription = "アルバムのメニュー")
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenuItem(
+            text = { Text("全曲をプレイリストに追加") },
+            onClick = {
+                expanded = false
+                onAddAll()
+            },
         )
     }
 }
