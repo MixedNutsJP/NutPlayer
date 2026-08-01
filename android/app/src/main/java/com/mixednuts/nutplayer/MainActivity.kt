@@ -28,7 +28,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        consumeHandoffLink(intent)
+        // 復元では受け取らない。詳細は consumeHandoffLink を参照。
+        if (savedInstanceState == null) {
+            consumeHandoffLink(intent)
+        }
         enableEdgeToEdge()
         setContent {
             NutPlayerTheme {
@@ -49,10 +52,17 @@ class MainActivity : ComponentActivity() {
     /**
      * 招待リンクのコードを取り出して渡す（docs/adr/0021）。
      *
-     * **取り出したら Intent から消す。** `getIntent()` は Activity が再生成されても
-     * 元の VIEW Intent を返し続けるため、消さないと開き直すたびに再送してしまう。
-     * 本アプリは折りたたみ端末を主対象にしており、`configChanges` を宣言していない
-     * （docs/adr/0020）ので、**折りたたむたびに再生成される**。
+     * コードは1回限りで、2回目の交換は必ず 401 になる。**再送を2段で防ぐ。**
+     *
+     * 1. **取り出したら Intent から消す。** `getIntent()` は Activity が再生成されても
+     *    元の VIEW Intent を返し続ける。本アプリは折りたたみ端末を主対象にしており、
+     *    `configChanges` を宣言していない（docs/adr/0020）ので**折りたたむたびに再生成される**
+     *
+     * 2. **`savedInstanceState` があるなら受け取らない。** 1 だけでは足りない。
+     *    消しているのは**プロセス内のコピー**で、system_server 側の `ActivityRecord`
+     *    が持つ Intent は元のまま残る。プロセスが死んだ後にタスクを復帰すると、
+     *    使用済みコードがそのまま再送される（実機で再現を確認した）。
+     *    復元なら必ず `savedInstanceState` が入るので、これで切り分ける
      *
      * コードも URI もログに出さない。
      */

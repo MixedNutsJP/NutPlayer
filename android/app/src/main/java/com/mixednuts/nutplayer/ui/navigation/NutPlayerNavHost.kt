@@ -22,6 +22,8 @@ import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
 import com.mixednuts.nutplayer.ui.screen.login.LoginScreen
 import com.mixednuts.nutplayer.ui.screen.player.PlaybackViewModel
 import com.mixednuts.nutplayer.ui.screen.player.PlayerScreen
+import com.mixednuts.nutplayer.ui.screen.root.HandoffDialog
+import com.mixednuts.nutplayer.ui.screen.root.HandoffStatus
 import com.mixednuts.nutplayer.ui.screen.root.RootUiState
 import com.mixednuts.nutplayer.ui.screen.root.RootViewModel
 import com.mixednuts.nutplayer.ui.screen.serversetup.ServerSetupScreen
@@ -59,6 +61,20 @@ fun NutPlayerNavHost(
             }
         }
     }
+
+    // 招待リンクからの引き継ぎ（docs/adr/0021）。
+    // リンクはどの画面を開いていても届くので、NavHost の外に置く。
+    val handoff by rootViewModel.handoff.collectAsStateWithLifecycle()
+
+    LaunchedEffect(handoff) {
+        if (handoff is HandoffStatus.Succeeded) {
+            navController.navigate(Destination.Library.route) {
+                popUpTo(0) { inclusive = true }
+            }
+            rootViewModel.onHandoffHandled()
+        }
+    }
+    HandoffDialog(status = handoff, onDismiss = rootViewModel::onHandoffHandled)
 
     val miniPlayer: @Composable () -> Unit = {
         MiniPlayer(
