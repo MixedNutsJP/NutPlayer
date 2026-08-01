@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,15 +13,22 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.rememberNavController
+import com.mixednuts.nutplayer.deeplink.HandoffCodeReceiver
+import com.mixednuts.nutplayer.deeplink.HandoffLinkParser
 import com.mixednuts.nutplayer.ui.navigation.NutPlayerNavHost
 import com.mixednuts.nutplayer.ui.theme.NutPlayerTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    // Hilt のフィールド注入は lateinit var が不可避。docs/06 §1.2 の明示的な例外。
+    @Inject lateinit var handoffCodeReceiver: HandoffCodeReceiver
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeHandoffLink(intent)
         enableEdgeToEdge()
         setContent {
             NutPlayerTheme {
@@ -28,6 +36,30 @@ class MainActivity : ComponentActivity() {
                 NutPlayerNavHost(navController = rememberNavController())
             }
         }
+    }
+
+    /** `singleTask` のため、起動済みで受けたリンクはこちらへ届く。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 以後 getIntent() が新しい方を返すようにする。
+        setIntent(intent)
+        consumeHandoffLink(intent)
+    }
+
+    /**
+     * 招待リンクのコードを取り出して渡す（docs/adr/0021）。
+     *
+     * **取り出したら Intent から消す。** `getIntent()` は Activity が再生成されても
+     * 元の VIEW Intent を返し続けるため、消さないと開き直すたびに再送してしまう。
+     * 本アプリは折りたたみ端末を主対象にしており、`configChanges` を宣言していない
+     * （docs/adr/0020）ので、**折りたたむたびに再生成される**。
+     *
+     * コードも URI もログに出さない。
+     */
+    private fun consumeHandoffLink(intent: Intent) {
+        val code = HandoffLinkParser.codeFrom(intent.dataString) ?: return
+        intent.data = null
+        handoffCodeReceiver.offer(code)
     }
 }
 

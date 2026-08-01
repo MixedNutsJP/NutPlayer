@@ -27,6 +27,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!--
+              招待リンクからの引き継ぎログイン（docs/adr/0021）。
+              ブラウザの受諾ページが nutplayer://login?code=... でこのアプリを起こす。
+
+              autoVerify は http(s) の App Links 用で独自スキームには効かないが、
+              サーバ側との取り決めとして明示的に false を書いておく。
+
+              launchMode="singleTask" のため、起動済みなら onNewIntent へ届く。
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nutplayer" android:host="login" />
+            </intent-filter>
         </activity>
 
         <service
