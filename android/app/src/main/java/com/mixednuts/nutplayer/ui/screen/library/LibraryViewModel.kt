@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -93,6 +94,28 @@ class LibraryViewModel @Inject constructor(
 
     private val selectedTabState = MutableStateFlow(LibraryTab.ARTISTS)
     val selectedTab: StateFlow<LibraryTab> = selectedTabState.asStateFlow()
+
+    private val folderScrollState = MutableStateFlow<Map<String, FolderScroll>>(emptyMap())
+
+    /**
+     * フォルダごとのスクロール位置。
+     *
+     * **記録しないと、戻るたびに一番上へ飛ぶ。** 45件の一覧を下までたどって
+     * フォルダを開き、戻ったらまた最上位から探し直すことになる。
+     *
+     * ViewModel に置くのは、タブを切り替えて戻ったときにも保つため。
+     */
+    val folderScroll: StateFlow<Map<String, FolderScroll>> = folderScrollState.asStateFlow()
+
+    fun onFolderScrollRecorded(path: String, scroll: FolderScroll) {
+        folderScrollState.update { it + (path to scroll) }
+    }
+
+    /**
+     * 復元用の読み出し。**Flow ではなく値で返す。**
+     * スクロールのたびに再コンポーズさせない（復元は潜る/戻る瞬間だけ要る）。
+     */
+    fun folderScrollOf(path: String): FolderScroll? = folderScrollState.value[path]
 
     private val folderPathState = MutableStateFlow("")
 

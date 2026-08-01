@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -22,12 +23,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mixednuts.nutplayer.domain.folder.FolderNode
 import com.mixednuts.nutplayer.domain.model.TrackId
+import com.mixednuts.nutplayer.ui.screen.library.FolderScroll
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.TwoLineText
 
@@ -43,7 +47,32 @@ fun FolderList(
     nodes: List<FolderNode>,
     onEnter: (String) -> Unit,
     onPlay: (TrackId) -> Unit,
+    savedScrollOf: (String) -> FolderScroll?,
+    onScrollRecorded: (String, FolderScroll) -> Unit,
 ) {
+    val listState = rememberLazyListState()
+
+    // 潜る / 戻るでパスが変わったら、そのフォルダを前に見ていた位置へ戻す。
+    // 記録が無ければ先頭から。**同じ LazyColumn を使い回すので、
+    // 何もしないと前のフォルダのスクロール量がそのまま残る。**
+    LaunchedEffect(path) {
+        val saved = savedScrollOf(path)
+        listState.scrollToItem(saved?.index ?: 0, saved?.offset ?: 0)
+    }
+
+    // 離れる瞬間に記録する。パスが変わると古い方の onDispose が走る。
+    DisposableEffect(path) {
+        onDispose {
+            onScrollRecorded(
+                path,
+                FolderScroll(
+                    index = listState.firstVisibleItemIndex,
+                    offset = listState.firstVisibleItemScrollOffset,
+                ),
+            )
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (path.isNotEmpty()) {
             Breadcrumb(path, onEnter)
@@ -61,7 +90,7 @@ fun FolderList(
             return@Column
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(nodes, key = { keyOf(it) }) { node ->
                 when (node) {
                     is FolderNode.Directory -> DirectoryRow(node, onEnter)

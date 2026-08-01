@@ -118,6 +118,8 @@ fun LibraryScreen(
                         nodes = current.folders.childrenOf(folderPath),
                         onEnter = viewModel::onFolderEnter,
                         onPlay = viewModel::onFolderTrackClick,
+                        savedScrollOf = viewModel::folderScrollOf,
+                        onScrollRecorded = viewModel::onFolderScrollRecorded,
                     )
                     LibraryTab.PLAYLISTS -> PlaylistList(
                         playlists = current.playlists,
