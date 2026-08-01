@@ -110,7 +110,11 @@ class FakeLibraryRepository @Inject constructor() : LibraryRepository {
     }
 }
 
-private object SampleLibrary {
+/**
+ * Fake が配るサンプル。**`internal` にしてテストからも使う。**
+ * テスト側で別のサンプルを組むと、Fake と食い違ったときに気づけない。
+ */
+internal object SampleLibrary {
 
     private fun quality(sampleRate: Int, bitDepth: Int?): AudioQuality = AudioQuality(
         codec = if (bitDepth == null) AudioCodec.MP3 else AudioCodec.FLAC,

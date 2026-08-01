@@ -29,3 +29,12 @@ value class ArtistName(val value: String)
  */
 @JvmInline
 value class SeriesName(val value: String)
+
+/**
+ * プレイリストの ID。Room の autoGenerate による連番。
+ *
+ * 数値なので route にそのまま埋めても壊れないが、**例外を作らず符号化する**。
+ * 「この引数は生で埋めてよいか」を毎回判断する状態にしないため（docs/adr/0010）。
+ */
+@JvmInline
+value class PlaylistId(val value: Long)

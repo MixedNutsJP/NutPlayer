@@ -3,13 +3,17 @@ package com.mixednuts.nutplayer.di
 import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
+import com.mixednuts.nutplayer.data.repository.PlaylistRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.SettingsRepositoryImpl
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
+import com.mixednuts.nutplayer.domain.time.Clock
 import dagger.Binds
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
@@ -44,4 +48,15 @@ abstract class RepositoryModule {
     abstract fun bindAudioEffectRepository(
         impl: AudioEffectRepositoryImpl,
     ): AudioEffectRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlaylistRepository(impl: PlaylistRepositoryImpl): PlaylistRepository
+
+    companion object {
+        /** テストでは固定時刻の実装に差し替える（[Clock] の KDoc）。 */
+        @Provides
+        @Singleton
+        fun provideClock(): Clock = Clock { System.currentTimeMillis() }
+    }
 }

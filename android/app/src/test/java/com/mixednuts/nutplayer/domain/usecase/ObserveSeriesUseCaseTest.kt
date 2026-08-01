@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.domain.usecase
 
 import com.mixednuts.nutplayer.data.fake.FakeLibraryRepository
 import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.Series
 import com.mixednuts.nutplayer.domain.model.SeriesName
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -45,6 +46,6 @@ class ObserveSeriesUseCaseTest {
     fun `キャッシュを破棄すると空になる`() = runTest {
         library.clearCache()
 
-        assertEquals(emptyList<Any>(), observeSeries().first())
+        assertEquals(emptyList<Series>(), observeSeries().first())
     }
 }

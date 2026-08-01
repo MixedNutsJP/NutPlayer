@@ -87,4 +87,11 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks")
     suspend fun deleteAll()
+
+    /**
+     * プレイリストの曲を解決する。**DB をまたぐので JOIN が書けない**（docs/adr/0016）。
+     * 突き合わせは Repository が Kotlin 側で行う。
+     */
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun findByIds(ids: List<Long>): List<TrackEntity>
 }

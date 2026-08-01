@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.domain.usecase
 
 import com.mixednuts.nutplayer.data.fake.FakeLibraryRepository
+import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.SeriesName
@@ -50,7 +51,7 @@ class ObserveAlbumsUseCaseTest {
     @Test
     fun `存在しないシリーズでは空になる`() = runTest {
         assertEquals(
-            emptyList<Any>(),
+            emptyList<Album>(),
             observeAlbums(AlbumFilter.BySeries(SeriesName("存在しない"))).first(),
         )
     }

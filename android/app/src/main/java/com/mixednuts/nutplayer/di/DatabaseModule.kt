@@ -9,6 +9,8 @@ import androidx.room.Room
 import com.mixednuts.nutplayer.data.local.NutPlayerDatabase
 import com.mixednuts.nutplayer.data.local.dao.SyncStateDao
 import com.mixednuts.nutplayer.data.local.dao.TrackDao
+import com.mixednuts.nutplayer.data.local.user.UserDatabase
+import com.mixednuts.nutplayer.data.local.user.dao.PlaylistDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -38,6 +40,21 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideSyncStateDao(database: NutPlayerDatabase): SyncStateDao = database.syncStateDao()
+
+    /**
+     * ユーザーデータ。**`fallbackToDestructiveMigration()` を付けない。**
+     *
+     * プレイリストはサーバに複製が無く、消えたら復元できない（docs/adr/0016）。
+     * スキーマを変えるときは `Migration` を明示的に書くこと。
+     */
+    @Provides
+    @Singleton
+    fun provideUserDatabase(@ApplicationContext context: Context): UserDatabase =
+        Room.databaseBuilder(context, UserDatabase::class.java, UserDatabase.NAME).build()
+
+    @Provides
+    @Singleton
+    fun providePlaylistDao(database: UserDatabase): PlaylistDao = database.playlistDao()
 
     @Provides
     @Singleton
