@@ -389,6 +389,10 @@ data class LoginResponseDto(
 @Serializable
 data class RefreshRequestDto(@SerialName("refresh_token") val refreshToken: String)
 
+/** 招待からの引き継ぎ（v6）。応答は LoginResponseDto と同一形状（→ ADR-0021）。 */
+@Serializable
+data class ExchangeRequestDto(@SerialName("code") val code: String)
+
 @Serializable
 data class RefreshResponseDto(
     @SerialName("access_token") val accessToken: String,
@@ -405,8 +409,12 @@ data class UserDto(
 )
 ```
 
-`LoginRequestDto` はログ出力の対象にしない。OkHttp の `HttpLoggingInterceptor` は
-**`/auth/` 配下を除外する**か、`Level.BASIC` に留める。
+`LoginRequestDto` と `ExchangeRequestDto` はログ出力の対象にしない。
+OkHttp の `HttpLoggingInterceptor` は**`/auth/` 配下を除外する**か、`Level.BASIC` に留める。
+
+**引き継ぎコードをクエリ文字列ではなくボディで受ける契約になっているのが効いている。**
+BASIC は URL を出すため、クエリに載せる契約だったら debug ログに残っていた。
+`HandoffCode` は `Credentials` と同じく `toString()` を伏せる。
 
 `permissions` は未知の値を落とさず `Permission.UNKNOWN` に写す。
 サーバ側で権限が増えてもクライアントが例外にならないようにするため。

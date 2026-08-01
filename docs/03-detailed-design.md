@@ -15,7 +15,7 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 ├── domain/
 │   ├── model/       Ids, Track, Album, Artist, AlbumFilter, Playlist,
 │   │                AudioQuality, AudioCodec, PlaybackQueue
-│   ├── auth/        Session, User, Credentials, Permission
+│   ├── auth/        Session, User, Credentials, Permission, HandoffCode
 │   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
 │   │                GainDb, EffectAmount, FilterPosition, EffectIntensity
 │   ├── playlist/    TrackMatcher, MatchKey, MatchSource, ImportReport
@@ -28,7 +28,7 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
 │   │                AudioEffectRepository, PlaylistRepository,
 │   │                PlaybackModeRepository
-│   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut/
+│   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut/ExchangeHandoffCode/
 │   │                Create|Rename|Delete|AddTracksTo|Move*Playlist*,
 │   │                Import|ExportPlaylist
 │   ├── result/      AppResult, AppError
@@ -46,6 +46,8 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   │                AuthRepositoryImpl, AudioEffectRepositoryImpl,
 │   │                PlaylistRepositoryImpl, PlaybackModeRepositoryImpl
 │   └── fake/        FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
+├── deeplink/        HandoffLinkParser, HandoffCodeReceiver
+│                    ★ アプリの入口。HandoffLinkParser は android を import しない
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackModeMapper
 │   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
@@ -193,6 +195,11 @@ sealed interface Session {
     data object Unauthenticated : Session
     data class Authenticated(val user: User) : Session
 }
+
+// domain/auth/HandoffCode.kt — 招待リンクのワンタイムコード。同じくログに出さない
+@JvmInline value class HandoffCode(val value: String) {
+    override fun toString(): String = "HandoffCode(***)"
+}
 ```
 
 トークン文字列は `Session` に載せない。**UI 層へ秘匿値を流さないため**で、
@@ -204,6 +211,8 @@ interface AuthRepository {
     /** サーバに問い合わせて現在のセッションを確定する。起動時に呼ぶ。 */
     suspend fun restoreSession(): AppResult<Session>
     suspend fun logIn(credentials: Credentials, deviceName: String): AppResult<User>
+    /** 招待リンクのコードをセッションへ交換する。**再試行しないこと**（→ ADR-0021）。 */
+    suspend fun exchangeHandoffCode(code: HandoffCode): AppResult<User>
     suspend fun logOut(): AppResult<Unit>
 }
 ```
@@ -215,10 +224,40 @@ UseCase:
 | `ObserveSessionUseCase` | `operator fun invoke(): Flow<Session>` |
 | `RestoreSessionUseCase` | `suspend operator fun invoke(): AppResult<Session>` |
 | `LogInUseCase` | `suspend operator fun invoke(credentials: Credentials): AppResult<User>` |
+| `ExchangeHandoffCodeUseCase` | `suspend operator fun invoke(code: HandoffCode): AppResult<User>` |
 | `LogOutUseCase` | `suspend operator fun invoke(): AppResult<Unit>` |
 
 `LogOutUseCase` は revoke 送信に加え、**ライブラリキャッシュと音声キャッシュを破棄**する。
 会員でなくなった端末に曲目を残さないため。
+
+#### 招待からの引き継ぎ（v6）
+
+ブラウザで登録を終えた人を、再入力なしでアプリへ入れる（→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)）。
+
+```
+受諾ページ  nutplayer://login?code=…
+   ↓
+AndroidManifest        MainActivity の intent-filter（VIEW / BROWSABLE / scheme=nutplayer）
+   ↓
+MainActivity           onCreate と onNewIntent の両方で受ける（singleTask のため）
+                       HandoffLinkParser.codeFrom(intent.dataString)
+                       取り出したら intent.data = null  ★ 消さないと再生成のたびに再送する
+   ↓
+HandoffCodeReceiver    @Singleton。Channel(CONFLATED) で一度だけ配る
+   ↓
+RootViewModel          decide() と同じ Mutex で直列化して交換
+   ↓
+AuthRepository         POST /auth/exchange → persistSession()（logIn と共通）
+   ↓
+NutPlayerNavHost       成功 → Library へ。失敗 → HandoffDialog に文言を出す
+```
+
+**`persistSession()` を `logIn()` と共有するのが要点。**
+交換が済んだ後は通常のログインと区別のつかない状態にし、
+リフレッシュもログアウトも既存経路をそのまま効かせる。
+
+`HandoffLinkParser` は `java.net.URI` を使う純粋関数。
+`android.net.Uri` は `src/test` で `Stub!` を投げるため使わない（ADR-0010 と同じ理由）。
 
 ### 3.4 audio（EQ / FX）
 

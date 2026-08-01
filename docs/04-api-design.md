@@ -58,7 +58,9 @@ Android クライアント **NutPlayer** と サーバ **nutplayer-api** の唯�
 ## 2. 認証（会員制）
 
 本システムは**会員のみが利用できる**。未認証のリクエストは全て 401 を返す。
-アカウントの発行・停止は **NutStream 側の管理 CLI** で行い、NutPlayer に登録機能は持たない。
+アカウントの発行・停止は **NutStream 側の管理 CLI と招待 URL** で行い、
+NutPlayer に登録機能は持たない。招待からの登録も**ブラウザで完結**し、
+アプリはワンタイムコードをセッションへ交換するだけ（§2.6）。
 NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証情報では入れない
 （2026-07-31 サーバ側 ADR-0009 による。API の形状には影響しない）。
 
@@ -154,7 +156,61 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
 
 起動時のセッション有効性確認に使う。
 
-### 2.6 権限
+### 2.6 POST /api/v1/auth/exchange（招待からの引き継ぎ）
+
+利用者は招待 URL `…/invite/?t=<招待トークン>` を**ブラウザで**開いて登録する。
+登録が終わると受諾ページが deep link でアプリを起こす。
+
+```
+nutplayer://login?code=<ワンタイムコード>
+```
+
+アプリはこのコードを**通常のセッションへ交換する**。
+
+```jsonc
+// Request — Authorization ヘッダは不要
+{ "code": "<ワンタイムコード>" }
+
+// 200 — /auth/login と完全に同一形状
+{
+  "access_token": "npa_xxxxxxxx",
+  "refresh_token": "npr_yyyyyyyy",
+  "expires_in": 3600,
+  "user": {
+    "id": 1,
+    "username": "tukasa",
+    "display_name": "tukasa",
+    "permissions": ["music.read"]
+  }
+}
+```
+
+| 状況 | 応答 |
+|---|---|
+| 無効・期限切れ・使用済み | 401 `invalid_handoff_code` |
+
+| メソッド・パス | リクエスト | 成功 | 失敗 |
+|---|---|---|---|
+| `POST /api/v1/auth/exchange` | `{ code }` | `{ access_token, refresh_token, expires_in, user{…} }` | `401 invalid_handoff_code` |
+
+**コードは発行から5分・1回限り。** サーバは sha256 で保存し、交換した時点で無効化する。
+クライアントは**再試行しない**（2回目は必ず 401 になる）。
+失効した場合の復帰手段は「招待ページを開き直す」のみ。
+
+`code` を**クエリ文字列ではなくボディで受けること。** §2.8 のトークンと同じ理由で、
+クエリに載せると nginx のアクセスログとクライアントの HTTP ログに残る。
+
+**アプリに登録画面は持たない。** 登録はブラウザで完結し、
+アプリが受け持つのはこの交換の1回だけ。
+交換後は通常のセッション（access 1時間 / refresh 90日ローテーション）として扱い、
+§2.3 のリフレッシュがそのまま効く。
+
+スキーム `nutplayer://login` は**サーバが URL を組み立てる**ため、
+変更する場合は両者で合わせること。
+
+→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)
+
+### 2.7 権限
 
 | 権限 | 意味 |
 |---|---|
@@ -162,7 +218,7 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
 
 将来 `music.download` 等を追加できるよう配列で持つ。
 
-### 2.7 実装上の注意
+### 2.8 実装上の注意
 
 - 資格情報は NutStream 独自のストア（`music.accounts`）で完結させ、
   NutBox の `users` テーブルは**参照しない**。**セッション Cookie も使わない**
@@ -187,6 +243,7 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
 |---|---|---|
 | 400 | `bad_request` | `AppError.Unexpected` |
 | 401 | `unauthorized` / `invalid_credentials` / `invalid_refresh_token` | `AppError.Unauthorized` → リフレッシュを1回試行し、失敗ならログイン画面へ |
+| 401 | `invalid_handoff_code` | `AppError.Unauthorized`。**専用の型は作らない**。文言だけ引き継ぎ側で差し替える（→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)） |
 | 403 | `forbidden` / `account_disabled` | `AppError.Forbidden` → 理由を表示しログアウト |
 | 404 | `not_found` | `AppError.NotFound` |
 | 429 | `rate_limited` | `AppError.RateLimited` → 待機を促す |
