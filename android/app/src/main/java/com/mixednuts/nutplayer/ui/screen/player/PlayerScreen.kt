@@ -12,6 +12,10 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.ShuffleOn
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
@@ -48,6 +53,7 @@ fun PlayerScreen(
     viewModel: PlaybackViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
     val track = state.currentTrack
     var addingToPlaylist by remember { mutableStateOf(false) }
 
@@ -155,33 +161,75 @@ fun PlayerScreen(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(onClick = viewModel::skipToPrevious) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = "前の曲")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = viewModel::skipToPrevious) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "前の曲")
+                    }
+                    IconButton(onClick = viewModel::toggle) {
+                        Icon(
+                            imageVector = if (state is PlaybackState.Playing) {
+                                Icons.Filled.Pause
+                            } else {
+                                Icons.Filled.PlayArrow
+                            },
+                            contentDescription = if (state is PlaybackState.Playing) {
+                                "一時停止"
+                            } else {
+                                "再生"
+                            },
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+                    IconButton(onClick = viewModel::skipToNext) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "次の曲")
+                    }
+                    PlaybackModeButton(mode = mode, onCycle = viewModel::cycleMode)
                 }
-                IconButton(onClick = viewModel::toggle) {
-                    Icon(
-                        imageVector = if (state is PlaybackState.Playing) {
-                            Icons.Filled.Pause
-                        } else {
-                            Icons.Filled.PlayArrow
-                        },
-                        contentDescription = if (state is PlaybackState.Playing) {
-                            "一時停止"
-                        } else {
-                            "再生"
-                        },
-                        modifier = Modifier.size(48.dp),
-                    )
-                }
-                IconButton(onClick = viewModel::skipToNext) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = "次の曲")
-                }
+
+                // アイコンだけでは5状態を見分けられない（Shuffle と ShuffleOn はほぼ同じ絵）。
+                // 名前を常時出せば曖昧さが消え、タップの結果もその場で確認できる。
+                Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+    }
+}
+
+/**
+ * 再生モードを巡回させる1ボタン（docs/adr/0019）。
+ *
+ * シャッフルとリピートでボタンを分けないのは、この画面に横幅の余裕が無いため。
+ */
+@Composable
+private fun PlaybackModeButton(mode: PlaybackMode, onCycle: () -> Unit) {
+    IconButton(onClick = onCycle) {
+        Icon(
+            imageVector = when (mode) {
+                PlaybackMode.SEQUENTIAL, PlaybackMode.REPEAT_ALL -> Icons.Filled.Repeat
+                PlaybackMode.REPEAT_ONE -> Icons.Filled.RepeatOne
+                PlaybackMode.SHUFFLE -> Icons.Filled.Shuffle
+                PlaybackMode.SHUFFLE_REPEAT_ALL,
+                PlaybackMode.SHUFFLE_REPEAT_ONE,
+                -> Icons.Filled.ShuffleOn
+            },
+            // 順再生だけ薄くする。「何も効いていない」ことを色で示す。
+            tint = if (mode == PlaybackMode.SEQUENTIAL) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            contentDescription = "再生モード: ${mode.label}",
+        )
     }
 }
 

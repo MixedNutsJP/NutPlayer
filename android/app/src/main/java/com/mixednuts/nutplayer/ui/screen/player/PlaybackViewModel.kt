@@ -8,6 +8,7 @@ import com.mixednuts.nutplayer.domain.model.CoverSize
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 import com.mixednuts.nutplayer.playback.StreamUrlBuilder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +31,7 @@ class PlaybackViewModel @Inject constructor(
 
     val state: StateFlow<PlaybackState> = playbackController.state
     val queue: StateFlow<PlaybackQueue> = playbackController.queue
+    val mode: StateFlow<PlaybackMode> = playbackController.mode
 
     private val coverBaseState = MutableStateFlow<String?>(null)
 
@@ -66,4 +68,7 @@ class PlaybackViewModel @Inject constructor(
     fun skipToPrevious() = playbackController.skipToPrevious()
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    /** タップのたびに次のモードへ。トグルではなく巡回（docs/adr/0019 決定2）。 */
+    fun cycleMode() = playbackController.setMode(mode.value.next())
 }
