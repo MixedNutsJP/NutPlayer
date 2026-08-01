@@ -47,6 +47,11 @@ class AlbumDetailViewModel @Inject constructor(
         viewModelScope.launch { playAlbum(albumId, startAt) }
     }
 
+    /** シャッフルを ON にして、無作為な曲から始める。 */
+    fun playShuffled() {
+        viewModelScope.launch { playAlbum(albumId, shuffled = true) }
+    }
+
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
     }

@@ -118,6 +118,7 @@ fun LibraryScreen(
                         nodes = current.folders.childrenOf(folderPath),
                         onEnter = viewModel::onFolderEnter,
                         onPlay = viewModel::onFolderTrackClick,
+                        onShuffle = viewModel::onFolderShuffle,
                         savedScrollOf = viewModel::folderScrollOf,
                         onScrollRecorded = viewModel::onFolderScrollRecorded,
                     )

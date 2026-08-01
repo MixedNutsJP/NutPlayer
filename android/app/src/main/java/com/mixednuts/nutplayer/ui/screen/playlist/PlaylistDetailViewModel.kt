@@ -82,6 +82,11 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch { playPlaylist(playlistId, startAtPosition) }
     }
 
+    /** シャッフルを ON にして、無作為な曲から始める。 */
+    fun onPlayShuffled() {
+        viewModelScope.launch { playPlaylist(playlistId, shuffled = true) }
+    }
+
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
     }

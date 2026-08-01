@@ -18,8 +18,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +49,7 @@ fun FolderList(
     nodes: List<FolderNode>,
     onEnter: (String) -> Unit,
     onPlay: (TrackId) -> Unit,
+    onShuffle: () -> Unit,
     savedScrollOf: (String) -> FolderScroll?,
     onScrollRecorded: (String, FolderScroll) -> Unit,
 ) {
@@ -75,7 +78,14 @@ fun FolderList(
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (path.isNotEmpty()) {
-            Breadcrumb(path, onEnter)
+            // フォルダには画面ヘッダが無いので、シャッフルの口をパンくず行に置く。
+            // 最上位ではパンくず自体を出さないため、ボタンも出ない。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Breadcrumb(path, onEnter, modifier = Modifier.weight(1f))
+                IconButton(onClick = onShuffle) {
+                    Icon(Icons.Filled.Shuffle, contentDescription = "このフォルダをシャッフル再生")
+                }
+            }
             HorizontalDivider()
         }
 
@@ -103,12 +113,11 @@ fun FolderList(
 
 /** `ラブライブ/Aqours/AZALEA` を段ごとに押せる形で出す。 */
 @Composable
-private fun Breadcrumb(path: String, onEnter: (String) -> Unit) {
+private fun Breadcrumb(path: String, onEnter: (String) -> Unit, modifier: Modifier = Modifier) {
     val segments = path.split('/').filter { it.isNotEmpty() }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

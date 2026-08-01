@@ -177,16 +177,26 @@ sequenceDiagram
     participant UI as AlbumDetailScreen
     participant VM as AlbumDetailViewModel
     participant UC as PlayAlbumUseCase
+    participant QS as QueueStarter
     participant PC as PlaybackConnection
     participant SV as PlaybackService
 
     UI->>VM: onTrackClick(trackId)
-    VM->>UC: invoke(albumId, startAt)
-    UC->>PC: setQueue(tracks, startIndex)
+    VM->>UC: invoke(albumId, startAt, shuffled)
+    UC->>QS: start(tracks, startIndex, shuffled)
+    QS->>PC: setMode(シャッフル ON)  ※shuffled のときだけ
+    QS->>PC: setQueue(tracks, startIndex)
     PC->>SV: MediaController 経由で setMediaItems / play
     SV-->>PC: Player.Listener の状態変化
-    PC-->>VM: StateFlow<PlaybackState>
+    PC-->>VM: StateFlow<PlaybackState> / StateFlow<PlaybackMode>
 ```
+
+`shuffled` のときは [QueueStarter] が**開始位置も無作為に選ぶ**。
+「シャッフル再生」は曲順を混ぜるだけでなく、**1曲目以外から始まる**ことが期待されるため
+（→ [ADR-0019](adr/0019-single-playback-mode-enum.md)）。
+
+リピートの段は変えない。1曲リピート中にシャッフル再生を押せば
+1曲リピートのままシャッフルが載る。利用者が明示的に選んだ設定を勝手に外さない。
 
 ---
 

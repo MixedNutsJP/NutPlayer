@@ -2,7 +2,7 @@ package com.mixednuts.nutplayer.domain.usecase
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.TrackId
-import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -17,10 +17,17 @@ import javax.inject.Inject
  */
 class PlayAlbumUseCase @Inject constructor(
     private val libraryRepository: LibraryRepository,
-    private val playbackController: PlaybackController,
+    private val queueStarter: QueueStarter,
 ) {
-    /** [startAt] を省略するとアルバムの先頭から再生する。 */
-    suspend operator fun invoke(albumId: AlbumId, startAt: TrackId? = null): AppResult<Unit> {
+    /**
+     * [startAt] を省略するとアルバムの先頭から再生する。
+     * [shuffled] のときは [startAt] を無視し、無作為な曲から始める。
+     */
+    suspend operator fun invoke(
+        albumId: AlbumId,
+        startAt: TrackId? = null,
+        shuffled: Boolean = false,
+    ): AppResult<Unit> {
         val tracks = libraryRepository.observeTracks(albumId).first()
         if (tracks.isEmpty()) {
             return AppResult.Failure(AppError.NotFound("album ${albumId.value}"))
@@ -29,7 +36,7 @@ class PlayAlbumUseCase @Inject constructor(
             ?.let { target -> tracks.indexOfFirst { it.id == target } }
             ?.takeIf { it >= 0 }
             ?: 0
-        playbackController.setQueue(tracks, startIndex)
+        queueStarter.start(tracks, startIndex, shuffled)
         return AppResult.Success(Unit)
     }
 }

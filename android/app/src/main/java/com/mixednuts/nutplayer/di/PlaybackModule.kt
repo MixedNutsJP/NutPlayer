@@ -7,6 +7,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import com.mixednuts.nutplayer.data.preference.SettingsDataStore
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.time.Clock
 import com.mixednuts.nutplayer.playback.PlaybackConnection
 import dagger.Binds
 import dagger.Module
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import javax.inject.Singleton
+import kotlin.random.Random
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -54,6 +56,15 @@ object PlaybackModule {
     @Singleton
     @ApplicationScope
     fun provideApplicationScope(): CoroutineScope = CoroutineScope(SupervisorJob())
+
+    /**
+     * シャッフル再生の開始位置に使う。
+     *
+     * `Random.Default` を直接使わず注入するのは、テストで種を固定して
+     * `QueueStarter` の開始位置を検証できるようにするため（[Clock] と同じ考え方）。
+     */
+    @Provides
+    fun provideRandom(): Random = Random.Default
 }
 
 @Module

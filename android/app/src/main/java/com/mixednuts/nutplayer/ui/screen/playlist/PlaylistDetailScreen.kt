@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.ui.screen.playlist
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -109,6 +114,7 @@ fun PlaylistDetailScreen(
                 is PlaylistDetailUiState.Ready -> PlaylistBody(
                     playlist = current.playlist,
                     onPlay = viewModel::onPlay,
+                    onPlayShuffled = viewModel::onPlayShuffled,
                     onRemove = viewModel::onRemoveEntry,
                     onMove = viewModel::onMove,
                 )
@@ -121,12 +127,28 @@ fun PlaylistDetailScreen(
 private fun PlaylistBody(
     playlist: Playlist,
     onPlay: (Int) -> Unit,
+    onPlayShuffled: () -> Unit,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
 ) {
     if (playlist.entries.isEmpty()) {
         EmptyMessage("曲がありません。アルバムやプレイヤーから追加できます。")
         return
+    }
+
+    // 行のタップは「その曲から」なので、先頭から / シャッフルで始める口を別に置く。
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Button(onClick = { onPlay(0) }) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Text("再生", modifier = Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton(onClick = onPlayShuffled) {
+            Icon(Icons.Filled.Shuffle, contentDescription = null)
+            Text("シャッフル再生", modifier = Modifier.padding(start = 8.dp))
+        }
     }
 
     // 解決できない曲があることを最初に伝える。曲数だけ見て「減った」と思わせない。

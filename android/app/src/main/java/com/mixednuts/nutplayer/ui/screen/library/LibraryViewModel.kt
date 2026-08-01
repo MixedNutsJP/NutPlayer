@@ -135,6 +135,11 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { playFolder(folderPathState.value, trackId) }
     }
 
+    /** 今いるフォルダ**以下の全曲**をシャッフルして再生する。 */
+    fun onFolderShuffle() {
+        viewModelScope.launch { playFolder(folderPathState.value, shuffled = true) }
+    }
+
     fun onFolderEnter(path: String) {
         folderPathState.value = path
     }

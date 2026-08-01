@@ -14,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +105,7 @@ fun AlbumDetailScreen(
                             trackCount = current.tracks.size,
                             coverUrl = coverUrlOf(current.tracks.first()),
                             onPlay = { viewModel.play() },
+                            onShuffle = { viewModel.playShuffled() },
                         )
                     }
                     items(current.tracks, key = { it.id.value }) { track ->
@@ -124,6 +127,7 @@ private fun AlbumHeader(
     trackCount: Int,
     coverUrl: String?,
     onPlay: () -> Unit,
+    onShuffle: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -141,9 +145,17 @@ private fun AlbumHeader(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = onPlay) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-            Text("再生", modifier = Modifier.padding(start = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onPlay) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Text("再生", modifier = Modifier.padding(start = 8.dp))
+            }
+            // シャッフルは「ここから始めたい」ではなく「まとめて聴きたい」操作なので、
+            // 曲行のタップとは別に口を用意する。
+            OutlinedButton(onClick = onShuffle) {
+                Icon(Icons.Filled.Shuffle, contentDescription = null)
+                Text("シャッフル再生", modifier = Modifier.padding(start = 8.dp))
+            }
         }
     }
 }

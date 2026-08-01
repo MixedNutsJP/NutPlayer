@@ -8,6 +8,7 @@ import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.result.AppResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 private class RecordingPlaybackController : PlaybackController {
     val queued = MutableStateFlow<List<Track>>(emptyList())
@@ -63,7 +65,7 @@ class PlaylistUseCaseTest {
     private val removeEntry = RemovePlaylistEntryUseCase(playlists)
     private val move = MovePlaylistEntryUseCase(playlists)
     private val observe = ObservePlaylistsUseCase(playlists)
-    private val play = PlayPlaylistUseCase(playlists, playback)
+    private val play = PlayPlaylistUseCase(playlists, QueueStarter(playback, Random(0)))
 
     /** Fake のサンプルから先頭 [count] 曲。同一アルバムに揃える必要はない。 */
     private fun someTracks(count: Int): List<Track> = SampleLibrary.tracks.take(count)

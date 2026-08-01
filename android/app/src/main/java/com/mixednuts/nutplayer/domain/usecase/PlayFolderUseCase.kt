@@ -1,7 +1,7 @@
 package com.mixednuts.nutplayer.domain.usecase
 
 import com.mixednuts.nutplayer.domain.model.TrackId
-import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -17,9 +17,14 @@ import javax.inject.Inject
  */
 class PlayFolderUseCase @Inject constructor(
     private val repository: LibraryRepository,
-    private val playbackController: PlaybackController,
+    private val queueStarter: QueueStarter,
 ) {
-    suspend operator fun invoke(path: String, startAt: TrackId? = null): AppResult<Unit> {
+    /** [shuffled] のときはそのフォルダ以下の全曲から無作為に始める。 */
+    suspend operator fun invoke(
+        path: String,
+        startAt: TrackId? = null,
+        shuffled: Boolean = false,
+    ): AppResult<Unit> {
         val tracks = repository.observeFolderTree().first().tracksUnder(path)
         if (tracks.isEmpty()) {
             return AppResult.Failure(AppError.NotFound("folder $path"))
@@ -28,7 +33,7 @@ class PlayFolderUseCase @Inject constructor(
             ?.let { target -> tracks.indexOfFirst { it.id == target } }
             ?.takeIf { it >= 0 }
             ?: 0
-        playbackController.setQueue(tracks, startIndex)
+        queueStarter.start(tracks, startIndex, shuffled)
         return AppResult.Success(Unit)
     }
 }

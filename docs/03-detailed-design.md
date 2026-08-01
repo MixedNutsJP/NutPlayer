@@ -456,9 +456,9 @@ interface PlaylistRepository {
 | `ObserveAlbumsUseCase` | `operator fun invoke(filter: AlbumFilter = AlbumFilter.All): Flow<List<Album>>` |
 | `GetAlbumDetailUseCase` | `operator fun invoke(albumId: AlbumId): Flow<List<Track>>` |
 | `SyncLibraryUseCase` | `suspend operator fun invoke(): AppResult<SyncSummary>` |
-| `PlayAlbumUseCase` | `suspend operator fun invoke(albumId: AlbumId, startAt: TrackId?): AppResult<Unit>` |
+| `PlayAlbumUseCase` | `suspend operator fun invoke(albumId: AlbumId, startAt: TrackId?, shuffled: Boolean): AppResult<Unit>` |
 | `ObserveFolderUseCase` | `operator fun invoke(path: String): Flow<List<FolderNode>>` |
-| `PlayFolderUseCase` | `suspend operator fun invoke(path: String, startAt: TrackId?): AppResult<Unit>` |
+| `PlayFolderUseCase` | `suspend operator fun invoke(path: String, startAt: TrackId?, shuffled: Boolean): AppResult<Unit>` |
 | `ObservePlaylistsUseCase` | `operator fun invoke(): Flow<List<Playlist>>` |
 | `CreatePlaylistUseCase` | `suspend operator fun invoke(name: String): PlaylistId` |
 | `RenamePlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, name: String)` |
@@ -466,14 +466,18 @@ interface PlaylistRepository {
 | `AddTracksToPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, tracks: List<Track>)` |
 | `RemovePlaylistEntryUseCase` | `suspend operator fun invoke(id: PlaylistId, position: Int)` |
 | `MovePlaylistEntryUseCase` | `suspend operator fun invoke(id: PlaylistId, from: Int, to: Int)` |
-| `PlayPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, startAt: Int): AppResult<Unit>` |
+| `PlayPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, startAt: Int, shuffled: Boolean): AppResult<Unit>` |
 | `ImportPlaylistUseCase` | `suspend operator fun invoke(source: DocumentRef): AppResult<ImportReport>` |
 | `ExportPlaylistUseCase` | `suspend operator fun invoke(id: PlaylistId, target: DocumentRef): AppResult<Unit>` |
 
 `CreatePlaylistUseCase` は**名前が衝突したら `(2)` を付ける**。上書きしない。
 
 `PlayFolderUseCase` / `PlayPlaylistUseCase` は `PlayAlbumUseCase` と同じ形で
-`playbackController.setQueue(tracks, startIndex)` に落とす。**再生の起点はここに一本化する。**
+`queueStarter.start(tracks, startIndex, shuffled)` に落とす。**再生の起点はここに一本化する。**
+
+`shuffled` は既定値 `false` なので、**既存の呼び出しは変更不要**。
+シャッフル開始の作法（モードの適用と開始位置の抽選）は 3 つの UseCase に複製せず、
+`QueueStarter`（§5.0）に閉じてある。
 
 `DocumentRef` は SAF の `Uri` を包んだ値オブジェクトで、
 **`android.net.Uri` を domain に持ち込まない**ための境界（[06](06-coding-standards.md)）。
@@ -1197,6 +1201,17 @@ sealed interface PlaylistDetailUiState {
 上下ボタン方式は 100 曲のプレイリストで実用にならないため採らない。
 
 `NotFound` を持たせるのは、**削除した直後に戻るで再訪される**経路があるため。
+
+#### シャッフル再生の導線（v4）
+
+| 画面 | 置き場所 |
+|---|---|
+| アルバム詳細 | ヘッダの「再生」の横に `OutlinedButton`「シャッフル再生」 |
+| プレイリスト詳細 | 一覧の上に「再生」「シャッフル再生」の行を置く。**行のタップは「その曲から」なので別の口が要る** |
+| フォルダ | パンくず行の右端に `IconButton`。**最上位ではパンくず自体を出さないので、ボタンも出ない** |
+
+再生モードの巡回ボタンは**プレイヤー画面だけ**に置く。
+ミニプレイヤーは幅が足りず、再生 / 次への2つで十分。
 
 Login 画面の要件:
 

@@ -1,7 +1,7 @@
 package com.mixednuts.nutplayer.domain.usecase
 
 import com.mixednuts.nutplayer.domain.model.PlaylistId
-import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -14,17 +14,20 @@ import javax.inject.Inject
  */
 class PlayPlaylistUseCase @Inject constructor(
     private val repository: PlaylistRepository,
-    private val playbackController: PlaybackController,
+    private val queueStarter: QueueStarter,
 ) {
     /**
      * [startAtPosition] はプレイリスト上の位置。
      *
      * **ライブラリで解決できない曲はキューに載らない**ので、
      * 位置をそのまま添字に使えない。解決済みの列の中での位置に読み替える。
+     *
+     * [shuffled] のときは [startAtPosition] を無視し、無作為な曲から始める。
      */
     suspend operator fun invoke(
         id: PlaylistId,
         startAtPosition: Int = 0,
+        shuffled: Boolean = false,
     ): AppResult<Unit> {
         val playlist = repository.observePlaylist(id).first()
             ?: return AppResult.Failure(AppError.NotFound("playlist ${id.value}"))
@@ -38,7 +41,7 @@ class PlayPlaylistUseCase @Inject constructor(
             .takeIf { it >= 0 }
             ?: 0
 
-        playbackController.setQueue(playable.mapNotNull { it.track }, startIndex)
+        queueStarter.start(playable.mapNotNull { it.track }, startIndex, shuffled)
         return AppResult.Success(Unit)
     }
 }
