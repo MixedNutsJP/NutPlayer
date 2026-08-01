@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "b50b1f7e097af137891f5331ef6f4537",
+    "identityHash": "55e9b25aa8cecce0d385ed7573817a8e",
     "entities": [
       {
         "tableName": "tracks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album_id` TEXT NOT NULL, `album` TEXT NOT NULL, `album_artist` TEXT NOT NULL, `series` TEXT NOT NULL, `disc_no` INTEGER, `track_no` INTEGER, `year` INTEGER, `duration` REAL NOT NULL, `codec` TEXT NOT NULL, `sample_rate` INTEGER NOT NULL, `bit_depth` INTEGER, `channels` INTEGER NOT NULL, `bitrate` INTEGER, `has_art` INTEGER NOT NULL, `title_norm` TEXT NOT NULL, `album_norm` TEXT NOT NULL, `artist_norm` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album_id` TEXT NOT NULL, `album` TEXT NOT NULL, `album_artist` TEXT NOT NULL, `series` TEXT NOT NULL, `disc_no` INTEGER, `track_no` INTEGER, `year` INTEGER, `duration` REAL NOT NULL, `codec` TEXT NOT NULL, `sample_rate` INTEGER NOT NULL, `bit_depth` INTEGER, `channels` INTEGER NOT NULL, `bitrate` INTEGER, `has_art` INTEGER NOT NULL, `rel_path` TEXT, `title_norm` TEXT NOT NULL, `album_norm` TEXT NOT NULL, `artist_norm` TEXT NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -111,6 +111,12 @@
             "notNull": true
           },
           {
+            "fieldPath": "relativePath",
+            "columnName": "rel_path",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
             "fieldPath": "titleNormalized",
             "columnName": "title_norm",
             "affinity": "TEXT",
@@ -162,6 +168,15 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_series` ON `${TABLE_NAME}` (`series`)"
+          },
+          {
+            "name": "index_tracks_rel_path",
+            "unique": false,
+            "columnNames": [
+              "rel_path"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_rel_path` ON `${TABLE_NAME}` (`rel_path`)"
           }
         ],
         "foreignKeys": []
@@ -170,7 +185,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b50b1f7e097af137891f5331ef6f4537')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '55e9b25aa8cecce0d385ed7573817a8e')"
     ]
   }
 }

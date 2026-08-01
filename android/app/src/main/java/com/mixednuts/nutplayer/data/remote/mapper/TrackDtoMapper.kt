@@ -31,6 +31,7 @@ class TrackDtoMapper @Inject constructor() {
             channels = dto.channels,
             bitrateKbps = dto.bitrateKbps,
             hasArtwork = dto.hasArtwork,
+            relativePath = dto.relativePath,
             titleNormalized = TextNormalizer.normalize(dto.title),
             albumNormalized = TextNormalizer.normalize(dto.album),
             artistNormalized = TextNormalizer.normalize(dto.albumArtist),

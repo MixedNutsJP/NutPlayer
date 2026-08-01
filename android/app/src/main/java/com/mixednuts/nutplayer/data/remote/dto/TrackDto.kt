@@ -18,6 +18,14 @@ data class TrackDto(
     @SerialName("album") val album: String,
     @SerialName("album_artist") val albumArtist: String,
     @SerialName("series") val series: String,
+    /**
+     * 音源ルートからの相対パス。`ラブライブ/μ's/アルバム/曲.flac` の形
+     * （docs/04-api-design.md）。
+     *
+     * 既定値を `null` にしてあるのは、**サーバが未対応の版でも落ちないため**。
+     * 契約上は必須だが、DTO で強制すると古いサーバに繋いだ瞬間に復号が失敗する。
+     */
+    @SerialName("rel_path") val relativePath: String? = null,
     @SerialName("disc_no") val discNumber: Int? = null,
     @SerialName("track_no") val trackNumber: Int? = null,
     @SerialName("year") val year: Int? = null,

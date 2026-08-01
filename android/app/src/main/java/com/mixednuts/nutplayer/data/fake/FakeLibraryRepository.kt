@@ -144,6 +144,9 @@ private object SampleLibrary {
         durationSeconds = 240.0 + id,
         quality = quality(sampleRate, bitDepth),
         hasArtwork = true,
+        // 実データと同じ「シリーズ/アルバム/曲.flac」の形にしておく。
+        // 実ライブラリには1〜4階層が混在するが、Fake は代表形だけで足りる。
+        relativePath = "$series/$albumTitle/$title.flac",
     )
 
     val tracks: List<Track> = listOf(

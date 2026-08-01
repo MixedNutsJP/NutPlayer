@@ -218,6 +218,47 @@ data class TrackEntity(
 )
 ```
 
+### 同期カーソル（v3）
+
+**キャッシュ DB の中に置く。** DataStore に置いてはいけない。
+
+```kotlin
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    /** 1行しか持たない。 */
+    @PrimaryKey @ColumnInfo(name = "id") val id: Int = SINGLETON_ID,
+    /** サーバが返した server_time。端末時計は使わない。 */
+    @ColumnInfo(name = "last_synced_at") val lastSyncedAt: String?,
+)
+```
+
+#### なぜ DataStore ではいけないか（2026-08-01 に実機で判明）
+
+`rel_path` 列を足して version を上げたところ、**ライブラリが 2,035 曲から 33 曲に減った。**
+
+```
+1. スキーマ変更で fallbackToDestructiveMigration() が tracks を空にする
+2. カーソルは DataStore に残るので、次の同期が since=<前回値> で走る
+3. 差分の33曲しか返らず、残り 2,002 曲が永久に戻らない
+```
+
+**カーソルは「どこまでキャッシュに取り込んだか」を表す値**なので、
+キャッシュと同じ寿命でなければ意味を持たない。
+同じ DB に置けば、キャッシュが消えるときに必ず一緒に消えて全件同期に戻る。
+**不変条件を構造で担保する。**
+
+[ADR-0016](adr/0016-separate-user-data-database.md) と対になる判断である。
+
+| データ | キャッシュとの関係 | 置き場所 |
+|---|---|---|
+| プレイリスト | 寿命を共有**してはいけない** | `nutplayer_user.db` |
+| 同期カーソル | 寿命を共有**しなければならない** | `nutplayer.db` |
+
+どちらも「どのデータがどのデータと一緒に死ぬべきか」という同じ問いへの答え。
+
+`AppSettings` から `lastSyncedAt` は削除した。UI で使われておらず、
+残すと常に `null` を返す誤解を招く項目になるため。
+
 ### ユーザーデータ側（v3）
 
 **別 DB。外部キーは同じ DB 内なので張れる**（`playlists` ↔ `playlist_entries`）。
@@ -475,7 +516,7 @@ kotlinx.serialization は既定値と同じ値のフィールドを書き出さ�
 
 | DB | version | 方針 |
 |---|---|---|
-| `nutplayer.db`（キャッシュ） | 2 | `fallbackToDestructiveMigration()`。**`Migration` を書かない** |
+| `nutplayer.db`（キャッシュ） | 3 | `fallbackToDestructiveMigration()`。**`Migration` を書かない** |
 | `nutplayer_user.db`（ユーザーデータ） | 1 | **破壊的移行を使わない。** `Migration` を明示的に書く |
 
 どちらもスキーマを `app/schemas` に出力する
@@ -489,8 +530,15 @@ kotlinx.serialization は既定値と同じ値のフィールドを書き出さ�
 **v2 の series 対応ではスキーマを変えていない。**
 `TrackEntity` には既に `Index(["series"])` があり、集約クエリを1本足すだけで済んだ。
 
-**v3 で `rel_path` 列と索引を足すため version を 2 に上げる。**
-既存端末のキャッシュは一度破棄され、次回の `/sync` で作り直される。
+**v3 で version を 3 に上げた。**
+
+| version | 変更 |
+|---|---|
+| 2 | `rel_path` 列と索引を追加 |
+| 3 | 同期カーソルを `sync_state` として取り込み |
+
+既存端末のキャッシュは破棄され、次回の `/sync` で作り直される。
+**カーソルも一緒に消えるので全件同期になる**（§3「同期カーソル」）。
 実害は初回同期のやり直し（2,035 曲・数秒）だけ。
 
 ### ユーザーデータ側に `Migration` を書く理由

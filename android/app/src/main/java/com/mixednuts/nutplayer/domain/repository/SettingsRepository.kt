@@ -13,7 +13,6 @@ data class AppSettings(
     val hasAuthToken: Boolean,
     val audioCacheLimitBytes: Long,
     val cellularStreamingEnabled: Boolean,
-    val lastSyncedAt: String?,
 ) {
     val isServerConfigured: Boolean
         get() = serverBaseUrl.isNotBlank()
@@ -32,7 +31,6 @@ data class AppSettings(
             hasAuthToken = false,
             audioCacheLimitBytes = DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
             cellularStreamingEnabled = true,
-            lastSyncedAt = null,
         )
     }
 }

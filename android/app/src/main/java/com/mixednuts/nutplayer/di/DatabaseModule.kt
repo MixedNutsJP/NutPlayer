@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.mixednuts.nutplayer.data.local.NutPlayerDatabase
+import com.mixednuts.nutplayer.data.local.dao.SyncStateDao
 import com.mixednuts.nutplayer.data.local.dao.TrackDao
 import dagger.Module
 import dagger.Provides
@@ -25,13 +26,18 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): NutPlayerDatabase =
         Room.databaseBuilder(context, NutPlayerDatabase::class.java, NutPlayerDatabase.NAME)
-            // 中身は sync で再取得できるキャッシュに過ぎないため、v1 では破壊的移行を許容する。
+            // 中身は sync で再取得できるキャッシュに過ぎないため、破壊的移行を許容する。
+            // 同期カーソルも同じ DB にあるので、一緒に消えて全件同期に戻る（docs/adr/0016）。
             .fallbackToDestructiveMigration()
             .build()
 
     @Provides
     @Singleton
     fun provideTrackDao(database: NutPlayerDatabase): TrackDao = database.trackDao()
+
+    @Provides
+    @Singleton
+    fun provideSyncStateDao(database: NutPlayerDatabase): SyncStateDao = database.syncStateDao()
 
     @Provides
     @Singleton

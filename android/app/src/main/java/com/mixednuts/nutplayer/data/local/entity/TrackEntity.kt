@@ -18,6 +18,8 @@ import androidx.room.PrimaryKey
         Index(value = ["album_id"]),
         Index(value = ["album_artist"]),
         Index(value = ["series"]),
+        // フォルダツリーの組み立てと M3U の照合で引く（docs/adr/0018）。
+        Index(value = ["rel_path"]),
     ],
 )
 data class TrackEntity(
@@ -38,6 +40,8 @@ data class TrackEntity(
     @ColumnInfo(name = "channels") val channels: Int,
     @ColumnInfo(name = "bitrate") val bitrateKbps: Int?,
     @ColumnInfo(name = "has_art") val hasArtwork: Boolean,
+    /** 音源ルートからの相対パス。サーバが未対応の版では null。 */
+    @ColumnInfo(name = "rel_path") val relativePath: String?,
     // 検索用。サーバと同一規則で正規化した値（docs/05-data-model.md §6）。
     @ColumnInfo(name = "title_norm") val titleNormalized: String,
     @ColumnInfo(name = "album_norm") val albumNormalized: String,

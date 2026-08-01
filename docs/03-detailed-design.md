@@ -31,7 +31,7 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   └── text/        TextNormalizer
 ├── data/
 │   ├── remote/      api/, dto/, mapper/, interceptor/, authenticator/
-│   ├── local/       NutPlayerDatabase, entity/, dao/, mapper/   ← キャッシュ。破棄可
+│   ├── local/       NutPlayerDatabase, entity/, dao/, mapper/   ← キャッシュ + 同期カーソル
 │   │   └── user/    UserDatabase, entity/, dao/, mapper/        ← ユーザーデータ。破棄不可
 │   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
 │   │                ★ Android を import しない純 Kotlin
@@ -612,11 +612,21 @@ domain には `AlbumFilter` で出し、`LibraryRepositoryImpl` の `when` が�
 （捨てて `/sync` で取り直せば済む）。version を 2 に上げる。
 
 ```kotlin
-@Database(entities = [TrackEntity::class], version = 2, exportSchema = true)
+@Database(
+    entities = [TrackEntity::class, SyncStateEntity::class],
+    version = 3,
+    exportSchema = true,
+)
 abstract class NutPlayerDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
+    abstract fun syncStateDao(): SyncStateDao
 }
 ```
+
+**同期カーソルをこの DB に入れているのが要点。**
+DataStore に置くと、キャッシュが破棄されてもカーソルだけ生き残り、
+空のキャッシュに差分同期を掛けてライブラリが欠ける（→ [05 §3](05-data-model.md)）。
+実機で 2,035 曲が 33 曲に減って発覚した。
 
 #### ユーザーデータ DB（v3）
 

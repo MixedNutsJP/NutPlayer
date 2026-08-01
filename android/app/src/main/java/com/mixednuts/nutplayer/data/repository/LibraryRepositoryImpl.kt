@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.data.repository
 
+import com.mixednuts.nutplayer.data.local.dao.SyncStateDao
 import com.mixednuts.nutplayer.data.local.dao.TrackDao
 import com.mixednuts.nutplayer.data.local.mapper.AlbumProjectionMapper
 import com.mixednuts.nutplayer.data.local.mapper.ArtistProjectionMapper
@@ -29,6 +30,7 @@ import javax.inject.Singleton
 class LibraryRepositoryImpl @Inject constructor(
     private val api: NutPlayerApi,
     private val trackDao: TrackDao,
+    private val syncStateDao: SyncStateDao,
     private val dtoMapper: TrackDtoMapper,
     private val entityMapper: TrackEntityMapper,
     private val albumMapper: AlbumProjectionMapper,
@@ -80,11 +82,14 @@ class LibraryRepositoryImpl @Inject constructor(
      * server_time はサーバが返した値をそのまま保存する（端末時計を信用しない）。
      */
     override suspend fun sync(): AppResult<SyncSummary> = errorMapper.runCatchingApi {
-        val initial = SyncProgress(cursor = settings.readLastSyncedAt())
+        // カーソルはキャッシュ DB から読む。DataStore に置くと、
+        // キャッシュが破棄されてもカーソルだけ生き残り、差分同期が空振りする
+        // （SyncStateEntity の KDoc に実機での壊れ方を記録した）。
+        val initial = SyncProgress(cursor = syncStateDao.readCursor())
         val result = fetchPages(initial, remainingPages = MAX_PAGES)
 
         // 次回の since はサーバが返した server_time。端末時計は使わない。
-        result.serverTime?.let { settings.setLastSyncedAt(it) }
+        result.serverTime?.let { syncStateDao.writeCursor(it) }
         SyncSummary(updatedCount = result.updatedCount, deletedCount = result.deletedCount)
     }
 
@@ -128,9 +133,10 @@ class LibraryRepositoryImpl @Inject constructor(
         val deletedCount: Int = 0,
     )
 
+    /** キャッシュを空にする。**カーソルも同じ DB にあるので一緒に消える。** */
     override suspend fun clearCache() {
         trackDao.deleteAll()
-        settings.clearSyncState()
+        syncStateDao.clear()
     }
 
     private companion object {

@@ -26,15 +26,11 @@ class SettingsDataStore @Inject constructor(
             audioCacheLimitBytes = preferences[KEY_AUDIO_CACHE_LIMIT]
                 ?: AppSettings.DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
             cellularStreamingEnabled = preferences[KEY_CELLULAR_STREAMING] ?: true,
-            lastSyncedAt = preferences[KEY_LAST_SYNCED_AT],
         )
     }
 
     suspend fun readServerBaseUrl(): String =
         dataStore.data.first()[KEY_SERVER_BASE_URL].orEmpty()
-
-    suspend fun readLastSyncedAt(): String? =
-        dataStore.data.first()[KEY_LAST_SYNCED_AT]
 
     suspend fun setServerBaseUrl(url: String) {
         dataStore.edit { it[KEY_SERVER_BASE_URL] = url.trimEnd('/') }
@@ -49,18 +45,9 @@ class SettingsDataStore @Inject constructor(
     }
 
     /** サーバが返した server_time をそのまま保存する。端末時計は使わない。 */
-    suspend fun setLastSyncedAt(value: String) {
-        dataStore.edit { it[KEY_LAST_SYNCED_AT] = value }
-    }
-
-    suspend fun clearSyncState() {
-        dataStore.edit { it.remove(KEY_LAST_SYNCED_AT) }
-    }
-
     private companion object {
         val KEY_SERVER_BASE_URL = stringPreferencesKey("server_base_url")
         val KEY_AUDIO_CACHE_LIMIT = longPreferencesKey("audio_cache_limit_bytes")
         val KEY_CELLULAR_STREAMING = booleanPreferencesKey("cellular_streaming_enabled")
-        val KEY_LAST_SYNCED_AT = stringPreferencesKey("last_synced_at")
     }
 }

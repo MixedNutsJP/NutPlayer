@@ -31,6 +31,7 @@ class TrackEntityMapper @Inject constructor() {
             bitrateKbps = entity.bitrateKbps,
         ),
         hasArtwork = entity.hasArtwork,
+        relativePath = entity.relativePath,
     )
 
     fun toDomain(entities: List<TrackEntity>): List<Track> = entities.map(::toDomain)
