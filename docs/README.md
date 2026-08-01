@@ -30,7 +30,15 @@
 | 依頼書 | 内容 | 状態 |
 |---|---|---|
 | [server-side-claude-prompt-scanner-fix.md](server-side-claude-prompt-scanner-fix.md) | タグのみの変更が再スキャンで反映されない / ALBUMARTIST の括弧除去が末尾1組だけ | **対応済み**（2026-08-01） |
-| [server-side-claude-prompt-relpath.md](server-side-claude-prompt-relpath.md) | `TrackOut` に `rel_path` を追加。**契約の変更を伴う**ので `04-api-design.md` を添付する | 依頼待ち |
+| [server-side-claude-prompt-relpath.md](server-side-claude-prompt-relpath.md) | `TrackOut` に `rel_path` を追加 | **対応済み**（2026-08-01。受け入れ条件を全件検証） |
+
+**サーバ側の依頼はすべて完了している。** `04-api-design.md` の転送も済み。
+
+## 未完了の宿題
+
+| 件 | 内容 | 誰が |
+|---|---|---|
+| `ゆず / TOWA` の14曲 | NAS の正本のファイル名が ゲスの極み乙女 の曲名のまま。タグは空で、サーバはファイル名から題を作っている。正本を直せば、B小町 と同じ手順（MD5 照合つき）で転送できる | 正本の修正待ち |
 
 ## 関連ディレクトリ
 
