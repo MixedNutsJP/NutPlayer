@@ -1202,6 +1202,44 @@ sealed interface PlaylistDetailUiState {
 
 `NotFound` を持たせるのは、**削除した直後に戻るで再訪される**経路があるため。
 
+#### 画面の高さへの適応（v5）
+
+Flip6 のカバー画面は **352 × 339dp**。幅はメイン画面（360dp）とほぼ同じで、
+**高さだけが 39%** しかない（→ [ADR-0020](adr/0020-adapt-to-short-screens.md)）。
+
+```kotlin
+// ui/screen/player/PlayerLayout.kt
+enum class PlayerLayout {
+    /** 縦積み。ジャケットを大きく出す。 */
+    TALL,
+    /** 横並び。ジャケットを左、曲情報を右に置いて約 100dp 節約する。 */
+    SHORT;
+
+    companion object {
+        /** Material の compact height の境界。 */
+        const val SHORT_MAX_HEIGHT_DP: Int = 480
+        fun of(heightDp: Int): PlayerLayout
+    }
+}
+```
+
+高さは `BoxWithConstraints` の `maxHeight` から取る。
+`LocalConfiguration` は**ウィンドウではなくディスプレイの値**を返すため、
+カバー画面やマルチウィンドウで実際の描画領域とずれる。
+
+| 画面 | 扱い |
+|---|---|
+| Player | `SHORT` で横並びに切り替える。**操作行まで1画面に収める** |
+| Library / AlbumDetail | 固定サイズのジャケットを高さに追随させる |
+| Settings / Login / ServerSetup | `verticalScroll` を足し、**到達不能な操作を無くす**だけに留める |
+| AudioEffect | 既に `verticalScroll` がある。インセットのみ |
+
+**メイン画面の見た目は変えない。** `TALL` は既存コードの切り出しに留める。
+
+インセットは全 `Scaffold` に `contentWindowInsets = WindowInsets.safeDrawing` を渡し、
+`MiniPlayer` は自分で `windowInsetsPadding` する
+（[06 §5.5](06-coding-standards.md)。`Scaffold` は `bottomBar` にインセットを適用しない）。
+
 #### シャッフル再生の導線（v4）
 
 | 画面 | 置き場所 |

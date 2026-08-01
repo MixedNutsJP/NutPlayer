@@ -244,6 +244,70 @@ ui/screen/album/AlbumScreen.kt ← レイヤ > 画面
 
 ---
 
+## 5.5 Compose の画面インセットとレイアウト適応
+
+`MainActivity` が `enableEdgeToEdge()` を呼んでいるため、
+**描画領域を自分で避けるのは各画面の責務**になる。
+
+### `Scaffold` には必ず `contentWindowInsets = WindowInsets.safeDrawing` を渡す
+
+既定の `ScaffoldDefaults.contentWindowInsets` は `systemBars` で、
+**`displayCutout` を含まない**。Flip6 のカバー画面には右下に切り欠きがあり、
+既定のままだと中身がその下へ潜り込む（→ [ADR-0020](adr/0020-adapt-to-short-screens.md)）。
+
+```kotlin
+Scaffold(
+    topBar = { … },
+    bottomBar = bottomBar,
+    // 既定の systemBars は displayCutout を含まない。
+    contentWindowInsets = WindowInsets.safeDrawing,
+) { inner -> … }
+```
+
+**例外を作らない。** 1つでも残すと、画面を足すたびに
+「この画面は切り欠きに掛かるか」を判断することになる（§1.3 と同じ理由）。
+
+### `bottomBar` は自分でインセットを避ける
+
+Material3 の `Scaffold` は **`bottomBar` にインセットを適用しない**。
+`NavigationBar` などの標準部品は自前で持っているが、自作の bottomBar には無い。
+
+```kotlin
+// ui/component/MiniPlayer.kt
+Surface(
+    modifier = modifier
+        .fillMaxWidth()
+        .windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        ),
+)
+```
+
+### レイアウトの出し分けは純粋関数に切り出す
+
+画面サイズによる分岐は `WindowSizeClass` を使わず、
+**`Int`（dp）を受けて enum を返す純粋関数**に切り出して `src/test` で固定する。
+
+本リポジトリには `androidTest` が無く Compose UI テストも書かないため、
+**Composable の中に閾値を直書きすると検証手段が無くなる**。
+
+```kotlin
+// ui/screen/player/PlayerLayout.kt
+enum class PlayerLayout { TALL, SHORT;
+    companion object {
+        const val SHORT_MAX_HEIGHT_DP: Int = 480
+        fun of(heightDp: Int): PlayerLayout = if (heightDp < SHORT_MAX_HEIGHT_DP) SHORT else TALL
+    }
+}
+```
+
+`EffectSliderScale` / `LibraryTab` / `moveItem` と同じ置き方（§4）。
+
+**テストで固定できるのは境界だけで、配置の正しさは実機で確かめる。**
+この線引きを意識的に受け入れている。
+
+---
+
 ## 6. 検査
 
 実装中、以下で規約違反を機械的に洗い出す。
@@ -264,6 +328,12 @@ grep -rn "\bvar \b" app/src/main --include=*.kt \
 
 # domain の Android 依存
 grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
+
+# contentWindowInsets を渡していない Scaffold（§5.5）
+# Scaffold を持つファイル数と、safeDrawing を渡しているファイル数が一致すること
+comm -23 \
+  <(grep -rl "Scaffold(" app/src/main --include=*.kt | sort) \
+  <(grep -rl "contentWindowInsets = WindowInsets.safeDrawing" app/src/main --include=*.kt | sort)
 
 # 危険な null 解除
 # 素朴に '!!' を探すと曲名「ときめき分類学!!」のような実データに当たる。

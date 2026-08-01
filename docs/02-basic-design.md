@@ -124,6 +124,20 @@ stateDiagram-v2
 一覧系（Library / FolderBrowser / ArtistDetail / PlaylistDetail）と AlbumDetail の下端には
 常に **ミニプレーヤー**を表示する。
 
+### カバー画面での扱い（v5）
+
+Flip6 のカバー画面は **352 × 339dp** で、高さがメイン画面の 39% しかない。
+**用途は再生操作が中心**と定め、画面ごとに手当てを分ける
+（→ [ADR-0020](adr/0020-adapt-to-short-screens.md)）。
+
+| 扱い | 画面 |
+|---|---|
+| **配置まで最適化する** | Player、ミニプレーヤー、Library、AlbumDetail |
+| **見切れを無くすだけ** | Settings、Login、ServerSetup、PlaylistDetail、AudioEffect |
+
+「見切れを無くす」は、`verticalScroll` を足して**到達不能な操作を無くす**こと。
+設定・EQ はメイン画面で使う前提とする。
+
 **フォルダは同じ画面で潜る。** 階層が1〜4と一定でないため、
 画面種別を階層ごとに分けられない。パンくずで現在位置を示す
 （→ [ADR-0018](adr/0018-browse-real-folder-tree.md)、[08 §7](08-playlist-and-m3u.md)）。
