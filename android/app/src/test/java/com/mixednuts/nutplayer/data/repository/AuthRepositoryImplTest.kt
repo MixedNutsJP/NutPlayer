@@ -3,14 +3,18 @@ package com.mixednuts.nutplayer.data.repository
 import com.mixednuts.nutplayer.data.preference.SessionStore
 import com.mixednuts.nutplayer.data.remote.ErrorMapper
 import com.mixednuts.nutplayer.data.remote.api.AuthApi
+import com.mixednuts.nutplayer.data.remote.dto.ExchangeRequestDto
 import com.mixednuts.nutplayer.data.remote.dto.LoginRequestDto
 import com.mixednuts.nutplayer.data.remote.dto.LoginResponseDto
 import com.mixednuts.nutplayer.data.remote.dto.RefreshRequestDto
 import com.mixednuts.nutplayer.data.remote.dto.RefreshResponseDto
 import com.mixednuts.nutplayer.data.remote.dto.UserDto
 import com.mixednuts.nutplayer.data.remote.mapper.UserDtoMapper
+import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -71,6 +75,15 @@ class AuthRepositoryImplTest {
         }
 
         override suspend fun logOut(request: RefreshRequestDto) = Unit
+
+        var exchangeResult: Result<LoginResponseDto> =
+            Result.success(LoginResponseDto("access-h", "refresh-h", 3600, user()))
+        var exchangeCalls: Int = 0
+
+        override suspend fun exchange(request: ExchangeRequestDto): LoginResponseDto {
+            exchangeCalls++
+            return exchangeResult.getOrThrow()
+        }
 
         override suspend fun me(authorization: String): UserDto {
             meCalls++
@@ -150,6 +163,53 @@ class AuthRepositoryImplTest {
         assertTrue(result is AppResult.Failure)
         // 圏外で起動しただけで再ログインさせない。
         assertNotNull(store.readRefreshToken())
+        assertEquals("refresh-1", store.readRefreshToken())
+    }
+
+    @Test
+    fun `引き継ぎに成功したらトークンを保存して認証済みにする`() = runTest {
+        val result = repository.exchangeHandoffCode(HandoffCode("abc123"))
+
+        assertTrue(result is AppResult.Success)
+        assertEquals("access-h", store.readAccessToken())
+        assertEquals("refresh-h", store.readRefreshToken())
+        assertEquals(
+            Session.Authenticated((result as AppResult.Success).value),
+            repository.observeSession().first(),
+        )
+    }
+
+    /** サーバは交換した時点でコードを無効化する。2回目は必ず 401 になる（docs/adr/0021）。 */
+    @Test
+    fun `引き継ぎは1回しか呼ばない`() = runTest {
+        repository.exchangeHandoffCode(HandoffCode("abc123"))
+
+        assertEquals(1, api.exchangeCalls)
+    }
+
+    @Test
+    fun `引き継ぎが失敗しても呼び直さない`() = runTest {
+        api.exchangeResult = Result.failure(unauthorized())
+
+        val result = repository.exchangeHandoffCode(HandoffCode("expired"))
+
+        assertTrue(result is AppResult.Failure)
+        assertEquals(AppError.Unauthorized, (result as AppResult.Failure).error)
+        assertEquals(1, api.exchangeCalls)
+    }
+
+    /**
+     * 無効なのは保存済みトークンではなく、いま提示したコードの方。
+     * ログイン中の人が古いリンクを踏んだだけでログアウトさせない。
+     */
+    @Test
+    fun `引き継ぎに失敗しても既存のセッションを壊さない`() = runTest {
+        store.save("access-1", "refresh-1", expiresAtEpochMs = Long.MAX_VALUE)
+        api.exchangeResult = Result.failure(unauthorized())
+
+        repository.exchangeHandoffCode(HandoffCode("expired"))
+
+        assertEquals("access-1", store.readAccessToken())
         assertEquals("refresh-1", store.readRefreshToken())
     }
 }

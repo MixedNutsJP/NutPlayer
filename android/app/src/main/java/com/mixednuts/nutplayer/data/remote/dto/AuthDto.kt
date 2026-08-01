@@ -29,6 +29,20 @@ data class RefreshRequestDto(
     @SerialName("refresh_token") val refreshToken: String,
 )
 
+/**
+ * 招待リンクからの引き継ぎ（docs/04-api-design.md §2.6）。
+ *
+ * 応答は [LoginResponseDto] と**完全に同一形状**であり、専用の型を作らない
+ * （同じ形を2箇所で保守すると片方だけ直す事故が生まれる。docs/adr/0021 決定2）。
+ *
+ * この型もログ出力の対象にしない。コードをクエリではなくボディで送る契約なので、
+ * `HttpLoggingInterceptor` が BASIC である限り記録されない。
+ */
+@Serializable
+data class ExchangeRequestDto(
+    @SerialName("code") val code: String,
+)
+
 @Serializable
 data class RefreshResponseDto(
     @SerialName("access_token") val accessToken: String,

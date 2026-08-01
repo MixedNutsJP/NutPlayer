@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.data.fake
 
 import com.mixednuts.nutplayer.domain.auth.Credentials
+import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Permission
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.auth.User
@@ -69,6 +70,24 @@ class FakeAuthRepository @Inject constructor() : AuthRepository {
         else -> AppResult.Failure(AppError.Unauthorized)
     }
 
+    /**
+     * 引き継ぎも失敗経路を再現できるようにしておく。
+     * [INVALID_CODE] 以外なら成功し、`handoff` というユーザでログインしたことにする。
+     */
+    override suspend fun exchangeHandoffCode(code: HandoffCode): AppResult<User> =
+        if (code.value == INVALID_CODE) {
+            AppResult.Failure(AppError.Unauthorized)
+        } else {
+            val user = User(
+                id = UserId(2),
+                username = HANDOFF_USER,
+                displayName = HANDOFF_USER,
+                permissions = setOf(Permission.MUSIC_READ),
+            )
+            sessionState.value = Session.Authenticated(user)
+            AppResult.Success(user)
+        }
+
     override suspend fun logOut(): AppResult<Unit> {
         sessionState.value = Session.Unauthenticated
         return AppResult.Success(Unit)
@@ -76,6 +95,8 @@ class FakeAuthRepository @Inject constructor() : AuthRepository {
 
     private companion object {
         const val VALID_PASSWORD = "password"
+        const val INVALID_CODE = "expired"
+        const val HANDOFF_USER = "handoff"
         const val USER_DISABLED = "disabled"
         const val USER_NO_PERMISSION = "noperm"
         const val USER_LOCKED = "locked"

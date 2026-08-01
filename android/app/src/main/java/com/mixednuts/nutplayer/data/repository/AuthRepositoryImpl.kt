@@ -4,11 +4,14 @@ import com.mixednuts.nutplayer.data.preference.SessionStore
 import com.mixednuts.nutplayer.data.remote.ErrorMapper
 import com.mixednuts.nutplayer.data.remote.api.AuthApi
 import com.mixednuts.nutplayer.data.remote.authenticator.SessionLostNotifier
+import com.mixednuts.nutplayer.data.remote.dto.ExchangeRequestDto
 import com.mixednuts.nutplayer.data.remote.dto.LoginRequestDto
+import com.mixednuts.nutplayer.data.remote.dto.LoginResponseDto
 import com.mixednuts.nutplayer.data.remote.dto.RefreshRequestDto
 import com.mixednuts.nutplayer.data.remote.mapper.UserDtoMapper
 import com.mixednuts.nutplayer.data.remote.runCatchingApi
 import com.mixednuts.nutplayer.domain.auth.Credentials
+import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.auth.User
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
@@ -122,13 +125,40 @@ class AuthRepositoryImpl @Inject constructor(
         credentials: Credentials,
         deviceName: String,
     ): AppResult<User> = errorMapper.runCatchingApi {
-        val response = authApi.logIn(
-            LoginRequestDto(
-                username = credentials.username,
-                password = credentials.password,
-                deviceName = deviceName,
+        persistSession(
+            authApi.logIn(
+                LoginRequestDto(
+                    username = credentials.username,
+                    password = credentials.password,
+                    deviceName = deviceName,
+                ),
             ),
         )
+    }
+
+    /**
+     * 招待リンクからの引き継ぎ（docs/adr/0021）。
+     *
+     * **再試行しない。** サーバは交換した時点でコードを無効化するため、
+     * 2回目は必ず 401 になる。失敗したら招待ページを開き直してもらうしかない。
+     *
+     * **失敗しても [sessionStore] を触らない。** すでにログイン中の人が古いリンクを
+     * 踏んだだけでログアウトさせないため。無効なのは保存済みトークンではなく、
+     * いま提示したコードの方である（[finishRestore] とは事情が違う）。
+     */
+    override suspend fun exchangeHandoffCode(code: HandoffCode): AppResult<User> =
+        errorMapper.runCatchingApi {
+            persistSession(authApi.exchange(ExchangeRequestDto(code.value)))
+        }
+
+    /**
+     * ログインと引き継ぎで共通の後処理。
+     *
+     * 契約上どちらの応答も同一形状なので（docs/04-api-design.md §2.6）、処理も1本にする。
+     * **「引き継ぎで作ったセッション」という特別な状態を作らない**ことで、
+     * リフレッシュもログアウトも既存経路がそのまま効く。
+     */
+    private fun persistSession(response: LoginResponseDto): User {
         sessionStore.save(
             accessToken = response.accessToken,
             refreshToken = response.refreshToken,
@@ -136,7 +166,7 @@ class AuthRepositoryImpl @Inject constructor(
         )
         val user = userMapper.toDomain(response.user)
         sessionState.value = Session.Authenticated(user)
-        user
+        return user
     }
 
     override suspend fun logOut(): AppResult<Unit> {
