@@ -45,6 +45,15 @@ android {
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
+
+                // v1（JAR 署名）は API 24 未満のためのもの。minSdk 26 なので要らない。
+                enableV1Signing = false
+                // v2 は API 24 以降。これが実際に効く経路。
+                enableV2Signing = true
+                // v3 は API 28 以降で、**鍵のローテーションを可能にする**。
+                // 将来ここを使いたくなったとき、後から足しても既存の利用者には適用できない。
+                // 入れておくだけなら害が無いので最初から有効にする。
+                enableV3Signing = true
             }
         }
     }

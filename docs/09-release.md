@@ -42,6 +42,37 @@ keytool -genkeypair -v \
 - パスワードと所有者情報は対話で聞かれる
 - 生成後、`keystore.properties.example` を `keystore.properties` にコピーして書き換える
 
+### 作成済みの鍵（2026-08-02）
+
+**フィンガープリントは秘密ではない。** APK から誰でも読める公開情報で、
+「このビルドは同じ鍵で署名されているか」を後から照合するために記録しておく。
+
+```
+DN            CN=MixedNuts, OU=Unknown, O=MixedNuts, L=Unknown, ST=Unknown, C=JP
+鍵            RSA 2048 bit
+証明書 SHA-256  e7ff38fe727c89c01f80fd19789ff59c4a5df536d4f82a2b6e1d94440ec9ddc2
+証明書 SHA-1    c64174d785fa26ab5b4c56447d17f67dd9adacb7
+```
+
+照合はこれで行う。パスワードは要らない。
+
+```bash
+apksigner verify --verbose --print-certs app-release.apk
+```
+
+### 署名スキーム
+
+| スキーム | 有効 | 理由 |
+|---|---|---|
+| v1（JAR 署名） | **無効** | API 24 未満のためのもの。minSdk 26 なので不要 |
+| v2 | **有効** | API 24 以降。実際に効く経路 |
+| v3 | **有効** | API 28 以降。**鍵のローテーションを可能にする** |
+| v4 | 無効 | adb の増分インストール用。配布には不要 |
+
+**v3 は最初から入れておく。** 後から足しても、既に旧署名で入れた利用者には適用されない。
+ただし v3 のローテーションは**旧鍵で新鍵を承認する**仕組みなので、
+**鍵を失った場合の救済にはならない**。バックアップの代わりにはならない。
+
 ## 2. 鍵が無い環境でもビルドは通る
 
 `app/build.gradle.kts` は `keystore.properties` が無ければ **署名設定そのものを作らない**。
