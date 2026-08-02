@@ -86,22 +86,39 @@ apksigner verify --verbose --print-certs app-release.apk
 鍵なし  app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-## 3. まだ確認していないこと
-
-**リリースビルドを実機で動かしていない。** これまで端末に入れたのは全て debug ビルド。
-
-`release` は `isMinifyEnabled = true` で R8 が走る。`proguard-rules.pro` には
-kotlinx.serialization と Retrofit の keep を書いてあるが、
-**Room・Hilt・Media3 は各ライブラリ同梱のルール頼みで未検証**である。
-
-配布の前に、release ビルドで最低限これを通すこと。
-
-```
-起動 → サーバ設定 → ログイン → 同期 → 再生 → EQ → プレイリスト → 招待リンク
-```
+## 3. R8 の実機検証（2026-08-02 / Flip6 SM-F741Q）
 
 **debug で動いても release で落ちるのが R8 の典型的な事故**なので、
-「ビルドが通った」を「動く」と読み替えないこと。
+「ビルドが通った」を「動く」と読み替えず、署名済み APK を実機で通した。
+
+`proguard-rules.pro` に書いてあるのは kotlinx.serialization と Retrofit の keep だけで、
+Room・Hilt・Media3・Coil は各ライブラリ同梱のルール頼み。**すべて素通しで動いた。**
+
+| 経路 | 結果 | 何が証明されたか |
+|---|---|---|
+| インストール | 合格 | 端末が `version:3` 署名として認識 |
+| 起動 | 合格 | **Hilt の DI グラフ構築が生き残っている** |
+| サーバ設定 | 合格 | 新規インストールの経路。DataStore の読み書き |
+| 招待リンク（無効コード） | 合格 | deep link 受信、Retrofit のインターフェース生成、TLS、**送信側のシリアライズ** |
+| ログイン | 合格 | **`LoginResponseDto` の受信**、EncryptedSharedPreferences への保存 |
+| 同期 | 合格 | **`TrackDto` 1,943件の受信と Room 書き込み**。曲数が debug と完全一致 |
+| ジャケット表示 | 合格 | 認証付き Coil ImageLoader |
+| 再生 | 合格 | `PLAYING(3)`。`c2.sec.flac.decoder` を確保。Media3 + 認証付き DataSource |
+| オーディオ効果 | 合格 | 画面描画、プリセット変更 |
+| 効果設定の永続化 | 合格 | CHORUS を選び **force-stop → 再起動しても保持**。`EffectSettingsPayload` の JSON 往復 |
+| セッションの復元 | 合格 | 再起動後もログイン状態を維持 |
+
+**送信側と受信側を分けて確認したのが要点。**
+`ErrorMapper.readErrorCode()` は `runCatching{}.getOrNull()` で囲まれており、
+401 → `Unauthorized` の変換は `code` の中身を見ない。
+つまり **エラー経路だけでは受信側のデシリアライズを証明できない**。
+成功経路（ログインと同期）を通して初めて確認できる。
+
+### 残っている未検証
+
+- プレイリストの作成・M3U 入出力（SAF）
+- 招待 URL からの**成功**経路（release ビルドで）
+- Fold6 での動作（Flip6 でのみ確認）
 
 ## 4. 配布方法
 
