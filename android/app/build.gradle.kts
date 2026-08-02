@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,6 +8,22 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+/**
+ * 署名設定は `android/keystore.properties` から読む。
+ *
+ * **鍵ファイルもパスワードもリポジトリに入れない。** 鍵の実体はリポジトリの外に置き、
+ * ここにはその絶対パスだけを書く（docs/09-release.md）。
+ *
+ * ファイルが無い環境（クローン直後・CI・他の開発者）でも `assembleRelease` は通す。
+ * ここで失敗させると、**鍵を持たない人がビルドの検証すらできなくなる**。
+ * その場合は未署名 APK が出るだけで、端末には入らないので事故にはならない。
+ */
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}
+val releaseStoreFile: String? = keystoreProperties.getProperty("storeFile")
 
 android {
     namespace = "com.mixednuts.nutplayer"
@@ -19,8 +37,21 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // 鍵が無ければ設定ごと作らない。findByName が null を返し、未署名で出る。
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

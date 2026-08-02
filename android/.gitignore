@@ -7,3 +7,9 @@ build/
 captures/
 .externalNativeBuild/
 .cxx/
+
+# 署名鍵。実体はリポジトリ外に置くが、置き間違えても上がらないよう二重に防ぐ
+keystore.properties
+*.jks
+*.keystore
+*.p12
