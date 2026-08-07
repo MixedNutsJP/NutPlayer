@@ -25,6 +25,30 @@ val keystoreProperties = Properties().apply {
 }
 val releaseStoreFile: String? = keystoreProperties.getProperty("storeFile")
 
+/**
+ * 版はここだけを書き換える。**`versionCode` は手で触らない。**
+ *
+ * `versionCode` は整数しか取れず、`versionName` とは別物。
+ * 2つを別々に管理すると必ずズレるので、**`versionName` を唯一の情報源**にして導出する。
+ *
+ * `major * 10000 + minor * 100 + patch`（docs/09-release.md §5）
+ *
+ * ```
+ * 0.1.0 → 100      1.0.0 → 10000      12.34.56 → 123456
+ * ```
+ *
+ * **`versionCode` が下がる APK は上書きインストールできない。**
+ * 自前配布には Play のような保護が無いので、単調増加はここで守る。
+ */
+val appVersionName = "0.1.0"
+val appVersionCode = appVersionName.split(".").let { parts ->
+    require(parts.size == 3) { "versionName は x.y.z 形式にすること: $appVersionName" }
+    val (major, minor, patch) = parts.map(String::toInt)
+    // 1.0.100 が 1.1.0 と衝突するのを防ぐ。ビルド時に落ちるので気づかず出荷しない。
+    require(minor < 100 && patch < 100) { "minor と patch は 0〜99: $appVersionName" }
+    major * 10_000 + minor * 100 + patch
+}
+
 android {
     namespace = "com.mixednuts.nutplayer"
     compileSdk = 35
@@ -33,8 +57,8 @@ android {
         applicationId = "com.mixednuts.nutplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {
