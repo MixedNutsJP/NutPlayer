@@ -14,7 +14,12 @@ sealed interface PlaybackState {
     /** 何も読み込まれていない。 */
     data object Idle : PlaybackState
 
-    data class Buffering(val track: Track) : PlaybackState
+    /**
+     * **位置を持つ。** 未読込の位置へシークすると必ずここを経由するため、
+     * 落とすとシークバーが 0 へ跳ね返る（docs/adr/0024）。
+     * プレイヤーはシーク要求を受けた時点で目的地を返すので、ここには目的地が入る。
+     */
+    data class Buffering(val track: Track, val positionMs: Long) : PlaybackState
 
     data class Playing(val track: Track, val positionMs: Long) : PlaybackState
 

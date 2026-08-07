@@ -167,7 +167,7 @@ class PlaybackConnection @Inject constructor(
             playbackState.value = when {
                 track == null -> PlaybackState.Idle
                 controller.playbackState == Player.STATE_BUFFERING ->
-                    PlaybackState.Buffering(track)
+                    PlaybackState.Buffering(track, position)
                 controller.isPlaying -> PlaybackState.Playing(track, position)
                 controller.playbackState == Player.STATE_ENDED -> PlaybackState.Idle
                 else -> PlaybackState.Paused(track, position)

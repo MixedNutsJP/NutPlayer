@@ -39,6 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.HighResBadge
 import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -331,23 +333,42 @@ private fun SeekBar(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val positionMs = when (state) {
+    val playerPositionMs = when (state) {
+        // Buffering を落とさない。未読込の位置へのシークは必ずここを通る（docs/adr/0024）。
+        is PlaybackState.Buffering -> state.positionMs
         is PlaybackState.Playing -> state.positionMs
         is PlaybackState.Paused -> state.positionMs
         else -> 0L
     }
     val durationMs = (track.durationSeconds * MILLIS_PER_SECOND).toLong().coerceAtLeast(1L)
 
+    // ドラッグ中と、シークがプレイヤーへ反映されるまでの間だけ画面が位置を持つ。
+    // 曲が変われば remember ごと捨てる。
+    var pendingMs by remember(track.id) { mutableStateOf<Long?>(null) }
+
+    // **離した瞬間には手放さない。** seekTo は非同期で、反映までは古い位置が来る。
+    // そこで手放すと、直そうとしている跳ね返りが小さく再現する。
+    LaunchedEffect(playerPositionMs, pendingMs) {
+        val target = pendingMs ?: return@LaunchedEffect
+        if (abs(playerPositionMs - target) <= SEEK_SETTLED_TOLERANCE_MS) {
+            pendingMs = null
+        }
+    }
+
+    val shownMs = pendingMs ?: playerPositionMs
+
     Column(modifier = modifier) {
         Slider(
-            value = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f),
-            onValueChange = { onSeek((it * durationMs).toLong()) },
+            value = (shownMs.toFloat() / durationMs).coerceIn(0f, 1f),
+            // ドラッグ中はシークしない。指の動きの数だけ要求が飛ぶのを避ける。
+            onValueChange = { pendingMs = (it * durationMs).toLong() },
+            onValueChangeFinished = { pendingMs?.let(onSeek) },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(formatMillis(positionMs), style = MaterialTheme.typography.labelSmall)
+            Text(formatMillis(shownMs), style = MaterialTheme.typography.labelSmall)
             Text(formatMillis(durationMs), style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -445,6 +466,14 @@ private fun PlaybackModeButton(mode: PlaybackMode, onCycle: () -> Unit) {
 private val COMPACT_BAR_HEIGHT = 48.dp
 
 private const val MILLIS_PER_SECOND = 1000
+
+/**
+ * シークがプレイヤーへ反映されたとみなす差。
+ *
+ * 厳密な一致は待てない。再生中は待っている間にも位置が進むため、
+ * 0 を目指すと画面側の保持を永久に手放せなくなる（docs/adr/0024）。
+ */
+private const val SEEK_SETTLED_TOLERANCE_MS = 1_000L
 
 private fun qualityLabel(sampleRateHz: Int, bitDepth: Int?): String {
     val khz = "%.1f".format(sampleRateHz / 1000.0).removeSuffix(".0")
