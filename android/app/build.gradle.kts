@@ -31,23 +31,49 @@ val releaseStoreFile: String? = keystoreProperties.getProperty("storeFile")
  * `versionCode` は整数しか取れず、`versionName` とは別物。
  * 2つを別々に管理すると必ずズレるので、**`versionName` を唯一の情報源**にして導出する。
  *
- * `major * 10000 + minor * 100 + patch`（docs/09-release.md §5）
+ * ## 規則
+ *
+ * `versionName` を **[VERSION_RADIX] 進の位取り**として読むだけ（docs/09-release.md §5）。
  *
  * ```
- * 0.1.0 → 100      1.0.0 → 10000      12.34.56 → 123456
+ * versionCode = Σ part[i] × RADIX^(n-1-i)
+ *
+ * 0.1.0    →   0×100² +  1×100¹ +  0  =    100
+ * 1.0.0    →   1×100² +  0×100¹ +  0  =  10000
+ * 12.34.56 →  12×100² + 34×100¹ + 56  = 123456
  * ```
+ *
+ * **桁数も基数も式の中に埋めない。** 各桁の上限 0〜99 は基数から自動的に決まり、
+ * 「なぜ 100 なのか」を覚えておく必要がない。
+ * 4桁にしたくなったら `versionName` を4つにするだけで式は変わらない。
  *
  * **`versionCode` が下がる APK は上書きインストールできない。**
  * 自前配布には Play のような保護が無いので、単調増加はここで守る。
  */
 val appVersionName = "0.1.0"
+
+/** 各桁の取りうる値は 0 以上この未満。32bit に収まる範囲で余裕がある（major は 21万まで可）。 */
+val versionRadix = 100
+
 val appVersionCode = appVersionName.split(".").let { parts ->
     require(parts.size == 3) { "versionName は x.y.z 形式にすること: $appVersionName" }
-    val (major, minor, patch) = parts.map(String::toInt)
-    // 1.0.100 が 1.1.0 と衝突するのを防ぐ。ビルド時に落ちるので気づかず出荷しない。
-    require(minor < 100 && patch < 100) { "minor と patch は 0〜99: $appVersionName" }
-    major * 10_000 + minor * 100 + patch
+    // Horner 法。桁数に依存しないので、これがそのまま一般項になる。
+    parts.map(String::toInt).fold(0) { acc, part ->
+        require(part in 0 until versionRadix) {
+            "各桁は 0〜${versionRadix - 1} にすること（$versionRadix 進の位取りのため）: $appVersionName"
+        }
+        acc * versionRadix + part
+    }
 }
+
+// 逆算して元に戻ることを確かめる。**式を触ったときにここで落ちる。**
+// 位取りである以上ここは必ず一致し、一致しないなら規則が壊れている。
+require(
+    generateSequence(appVersionCode) { it / versionRadix }
+        .take(appVersionName.split(".").size)
+        .map { it % versionRadix }
+        .toList().asReversed().joinToString(".") == appVersionName,
+) { "versionCode $appVersionCode から $appVersionName を復元できない" }
 
 android {
     namespace = "com.mixednuts.nutplayer"
