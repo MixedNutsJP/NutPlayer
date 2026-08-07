@@ -71,4 +71,15 @@ class PlaybackViewModel @Inject constructor(
 
     /** タップのたびに次のモードへ。トグルではなく巡回（docs/adr/0019 決定2）。 */
     fun cycleMode() = playbackController.setMode(mode.value.next())
+
+    /**
+     * 再生を止めてキューを捨てる。
+     *
+     * ミニプレイヤーを右スワイプしたときの動作（docs/adr/0023）。
+     * 状態が [PlaybackState.Idle] へ落ちることでバーが消える。
+     * **「止める」と「消す」を別々に持たない**ため、専用の表示フラグは作らない。
+     */
+    fun stopAndClear() {
+        viewModelScope.launch { playbackController.stopAndClear() }
+    }
 }

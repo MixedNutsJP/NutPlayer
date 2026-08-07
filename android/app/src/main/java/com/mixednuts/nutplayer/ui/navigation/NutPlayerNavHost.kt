@@ -83,6 +83,8 @@ fun NutPlayerNavHost(
             onToggle = playbackViewModel::toggle,
             onSkipNext = playbackViewModel::skipToNext,
             onExpand = { navController.navigate(Destination.Player.route) },
+            // 右スワイプで片付ける。止めることと消すことを分けない（docs/adr/0023）。
+            onDismiss = playbackViewModel::stopAndClear,
         )
     }
 
