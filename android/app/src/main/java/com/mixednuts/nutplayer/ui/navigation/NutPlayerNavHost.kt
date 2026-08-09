@@ -76,6 +76,17 @@ fun NutPlayerNavHost(
     }
     HandoffDialog(status = handoff, onDismiss = rootViewModel::onHandoffHandled)
 
+    /**
+     * 設定への導線（docs/adr/0026）。ミニプレイヤーと同じく**ここで1つ組み立てて配る**。
+     * 画面側は NavController を知らないままにする。
+     *
+     * `launchSingleTop` を付けるのは、歯車を素早く2回押したときに設定が2枚積まれるのを
+     * 防ぐため。入口が5画面に増えるぶん、踏む機会も増える。
+     */
+    val openSettings: () -> Unit = {
+        navController.navigate(Destination.Settings.route) { launchSingleTop = true }
+    }
+
     val miniPlayer: @Composable () -> Unit = {
         MiniPlayer(
             state = playbackState,
@@ -129,7 +140,7 @@ fun NutPlayerNavHost(
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 onPlaylistClick = { navController.navigate(Destination.PlaylistDetail(it).route) },
                 onImportPlaylistClick = pickers.openFile,
-                onSettingsClick = { navController.navigate(Destination.Settings.route) },
+                onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
             )
@@ -166,6 +177,7 @@ fun NutPlayerNavHost(
                     // 既定のファイル名は非同期に決まる。返ってから保存画面を出す。
                     transfer.suggestFileName(playlist.id, pickers.createFile)
                 },
+                onSettingsClick = openSettings,
                 bottomBar = miniPlayer,
             )
         }
@@ -179,6 +191,7 @@ fun NutPlayerNavHost(
             ArtistDetailScreen(
                 onBack = navController::popBackStack,
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
+                onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
             )
@@ -192,6 +205,7 @@ fun NutPlayerNavHost(
         ) {
             AlbumDetailScreen(
                 onBack = navController::popBackStack,
+                onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
                 bottomBar = miniPlayer,
             )
@@ -203,6 +217,7 @@ fun NutPlayerNavHost(
                 onAudioEffectClick = {
                     navController.navigate(Destination.AudioEffect.route)
                 },
+                onSettingsClick = openSettings,
                 viewModel = playbackViewModel,
             )
         }

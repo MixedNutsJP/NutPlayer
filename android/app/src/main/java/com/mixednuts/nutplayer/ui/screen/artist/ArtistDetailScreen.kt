@@ -23,6 +23,7 @@ import com.mixednuts.nutplayer.domain.model.Album
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
+import com.mixednuts.nutplayer.ui.component.SettingsAction
 import com.mixednuts.nutplayer.ui.component.albumItems
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,6 +31,7 @@ import com.mixednuts.nutplayer.ui.component.albumItems
 fun ArtistDetailScreen(
     onBack: () -> Unit,
     onAlbumClick: (AlbumId) -> Unit,
+    onSettingsClick: () -> Unit,
     coverUrlOf: (Album) -> String?,
     bottomBar: @Composable () -> Unit,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
@@ -52,6 +54,7 @@ fun ArtistDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
                     }
                 },
+                actions = { SettingsAction(onSettingsClick) },
             )
         },
         bottomBar = bottomBar,

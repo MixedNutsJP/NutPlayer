@@ -58,6 +58,7 @@ import com.mixednuts.nutplayer.ui.component.Artwork
 import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.HighResBadge
 import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
+import com.mixednuts.nutplayer.ui.component.SettingsAction
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +66,7 @@ import kotlin.math.abs
 fun PlayerScreen(
     onCollapse: () -> Unit,
     onAudioEffectClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     viewModel: PlaybackViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -93,12 +95,14 @@ fun PlayerScreen(
                         onCollapse = onCollapse,
                         onAddToPlaylist = { addingToPlaylist = true },
                         onAudioEffectClick = onAudioEffectClick,
+                        onSettingsClick = onSettingsClick,
                     )
                     ScreenHeightClass.COMPACT -> CompactTopBar(
                         showAddToPlaylist = track != null,
                         onCollapse = onCollapse,
                         onAddToPlaylist = { addingToPlaylist = true },
                         onAudioEffectClick = onAudioEffectClick,
+                        onSettingsClick = onSettingsClick,
                     )
                 }
             },
@@ -129,6 +133,7 @@ private fun RegularTopBar(
     onCollapse: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onAudioEffectClick: () -> Unit,
+    onSettingsClick: () -> Unit,
 ) {
     TopAppBar(
         title = { },
@@ -150,6 +155,8 @@ private fun RegularTopBar(
             IconButton(onClick = onAudioEffectClick) {
                 Icon(Icons.Filled.Tune, contentDescription = "オーディオ効果")
             }
+            // 音質も聴きながら変えたくなる（docs/adr/0026）。
+            SettingsAction(onSettingsClick)
         },
     )
 }
@@ -170,6 +177,7 @@ private fun CompactTopBar(
     onCollapse: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onAudioEffectClick: () -> Unit,
+    onSettingsClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -199,6 +207,8 @@ private fun CompactTopBar(
         IconButton(onClick = onAudioEffectClick) {
             Icon(Icons.Filled.Tune, contentDescription = "オーディオ効果")
         }
+        // 低い画面でも 48dp × 4 = 192dp で、カバー画面の 352dp に収まる。
+        SettingsAction(onSettingsClick)
     }
 }
 

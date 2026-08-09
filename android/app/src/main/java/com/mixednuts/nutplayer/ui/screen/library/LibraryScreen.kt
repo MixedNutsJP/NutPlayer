@@ -6,11 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
@@ -33,6 +29,7 @@ import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.ui.component.ErrorBanner
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 import com.mixednuts.nutplayer.ui.component.NameInputDialog
+import com.mixednuts.nutplayer.ui.component.SettingsAction
 import com.mixednuts.nutplayer.ui.screen.library.component.AlbumList
 import com.mixednuts.nutplayer.ui.screen.library.component.ArtistList
 import com.mixednuts.nutplayer.ui.screen.library.component.PlaylistList
@@ -84,11 +81,7 @@ fun LibraryScreen(
         topBar = {
             TopAppBar(
                 title = { Text("ライブラリ") },
-                actions = {
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Filled.Settings, contentDescription = "設定")
-                    }
-                },
+                actions = { SettingsAction(onSettingsClick) },
             )
         },
         bottomBar = bottomBar,

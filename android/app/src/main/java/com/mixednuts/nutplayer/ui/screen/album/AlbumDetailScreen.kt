@@ -48,11 +48,13 @@ import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.AddToPlaylistSheet
 import com.mixednuts.nutplayer.ui.component.HighResBadge
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
+import com.mixednuts.nutplayer.ui.component.SettingsAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumDetailScreen(
     onBack: () -> Unit,
+    onSettingsClick: () -> Unit,
     coverUrlOf: (Track) -> String?,
     bottomBar: @Composable () -> Unit,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
@@ -86,6 +88,8 @@ fun AlbumDetailScreen(
                     }
                 },
                 actions = {
+                    // オーバーフロー ⋮ は常に最も右。歯車はその左に入る（docs/adr/0026）。
+                    SettingsAction(onSettingsClick)
                     (state as? AlbumDetailUiState.Ready)?.tracks
                         ?.takeIf { it.isNotEmpty() }
                         ?.let { tracks ->

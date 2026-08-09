@@ -48,6 +48,7 @@ import com.mixednuts.nutplayer.ui.component.EmptyMessage
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 import com.mixednuts.nutplayer.ui.component.NameInputDialog
 import com.mixednuts.nutplayer.ui.component.ReorderableColumn
+import com.mixednuts.nutplayer.ui.component.SettingsAction
 import com.mixednuts.nutplayer.ui.component.TwoLineText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,6 +56,7 @@ import com.mixednuts.nutplayer.ui.component.TwoLineText
 fun PlaylistDetailScreen(
     onBack: () -> Unit,
     onExportClick: (Playlist) -> Unit,
+    onSettingsClick: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
 ) {
@@ -96,6 +98,8 @@ fun PlaylistDetailScreen(
                     }
                 },
                 actions = {
+                    // オーバーフロー ⋮ は常に最も右。歯車はその左に入る（docs/adr/0026）。
+                    SettingsAction(onSettingsClick)
                     if (playlist != null) {
                         PlaylistMenu(
                             onRename = { renaming = true },

@@ -102,10 +102,19 @@ stateDiagram-v2
     Library --> Player: ミニプレーヤー展開
     AlbumDetail --> Player: 再生開始
     Player --> AlbumDetail: 戻る
-    Library --> Settings: 設定を開く
+    Library --> Settings: 歯車
+    ArtistDetail --> Settings: 歯車
+    AlbumDetail --> Settings: 歯車
+    PlaylistDetail --> Settings: 歯車
+    Player --> Settings: 歯車
+    Player --> AudioEffect: Tune
     Settings --> AudioEffect: オーディオ効果
     Settings --> Login: ログアウト
 ```
+
+**設定へは5画面のアプリバーから直接行ける**（→ [ADR-0026](adr/0026-reach-settings-from-every-screen.md)）。
+以前はライブラリの歯車だけだったため、プレイヤーからは一番上まで戻る必要があった。
+AudioEffect は設定の子画面なので歯車を置かない（輪になる）。
 
 | 画面 | 役割 |
 |---|---|
