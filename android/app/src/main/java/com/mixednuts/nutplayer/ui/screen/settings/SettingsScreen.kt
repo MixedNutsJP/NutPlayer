@@ -28,10 +28,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mixednuts.nutplayer.BuildConfig
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.model.StreamQualityPreference
@@ -42,6 +44,7 @@ import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 fun SettingsScreen(
     onBack: () -> Unit,
     onAudioEffectClick: () -> Unit,
+    onUserGuideClick: () -> Unit,
     onLoggedOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -128,13 +131,54 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
+            ListItem(
+                modifier = Modifier.clickable { onUserGuideClick() },
+                headlineContent = { Text("使い方") },
+                trailingContent = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+            )
+            HorizontalDivider()
+
             TextButton(
                 onClick = viewModel::onLogOut,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             ) {
                 Text("ログアウト", color = MaterialTheme.colorScheme.error)
             }
+
+            AppInfoFooter()
         }
+    }
+}
+
+/**
+ * 版と著作権表示。
+ *
+ * **版を併記する。** 不具合の連絡をもらったときに「どの版か」を
+ * 利用者に確認できる場所が要る。`BuildConfig` から取るので手で書き換えない
+ * （版の情報源は `build.gradle.kts` の `versionName` 一つ。docs/09-release.md §5）。
+ */
+@Composable
+private fun AppInfoFooter() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "NutPlayer ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "© $COPYRIGHT_YEAR MixedNuts",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -203,3 +247,6 @@ private fun StreamQualityChips(
 }
 
 private const val GIB = 1024L * 1024 * 1024
+
+/** 初版を出した年。以後は「2026-2030」のように範囲で書き足す。 */
+private const val COPYRIGHT_YEAR = "2026"

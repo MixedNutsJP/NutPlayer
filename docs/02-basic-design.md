@@ -109,6 +109,7 @@ stateDiagram-v2
     Player --> Settings: 歯車
     Player --> AudioEffect: Tune
     Settings --> AudioEffect: オーディオ効果
+    Settings --> UserGuide: 使い方
     Settings --> Login: ログアウト
 ```
 
@@ -127,8 +128,9 @@ AudioEffect は設定の子画面なので歯車を置かない（輪になる�
 | **PlaylistDetail** | プレイリストの曲一覧。並べ替え・削除・エクスポート |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
 | Player | 再生中の曲、シークバー、キュー |
-| Settings | ログアウト、キャッシュ管理、オーディオ効果への導線 |
+| Settings | ログアウト、キャッシュ管理、音質、オーディオ効果と使い方への導線、版と著作権表示 |
 | **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
+| **UserGuide** | 使い方。**状態を持たないので ViewModel を置かない**（表示するだけの画面に3点セットを機械的に作らない） |
 
 一覧系（Library / FolderBrowser / ArtistDetail / PlaylistDetail）と AlbumDetail の下端には
 常に **ミニプレーヤー**を表示する。

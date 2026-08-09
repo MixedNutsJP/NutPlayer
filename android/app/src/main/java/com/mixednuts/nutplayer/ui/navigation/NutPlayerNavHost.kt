@@ -17,6 +17,7 @@ import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.ui.component.MiniPlayer
 import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
 import com.mixednuts.nutplayer.ui.screen.effect.AudioEffectScreen
+import com.mixednuts.nutplayer.ui.screen.guide.UserGuideScreen
 import com.mixednuts.nutplayer.ui.screen.artist.ArtistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
 import com.mixednuts.nutplayer.ui.screen.login.LoginScreen
@@ -226,11 +227,18 @@ fun NutPlayerNavHost(
             AudioEffectScreen(onBack = navController::popBackStack)
         }
 
+        composable(Destination.UserGuide.route) {
+            UserGuideScreen(onBack = navController::popBackStack)
+        }
+
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = navController::popBackStack,
                 onAudioEffectClick = {
                     navController.navigate(Destination.AudioEffect.route)
+                },
+                onUserGuideClick = {
+                    navController.navigate(Destination.UserGuide.route)
                 },
                 onLoggedOut = {
                     navController.navigate(Destination.Login.route) {
