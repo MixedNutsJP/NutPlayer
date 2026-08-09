@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.data.m3u.M3uWriter
 import com.mixednuts.nutplayer.domain.file.DocumentGateway
 import com.mixednuts.nutplayer.domain.file.DocumentRef
 import com.mixednuts.nutplayer.domain.model.PlaylistId
+import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.playback.StreamUrlBuilder
 import com.mixednuts.nutplayer.domain.result.AppError
@@ -31,7 +32,11 @@ class ExportPlaylistUseCase @Inject constructor(
 
         // rel_path の無い曲だけがこの URL を使う。全曲ぶん先に解決しておく。
         // write() は suspend でないので、その場では取りに行けない。
-        val urls = playlist.playableTracks.associate { it.id to streamUrls.stream(it.id) }
+        //
+        // **常に原音で書き出す**（docs/adr/0025 決定6）。他のプレーヤーへ渡すファイルに、
+        // 書き出した瞬間の回線状態を焼き込む理由が無い。
+        val urls = playlist.playableTracks
+            .associate { it.id to streamUrls.stream(it.id, StreamQuality.ORIGIN) }
 
         val text = writer.write(playlist) { track -> urls[track.id].orEmpty() }
         return gateway.write(target, charset.encode(text))

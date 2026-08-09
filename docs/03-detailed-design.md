@@ -1008,13 +1008,22 @@ class PlayerDataSourceFactory(
 
 ```kotlin
 class StreamUrlBuilder(private val settings: SettingsDataStore) {
-    suspend fun stream(trackId: TrackId): String                 // {base}/api/v1/stream/{id}
+    suspend fun stream(trackId: TrackId, quality: StreamQuality): String
     suspend fun cover(albumId: AlbumId, size: CoverSize): String // {base}/api/v1/cover/{id}?size=
     fun observeCoverBase(): Flow<String>                         // サーバ変更に追随させる
+
+    internal companion object {
+        // 純粋部分。設定を読まないので試験はここを直接叩く。
+        fun streamUrl(base: String, trackId: TrackId, quality: StreamQuality): String
+    }
 }
 
-class MediaItemFactory(private val urlBuilder: StreamUrlBuilder) {
-    suspend fun create(track: Track): MediaItem   // MediaMetadata に曲名・ジャケURL を載せる
+class MediaItemFactory(
+    private val urlBuilder: StreamUrlBuilder,
+    private val qualityResolver: StreamQualityResolver,
+) {
+    suspend fun create(track: Track): MediaItem          // MediaMetadata に曲名・ジャケURL を載せる
+    suspend fun create(tracks: List<Track>): List<MediaItem>  // 音質はキュー全体で1回だけ解決
 }
 ```
 
@@ -1022,6 +1031,37 @@ class MediaItemFactory(private val urlBuilder: StreamUrlBuilder) {
 
 ジャケットのサイズは `CoverSize`（`128` / `512` / `original`）で受ける。
 サーバはこの3値以外を 422 で弾くため、`Int` で持つと不正な値がコンパイルを通ってしまう。
+
+#### ストリーム音質（v7）
+
+```
+{base}/api/v1/stream/{id}                   origin（クエリを付けない）
+{base}/api/v1/stream/{id}?quality=middle    mp3 320k
+{base}/api/v1/stream/{id}?quality=low       mp3 256k
+```
+
+音質は接続種別で自動的に決まる（→ [ADR-0025](adr/0025-choose-stream-quality-by-network.md)）。
+
+```
+StreamQualityResolver
+  ├─ SettingsDataStore     → StreamQualityPreference（非従量用 / 従量用）
+  └─ NetworkStateProvider  → isMetered()
+                              ↓
+                     preference.resolve(metered)   ← 純粋関数。JVM で検証する
+```
+
+`NetworkStateProvider` は domain のインターフェースで、実装 `AndroidNetworkStateProvider`
+（`data/network`）が `NET_CAPABILITY_NOT_METERED` を見る。`DocumentGateway` と同じ形で、
+**domain に `android` を持ち込まない**ためにここを切っている。
+
+要点3つ:
+
+- **`origin` はクエリを付けない。** `CacheDataSource` の鍵が URL 文字列そのものなので、
+  付けると既存の音声キャッシュが一斉に無効になる
+- **`setMimeType()` を呼ばない。** サーバは variant 未生成の曲で原音へフォールバックする。
+  Content-Type と中身に判別させる
+- **音質はキュー投入時に1回だけ解決する。** 曲ごとだと投入中の回線切り替えで
+  原音と mp3 が1つのキューに混ざる
 
 ### 5.6 オーディオエフェクト処理系
 

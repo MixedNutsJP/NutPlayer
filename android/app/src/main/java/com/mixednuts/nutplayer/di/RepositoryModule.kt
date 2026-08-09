@@ -4,6 +4,7 @@ import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
 import com.mixednuts.nutplayer.data.file.AndroidDocumentGateway
+import com.mixednuts.nutplayer.data.network.AndroidNetworkStateProvider
 import com.mixednuts.nutplayer.data.repository.PlaybackModeRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.PlaylistRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.SettingsRepositoryImpl
@@ -11,6 +12,7 @@ import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.file.DocumentGateway
+import com.mixednuts.nutplayer.domain.network.NetworkStateProvider
 import com.mixednuts.nutplayer.domain.repository.PlaybackModeRepository
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
@@ -66,6 +68,12 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindDocumentGateway(impl: AndroidDocumentGateway): DocumentGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindNetworkStateProvider(
+        impl: AndroidNetworkStateProvider,
+    ): NetworkStateProvider
 
     companion object {
         /** テストでは固定時刻の実装に差し替える（[Clock] の KDoc）。 */

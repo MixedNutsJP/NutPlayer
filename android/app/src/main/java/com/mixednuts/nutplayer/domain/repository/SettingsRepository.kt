@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.domain.repository
 
+import com.mixednuts.nutplayer.domain.model.StreamQuality
+import com.mixednuts.nutplayer.domain.model.StreamQualityPreference
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -13,6 +15,8 @@ data class AppSettings(
     val hasAuthToken: Boolean,
     val audioCacheLimitBytes: Long,
     val cellularStreamingEnabled: Boolean,
+    /** 接続種別ごとのストリーム音質（→ docs/adr/0025）。 */
+    val streamQuality: StreamQualityPreference,
 ) {
     val isServerConfigured: Boolean
         get() = serverBaseUrl.isNotBlank()
@@ -31,6 +35,7 @@ data class AppSettings(
             hasAuthToken = false,
             audioCacheLimitBytes = DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
             cellularStreamingEnabled = true,
+            streamQuality = StreamQualityPreference.Default,
         )
     }
 }
@@ -44,4 +49,10 @@ interface SettingsRepository {
     suspend fun updateAudioCacheLimitBytes(bytes: Long)
 
     suspend fun updateCellularStreamingEnabled(enabled: Boolean)
+
+    /** 非従量（Wi-Fi 等）で使う音質。 */
+    suspend fun updateStreamQualityOnUnmetered(quality: StreamQuality)
+
+    /** 従量（モバイル等）で使う音質。 */
+    suspend fun updateStreamQualityOnMetered(quality: StreamQuality)
 }

@@ -389,11 +389,34 @@ nutplayer://login?code=<ワンタイムコード>
 
 | クエリ | 説明 |
 |---|---|
-| `format` | 任意。`opus` 等。**v1 では未実装でよい** |
-| `bitrate` | 任意 |
+| `quality` | 任意。`origin`（既定・原音）/ `middle`（mp3 320k）/ `low`（mp3 256k）。未対応値は 400 `bad_request` |
 
 クライアントは既定で **FLAC を無変換で受け取る**
 （→ [ADR-0002](adr/0002-serve-flac-without-transcoding.md)）。
+
+#### quality（v7 で追加）
+
+**省略時は `origin`。後方互換なので、付けなければ従来どおり原音が返る。**
+
+| 値 | 内容 | 1曲あたり |
+|---|---|---|
+| `origin` | 原音（FLAC / MP3 を無変換）＝**既定** | HR 100〜160MB / CD-FLAC 30〜60MB |
+| `middle` | mp3 320kbps | 10〜12MB |
+| `low` | mp3 256kbps | 8〜10MB |
+
+`middle` / `low` は**事前生成した実体ファイル**である。動的変換ではないため、
+**Range/206 とシークが原音とまったく同じに効く**。下の必須要件5が
+「変換ストリームはシークできない」と言っているのは動的変換の話で、こちらは該当しない。
+
+**クライアントは `quality` からコーデックを決め打ちしてはいけない。**
+variant 未生成の曲、および原本が mp3 の曲は、`middle` / `low` を指定しても
+**原音（`audio/flac` または `audio/mpeg`）にフォールバックする**。
+判別は Content-Type と中身で行う（→ [ADR-0025](adr/0025-choose-stream-quality-by-network.md)）。
+
+クライアントは接続が非従量なら `origin`、従量なら設定した音質を送る。
+**`origin` のときはクエリ自体を付けない**（音声キャッシュの鍵が URL 文字列のため）。
+
+以前ここに置いていた `format` / `bitrate` は、実装されないまま `quality` に置き換わった。
 
 #### 必須要件
 

@@ -7,6 +7,7 @@ import com.mixednuts.nutplayer.domain.auth.Permission
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.auth.User
 import com.mixednuts.nutplayer.domain.auth.UserId
+import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.repository.AppSettings
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
@@ -51,6 +52,8 @@ class RootViewModelTest {
         override suspend fun updateServerBaseUrl(url: String) = Unit
         override suspend fun updateAudioCacheLimitBytes(bytes: Long) = Unit
         override suspend fun updateCellularStreamingEnabled(enabled: Boolean) = Unit
+        override suspend fun updateStreamQualityOnUnmetered(quality: StreamQuality) = Unit
+        override suspend fun updateStreamQualityOnMetered(quality: StreamQuality) = Unit
     }
 
     private class FakeAuthRepository : AuthRepository {

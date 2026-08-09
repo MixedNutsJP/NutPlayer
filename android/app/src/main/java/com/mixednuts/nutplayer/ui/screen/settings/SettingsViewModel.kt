@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.ui.screen.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.repository.AppSettings
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
@@ -29,7 +30,7 @@ data class SettingsUiState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     observeSession: ObserveSessionUseCase,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     audioEffectRepository: AudioEffectRepository,
     private val logOut: LogOutUseCase,
 ) : ViewModel() {
@@ -45,6 +46,18 @@ class SettingsViewModel @Inject constructor(
 
     private val loggedOutState = MutableStateFlow(false)
     val loggedOut: StateFlow<Boolean> = loggedOutState.asStateFlow()
+
+    /**
+     * 音質は接続種別ごとに持つ（docs/adr/0025）。
+     * 変更は次にキューを組んだときから効く。再生中の曲は切り替わらない。
+     */
+    fun onUnmeteredQualitySelected(quality: StreamQuality) {
+        viewModelScope.launch { settingsRepository.updateStreamQualityOnUnmetered(quality) }
+    }
+
+    fun onMeteredQualitySelected(quality: StreamQuality) {
+        viewModelScope.launch { settingsRepository.updateStreamQualityOnMetered(quality) }
+    }
 
     fun onLogOut() {
         viewModelScope.launch {

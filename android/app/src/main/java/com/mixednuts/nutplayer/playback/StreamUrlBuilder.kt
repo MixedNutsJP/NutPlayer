@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.playback
 import com.mixednuts.nutplayer.data.preference.SettingsDataStore
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.CoverSize
+import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.model.TrackId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,8 +20,14 @@ import javax.inject.Singleton
 class StreamUrlBuilder @Inject constructor(
     private val settings: SettingsDataStore,
 ) {
-    suspend fun stream(trackId: TrackId): String =
-        "${base()}/api/v1/stream/${trackId.value}"
+    /**
+     * 音質に既定値を持たせない。呼び出し側が毎回選ぶ。
+     *
+     * 既定値を置くと、書き出しのように「常に原音であるべき」経路と
+     * 再生のように「回線で変わる」経路が、見た目では区別できなくなる。
+     */
+    suspend fun stream(trackId: TrackId, quality: StreamQuality): String =
+        streamUrl(base(), trackId, quality)
 
     suspend fun cover(albumId: AlbumId, size: CoverSize = CoverSize.FULL): String =
         "${base()}$COVER_PATH/${albumId.value}?size=${size.parameter}"
@@ -39,7 +46,25 @@ class StreamUrlBuilder @Inject constructor(
 
     private suspend fun base(): String = settings.readServerBaseUrl().trimEnd('/')
 
-    private companion object {
+    internal companion object {
         const val COVER_PATH = "/api/v1/cover"
+        const val STREAM_PATH = "/api/v1/stream"
+
+        /**
+         * 組み立ての規則だけを取り出したもの。設定を読まないので試験はここを直接叩く。
+         *
+         * **[StreamQuality.ORIGIN] のときはクエリを付けない**（docs/adr/0025 決定3）。
+         * サーバ契約では省略時が origin なので結果は同じだが、
+         * `CacheDataSource` の鍵が URL 文字列そのものなので、
+         * 付けると**既存の音声キャッシュが一斉に迷子になる**。
+         */
+        fun streamUrl(base: String, trackId: TrackId, quality: StreamQuality): String {
+            val url = "$base$STREAM_PATH/${trackId.value}"
+            return if (quality == StreamQuality.ORIGIN) {
+                url
+            } else {
+                "$url?quality=${quality.parameter}"
+            }
+        }
     }
 }

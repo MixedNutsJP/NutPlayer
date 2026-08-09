@@ -2,7 +2,9 @@ package com.mixednuts.nutplayer.ui.screen.settings
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.domain.model.StreamQuality
+import com.mixednuts.nutplayer.domain.model.StreamQualityPreference
 import com.mixednuts.nutplayer.ui.component.LoadingIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +108,13 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
+            StreamQualitySection(
+                preference = current.settings.streamQuality,
+                onUnmeteredSelected = viewModel::onUnmeteredQualitySelected,
+                onMeteredSelected = viewModel::onMeteredQualitySelected,
+            )
+            HorizontalDivider()
+
             ListItem(
                 modifier = Modifier.clickable { onAudioEffectClick() },
                 headlineContent = { Text("オーディオ効果") },
@@ -124,6 +136,70 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+/**
+ * ストリーム音質を接続種別ごとに選ばせる（docs/adr/0025）。
+ *
+ * **手動の切り替えは置かない。** 出先で毎回切り替えるのは現実的でなく、
+ * 切り替え忘れがそのまま通信量になる。どちらの回線に何を使うかだけを決めてもらい、
+ * 適用は端末の従量判定に任せる。
+ */
+@Composable
+private fun StreamQualitySection(
+    preference: StreamQualityPreference,
+    onUnmeteredSelected: (StreamQuality) -> Unit,
+    onMeteredSelected: (StreamQuality) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text("ストリーム音質") },
+        supportingContent = {
+            Text("回線に応じて自動で切り替わる。変更は次に再生を始めたときから効く")
+        },
+    )
+    StreamQualityChips(
+        title = "Wi-Fi など（非従量）",
+        selected = preference.onUnmetered,
+        onSelect = onUnmeteredSelected,
+    )
+    StreamQualityChips(
+        title = "モバイルなど（従量制）",
+        selected = preference.onMetered,
+        onSelect = onMeteredSelected,
+    )
+}
+
+@Composable
+private fun StreamQualityChips(
+    title: String,
+    selected: StreamQuality,
+    onSelect: (StreamQuality) -> Unit,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+    )
+    // 3つしかないので LazyRow にはしない。横に並べきる。
+    Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StreamQuality.entries.forEach { quality ->
+            FilterChip(
+                selected = quality == selected,
+                onClick = { onSelect(quality) },
+                label = { Text(quality.label) },
+            )
+        }
+    }
+    // 選択中のものだけ目安を出す。3つ全部に添えると chip が縦に伸びて読みにくい。
+    Text(
+        text = selected.dataUsage,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    )
 }
 
 private const val GIB = 1024L * 1024 * 1024

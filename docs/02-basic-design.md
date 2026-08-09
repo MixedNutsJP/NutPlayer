@@ -277,10 +277,16 @@ sequenceDiagram
 | `refreshToken` | `String` | 空 | EncryptedSharedPreferences |
 | `accessTokenExpiresAt` | `Long` | 0 | EncryptedSharedPreferences |
 | `audioCacheLimitBytes` | `Long` | 2 GiB | DataStore |
-| `cellularStreamingEnabled` | `Boolean` | `true` | DataStore |
+| `cellularStreamingEnabled` | `Boolean` | `true` | DataStore（**未使用**。設定画面にも再生経路にも出口が無い） |
+| `streamQualityOnUnmetered` | `StreamQuality` | `ORIGIN`（原音） | DataStore（列挙名を1キー） |
+| `streamQualityOnMetered` | `StreamQuality` | `MIDDLE`（mp3 320k） | DataStore（列挙名を1キー） |
 | `lastSyncedAt` | `String?` | `null` | **キャッシュ DB の `sync_state`**（v3 で DataStore から移した。→ [05 §3](05-data-model.md)） |
 | `effectSettings` | `EffectSettings` | フラット / VEFX OFF | DataStore（JSON 1キー） |
 | `playbackMode` | `PlaybackMode` | `SEQUENTIAL`（順再生） | DataStore（列挙名を1キー） |
+
+`streamQuality*` の2つは `AppSettings` では `StreamQualityPreference` 1つにまとめて持つ。
+**接続種別で出し分けるという規則ごと1つの型にする**ため
+（→ [ADR-0025](adr/0025-choose-stream-quality-by-network.md)）。
 
 `playbackMode` は「アプリ設定」ではなく**再生の状態**なので、`AppSettings` には入れない。
 設定画面が購読する Flow が、再生モードを変えるたびに再発火するのを避ける
