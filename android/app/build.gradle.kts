@@ -139,6 +139,28 @@ android {
     }
 }
 
+/**
+ * 出力する APK の名前を `NutPlayer_v1.0.0.apk` にする。
+ *
+ * 既定の `app-release.apk` は**どの版かがファイル名から分からない**。
+ * 自前配布ではファイルそのものを人に渡し、受け取った側の端末にも
+ * その名前で残るため、版を名前に入れておく（docs/09-release.md §4）。
+ *
+ * **debug には `-debug` を付ける。** 付けないと release と同名になり、
+ * 配布用と取り違えて上げてしまう目が生まれる。出力先のフォルダは別だが、
+ * 手元にコピーした後は名前しか手掛かりが無い。
+ */
+androidComponents {
+    onVariants { variant ->
+        val suffix = if (variant.buildType == "release") "" else "-${variant.buildType}"
+        variant.outputs.forEach { output ->
+            (output as? com.android.build.api.variant.impl.VariantOutputImpl)
+                ?.outputFileName
+                ?.set("NutPlayer_v$appVersionName$suffix.apk")
+        }
+    }
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }

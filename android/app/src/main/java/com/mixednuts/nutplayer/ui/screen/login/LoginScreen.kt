@@ -35,6 +35,7 @@ import com.mixednuts.nutplayer.ui.component.toMessage
 fun LoginScreen(
     onLoggedIn: () -> Unit,
     onChangeServer: () -> Unit,
+    onUserGuideClick: () -> Unit,
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -103,6 +104,11 @@ fun LoginScreen(
 
             TextButton(onClick = onChangeServer, modifier = Modifier.fillMaxWidth()) {
                 Text("サーバを変更")
+            }
+
+            // 設定からしか読めないと、**入る前に詰まった人が読めない**（docs/adr/0027）。
+            TextButton(onClick = onUserGuideClick, modifier = Modifier.fillMaxWidth()) {
+                Text("使い方")
             }
         }
     }

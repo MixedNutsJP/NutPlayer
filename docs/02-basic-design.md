@@ -110,6 +110,8 @@ stateDiagram-v2
     Player --> AudioEffect: Tune
     Settings --> AudioEffect: オーディオ効果
     Settings --> UserGuide: 使い方
+    ServerSetup --> UserGuide: 使い方
+    Login --> UserGuide: 使い方
     Settings --> Login: ログアウト
 ```
 
@@ -130,7 +132,7 @@ AudioEffect は設定の子画面なので歯車を置かない（輪になる�
 | Player | 再生中の曲、シークバー、キュー |
 | Settings | ログアウト、キャッシュ管理、音質、オーディオ効果と使い方への導線、版と著作権表示 |
 | **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
-| **UserGuide** | 使い方。**状態を持たないので ViewModel を置かない**（表示するだけの画面に3点セットを機械的に作らない） |
+| **UserGuide** | 使い方。**ログイン前からも読める**（→ [ADR-0027](adr/0027-make-the-guide-readable-before-login.md)）。状態を持たないので ViewModel を置かない |
 
 一覧系（Library / FolderBrowser / ArtistDetail / PlaylistDetail）と AlbumDetail の下端には
 常に **ミニプレーヤー**を表示する。

@@ -55,7 +55,10 @@ fun NutPlayerNavHost(
         val current = navController.currentDestination?.route
         val onAuthScreen = current == Destination.Login.route ||
             current == Destination.ServerSetup.route ||
-            current == Destination.Splash.route
+            current == Destination.Splash.route ||
+            // 使い方はログイン前から読める（docs/adr/0027）。
+            // ここに入れないと、読んでいる最中にセッションが切れて画面が消える。
+            current == Destination.UserGuide.route
         if (session is Session.Unauthenticated && !onAuthScreen && root is RootUiState.Routed) {
             navController.navigate(Destination.Login.route) {
                 popUpTo(0) { inclusive = true }
@@ -88,6 +91,11 @@ fun NutPlayerNavHost(
         navController.navigate(Destination.Settings.route) { launchSingleTop = true }
     }
 
+    /** 使い方。設定・ログイン・サーバ設定の3箇所から開く（docs/adr/0027）。 */
+    val openUserGuide: () -> Unit = {
+        navController.navigate(Destination.UserGuide.route) { launchSingleTop = true }
+    }
+
     val miniPlayer: @Composable () -> Unit = {
         MiniPlayer(
             state = playbackState,
@@ -112,6 +120,7 @@ fun NutPlayerNavHost(
                         popUpTo(Destination.ServerSetup.route) { inclusive = true }
                     }
                 },
+                onUserGuideClick = openUserGuide,
             )
         }
 
@@ -123,6 +132,7 @@ fun NutPlayerNavHost(
                     }
                 },
                 onChangeServer = { navController.navigate(Destination.ServerSetup.route) },
+                onUserGuideClick = openUserGuide,
             )
         }
 
@@ -237,9 +247,7 @@ fun NutPlayerNavHost(
                 onAudioEffectClick = {
                     navController.navigate(Destination.AudioEffect.route)
                 },
-                onUserGuideClick = {
-                    navController.navigate(Destination.UserGuide.route)
-                },
+                onUserGuideClick = openUserGuide,
                 onLoggedOut = {
                     navController.navigate(Destination.Login.route) {
                         popUpTo(0) { inclusive = true }

@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun ServerSetupScreen(
     onConfigured: () -> Unit,
+    onUserGuideClick: () -> Unit,
     viewModel: ServerSetupViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -83,6 +85,12 @@ fun ServerSetupScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (state.status is ServerSetupStatus.Saving) "保存中…" else "次へ")
+            }
+
+            // **最初に出る画面**なので、ここに導線が無いと使い方に辿り着けない
+            // （docs/adr/0027）。招待リンクを開く順序もここに書いてある。
+            TextButton(onClick = onUserGuideClick, modifier = Modifier.fillMaxWidth()) {
+                Text("使い方")
             }
         }
     }
