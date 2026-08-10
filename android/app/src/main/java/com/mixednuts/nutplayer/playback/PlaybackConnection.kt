@@ -21,10 +21,14 @@ import com.mixednuts.nutplayer.domain.result.AppError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +69,31 @@ class PlaybackConnection @Inject constructor(
         // モードボタンは再生していないときも出るので、接続を待たずに保存値を出す。
         // 接続後は publish() が player の実値で上書きする。
         scope.launch { playbackMode.value = modeRepository.observe().first() }
+        scope.launch { pollPositionWhilePlaying() }
+    }
+
+    /**
+     * 再生中だけ位置を読み直す（docs/adr/0029）。
+     *
+     * **Media3 には「位置が進んだ」というイベントが無い。** `onEvents` が来るのは
+     * 再生／一時停止・シーク・曲送りといった離散的な変化のときだけなので、
+     * これが無いとシークバーがその場に留まる。
+     *
+     * **購読するのは「再生中か」の真偽値だけ。** 状態そのものを購読すると、
+     * [publish] が状態を書き換えるたびにループが再起動して自分の仕事を打ち切り続ける。
+     */
+    private suspend fun pollPositionWhilePlaying() {
+        playbackState
+            .map { it is PlaybackState.Playing }
+            .distinctUntilChanged()
+            .collectLatest { playing ->
+                if (!playing) return@collectLatest
+                while (true) {
+                    delay(POSITION_POLL_MS)
+                    // 再生中ということは接続済み。ここで待たされることはない。
+                    withContext(Dispatchers.Main) { publish(controller()) }
+                }
+            }
     }
 
     private suspend fun controller(): MediaController {
@@ -146,12 +175,47 @@ class PlaybackConnection @Inject constructor(
         return playbackQueue.value.tracks.firstOrNull { it.id.value == id }
     }
 
+    /**
+     * player の現在値を [PlaybackState] へ写す。**メインスレッドから呼ぶこと。**
+     *
+     * 観測（[PlayerObserver]）と位置の周期取得（[pollPositionWhilePlaying]）の
+     * 両方から呼ぶため、内側のクラスには置かない。同じ組み立てを2箇所に書かない。
+     */
+    private fun publish(controller: MediaController) {
+        val track = trackOf(controller.currentMediaItem)
+        val position = controller.currentPosition
+        playbackState.value = when {
+            track == null -> PlaybackState.Idle
+            controller.playbackState == Player.STATE_BUFFERING ->
+                PlaybackState.Buffering(track, position)
+            controller.isPlaying -> PlaybackState.Playing(track, position)
+            controller.playbackState == Player.STATE_ENDED -> PlaybackState.Idle
+            else -> PlaybackState.Paused(track, position)
+        }
+        val index = controller.currentMediaItemIndex
+        val current = playbackQueue.value
+        if (current.tracks.isNotEmpty() && index != current.currentIndex) {
+            playbackQueue.value = current.copy(currentIndex = index)
+        }
+
+        // 通知・Bluetooth・Android Auto からの変更もここで拾う（docs/adr/0019 決定3）。
+        // 位置の周期取得からも呼ばれるので、**変わったときだけ**保存する。
+        val fromPlayer = modeMapper.toDomain(
+            shuffleEnabled = controller.shuffleModeEnabled,
+            repeatMode = controller.repeatMode,
+        )
+        if (fromPlayer != playbackMode.value) {
+            playbackMode.value = fromPlayer
+            scope.launch { modeRepository.save(fromPlayer) }
+        }
+    }
+
     private inner class PlayerObserver(
         private val controller: MediaController,
     ) : Player.Listener {
 
         override fun onEvents(player: Player, events: Player.Events) {
-            publish()
+            publish(controller)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -160,34 +224,15 @@ class PlaybackConnection @Inject constructor(
                 error = AppError.Network(error.errorCodeName),
             )
         }
+    }
 
-        private fun publish() {
-            val track = trackOf(controller.currentMediaItem)
-            val position = controller.currentPosition
-            playbackState.value = when {
-                track == null -> PlaybackState.Idle
-                controller.playbackState == Player.STATE_BUFFERING ->
-                    PlaybackState.Buffering(track, position)
-                controller.isPlaying -> PlaybackState.Playing(track, position)
-                controller.playbackState == Player.STATE_ENDED -> PlaybackState.Idle
-                else -> PlaybackState.Paused(track, position)
-            }
-            val index = controller.currentMediaItemIndex
-            val current = playbackQueue.value
-            if (current.tracks.isNotEmpty() && index != current.currentIndex) {
-                playbackQueue.value = current.copy(currentIndex = index)
-            }
-
-            // 通知・Bluetooth・Android Auto からの変更もここで拾う（docs/adr/0019 決定3）。
-            // onEvents は再生位置の更新でも来るので、**変わったときだけ**保存する。
-            val fromPlayer = modeMapper.toDomain(
-                shuffleEnabled = controller.shuffleModeEnabled,
-                repeatMode = controller.repeatMode,
-            )
-            if (fromPlayer != playbackMode.value) {
-                playbackMode.value = fromPlayer
-                scope.launch { modeRepository.save(fromPlayer) }
-            }
-        }
+    private companion object {
+        /**
+         * 位置を読み直す間隔。
+         *
+         * これ以上細かくしてもシークバーの見た目は変わらず、更新回数だけ増える
+         * （docs/adr/0029 決定2）。
+         */
+        const val POSITION_POLL_MS = 500L
     }
 }
