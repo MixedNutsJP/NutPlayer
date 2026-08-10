@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.di
 
+import com.mixednuts.nutplayer.data.repository.AppUpdateRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
@@ -8,6 +9,7 @@ import com.mixednuts.nutplayer.data.network.AndroidNetworkStateProvider
 import com.mixednuts.nutplayer.data.repository.PlaybackModeRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.PlaylistRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.SettingsRepositoryImpl
+import com.mixednuts.nutplayer.domain.repository.AppUpdateRepository
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
@@ -64,6 +66,12 @@ abstract class RepositoryModule {
     abstract fun bindPlaybackModeRepository(
         impl: PlaybackModeRepositoryImpl,
     ): PlaybackModeRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAppUpdateRepository(
+        impl: AppUpdateRepositoryImpl,
+    ): AppUpdateRepository
 
     @Binds
     @Singleton

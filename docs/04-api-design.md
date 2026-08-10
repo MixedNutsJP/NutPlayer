@@ -581,3 +581,51 @@ curl -H "Authorization: Bearer $TOKEN" ".../api/v1/sync?since=<server_time>" | j
 # 4. Python がバイトを触っていない
 # → nginx のアクセスログに X-Accel-Redirect 由来の内部リクエストが出ること
 ```
+
+---
+
+## 7. アプリ更新（v1.2.0 で追加）
+
+自前配布のため Play の更新経路が無い。**APK と版情報を NutStream が配る**
+（→ [ADR-0031](adr/0031-update-the-app-from-the-server.md)）。
+認証は既存の Bearer（`music.read`）で、新しい認証方式は無い。
+
+### GET /api/v1/app/latest
+
+```jsonc
+// 200
+{
+  "version_code": 10200,      // 必須。比較はこの値だけで行う
+  "version_name": "1.2.0",    // 必須。表示専用
+  "notes": "…",               // 任意
+  "sha256": "…",              // 任意。破損検出に使う
+  "size_bytes": 3300000       // 任意。進捗表示に使う
+}
+```
+
+**未公開時は 404 `not_found`。** クライアントはこれを失敗ではなく
+「更新なし」として扱う（利用者に赤字を出さない）。
+
+`version_name` は表示専用で、比較には使わない。**文字列比較では
+`1.10.0 < 1.9.0` になる**ため、判定は `version_code` の整数比較のみ。
+
+### GET /api/v1/app/download
+
+APK をそのまま返す。空ボディ 200 + `X-Accel-Redirect` で nginx へ委譲する
+（音声と同じ経路）。
+
+```
+Content-Type: application/vnd.android.package-archive
+```
+
+未公開時は 404。Range/206 は nginx 委譲で自動的に満たされる。
+
+### 版の一致
+
+`version_code` は APK の実体と一致していなければならない。ずれると
+「更新があると出るのに、入れても版が変わらない」状態になる。
+
+サーバ側の publish CLI が **APK の `AndroidManifest.xml`（バイナリXML）から
+`version_code` / `version_name` を自動で読み取り**、`sha256` と `size_bytes` を
+実バイトから計算して、APK と `latest.json` を `os.replace` で原子的に配置する。
+**手で書き写す経路が無いので、版ずれが構造的に起きない。**

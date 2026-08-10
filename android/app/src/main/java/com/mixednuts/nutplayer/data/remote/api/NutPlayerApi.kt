@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.data.remote.api
 
+import com.mixednuts.nutplayer.data.remote.dto.AppReleaseDto
 import com.mixednuts.nutplayer.data.remote.dto.SyncResponseDto
 import com.mixednuts.nutplayer.data.remote.dto.TrackDto
 import retrofit2.http.GET
@@ -21,4 +22,8 @@ interface NutPlayerApi {
 
     @GET("api/v1/tracks/{id}")
     suspend fun getTrack(@Path("id") id: Long): TrackDto
+
+    /** 公開中のアプリの版。**未公開なら 404**（docs/adr/0031）。 */
+    @GET("api/v1/app/latest")
+    suspend fun latestAppRelease(): AppReleaseDto
 }

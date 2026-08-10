@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.BuildConfig
 import com.mixednuts.nutplayer.domain.auth.Session
@@ -56,6 +61,7 @@ fun SettingsScreen(
     onUserGuideClick: () -> Unit,
     onLoggedOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
+    updateViewModel: AppUpdateViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
@@ -64,6 +70,34 @@ fun SettingsScreen(
     LaunchedEffect(loggedOut) {
         if (loggedOut) onLoggedOut()
     }
+
+    // 許可画面は設定アプリなので結果が返らない。画面が再開したときに見直す。
+    val updateStatus by updateViewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) updateViewModel.recheckPermission()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    AppUpdateDialog(
+        status = updateStatus,
+        onDownload = {
+            (updateStatus as? UpdateStatus.Available)?.let { updateViewModel.download(it.release) }
+        },
+        onOpenPermissionSettings = {
+            context.startActivity(updateViewModel.permissionSettingsIntent())
+        },
+        onInstall = {
+            (updateStatus as? UpdateStatus.ReadyToInstall)?.let {
+                context.startActivity(updateViewModel.installIntent(it.apk))
+            }
+        },
+        onDismiss = updateViewModel::dismiss,
+    )
 
     if (editingCacheLimit) {
         state?.let { current ->
@@ -159,6 +193,19 @@ fun SettingsScreen(
                 modifier = Modifier.clickable { onAudioEffectClick() },
                 headlineContent = { Text("オーディオ効果") },
                 supportingContent = { Text(current.effectSummary) },
+                trailingContent = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+            )
+            HorizontalDivider()
+
+            ListItem(
+                modifier = Modifier.clickable { updateViewModel.check() },
+                headlineContent = { Text("アプリの更新") },
+                supportingContent = { Text("現在 ${updateViewModel.installedVersionName}") },
                 trailingContent = {
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,

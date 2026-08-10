@@ -3,6 +3,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+      アプリ内更新（docs/adr/0031）。自前配布のため Play の更新経路が無い。
+      通常権限なので実行時ダイアログは出ないが、利用者が「不明なアプリの
+      インストール」を本アプリに許可するまでインストール画面は開けない。
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Required from API 33 for the media notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps playback alive when the app is not in the foreground. -->
@@ -44,6 +51,21 @@
                 <data android:scheme="nutplayer" android:host="login" />
             </intent-filter>
         </activity>
+
+        <!--
+          更新 APK を OS のインストーラへ渡すための口。
+          file:// は API 24 以降で例外になるため content:// にする。
+          公開範囲は res/xml/update_paths.xml で cacheDir/update だけに絞る。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <service
             android:name=".playback.PlaybackService"

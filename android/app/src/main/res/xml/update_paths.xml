@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  更新用 APK を渡すためだけの公開範囲。
+
+  **cacheDir/update だけに絞る。** ルートを公開すると、
+  DataStore や Room の実体まで content:// で外へ渡せてしまう。
+-->
+<paths>
+    <cache-path name="update" path="update/" />
+</paths>
