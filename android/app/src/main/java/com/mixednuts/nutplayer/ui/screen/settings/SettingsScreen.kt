@@ -305,12 +305,12 @@ private fun StreamQualitySection(
         },
     )
     StreamQualityChips(
-        title = "Wi-Fi など（非従量）",
+        title = "Wi-Fi接続時",
         selected = preference.onUnmetered,
         onSelect = onUnmeteredSelected,
     )
     StreamQualityChips(
-        title = "モバイルなど（従量制）",
+        title = "モバイル回線接続時",
         selected = preference.onMetered,
         onSelect = onMeteredSelected,
     )

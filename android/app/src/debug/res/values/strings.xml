@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  デバッグビルド専用のアプリ名。
+
+  applicationId が `.debug` で分かれているため、**リリース版と並んで入る**。
+  ランチャーに同じ名前が2つ並ぶと、どちらを触っているのか分からなくなる。
+  実機で検証するときに取り違えると、直したはずの不具合が直っていないように見える。
+
+  main の値を上書きする（src/debug のリソースが優先される）。
+  Gradle 側に条件分岐を足さずに済むので、この方法を採る。
+-->
+<resources>
+    <string name="app_name">NutPlayer debug</string>
+</resources>
