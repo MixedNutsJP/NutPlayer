@@ -59,6 +59,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateStreamQualityOnMetered(quality) }
     }
 
+    /**
+     * 上限は次回起動から効く。`SimpleCache` は生成時に受け取った値を変えられない
+     * （docs/adr/0030）。
+     */
+    fun onCacheLimitSelected(bytes: Long) {
+        viewModelScope.launch { settingsRepository.updateAudioCacheLimitBytes(bytes) }
+    }
+
     fun onLogOut() {
         viewModelScope.launch {
             // 再生停止とキャッシュ削除も UseCase 側で行う。

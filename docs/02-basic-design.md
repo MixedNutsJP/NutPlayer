@@ -110,6 +110,7 @@ stateDiagram-v2
     Player --> AudioEffect: Tune
     Settings --> AudioEffect: オーディオ効果
     Settings --> UserGuide: 使い方
+    Settings --> ServerSetup: サーバを変更
     ServerSetup --> UserGuide: 使い方
     Login --> UserGuide: 使い方
     Settings --> Login: ログアウト
@@ -130,7 +131,7 @@ AudioEffect は設定の子画面なので歯車を置かない（輪になる�
 | **PlaylistDetail** | プレイリストの曲一覧。並べ替え・削除・エクスポート |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
 | Player | 再生中の曲、シークバー、キュー |
-| Settings | ログアウト、キャッシュ管理、音質、オーディオ効果と使い方への導線、版と著作権表示 |
+| Settings | ログアウト、**サーバ変更**、**キャッシュ上限の変更**、音質、オーディオ効果と使い方への導線、版と著作権表示 |
 | **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
 | **UserGuide** | 使い方。**ログイン前からも読める**（→ [ADR-0027](adr/0027-make-the-guide-readable-before-login.md)）。状態を持たないので ViewModel を置かない |
 

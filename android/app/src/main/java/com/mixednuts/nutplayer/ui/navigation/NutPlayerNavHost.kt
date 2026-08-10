@@ -120,9 +120,18 @@ fun NutPlayerNavHost(
 
         composable(Destination.ServerSetup.route) {
             ServerSetupScreen(
+                // **入口が2つある**（初回起動と設定画面。docs/adr/0030）。
+                // 設定から来たなら戻すだけでよく、ログイン画面へ送ると
+                // ログイン済みの利用者が入力画面に取り残される。
+                // 接続先が実際に変わった場合はログアウトされるので、
+                // セッション喪失の監視がログイン画面へ送ってくれる。
                 onConfigured = {
-                    navController.navigate(Destination.Login.route) {
-                        popUpTo(Destination.ServerSetup.route) { inclusive = true }
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate(Destination.Login.route) {
+                            popUpTo(Destination.ServerSetup.route) { inclusive = true }
+                        }
                     }
                 },
                 onUserGuideClick = openUserGuide,
@@ -249,6 +258,9 @@ fun NutPlayerNavHost(
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = navController::popBackStack,
+                onServerClick = {
+                    navController.navigate(Destination.ServerSetup.route)
+                },
                 onAudioEffectClick = {
                     navController.navigate(Destination.AudioEffect.route)
                 },

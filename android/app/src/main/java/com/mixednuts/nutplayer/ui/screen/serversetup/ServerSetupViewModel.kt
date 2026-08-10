@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mixednuts.nutplayer.domain.repository.AppSettings
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
+import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ data class ServerSetupUiState(
 @HiltViewModel
 class ServerSetupViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val logOut: LogOutUseCase,
 ) : ViewModel() {
 
     private val uiState = MutableStateFlow(ServerSetupUiState())
@@ -53,6 +55,15 @@ class ServerSetupViewModel @Inject constructor(
         }
         viewModelScope.launch {
             uiState.update { it.copy(status = ServerSetupStatus.Saving) }
+
+            // **繋ぎ先だけ変えない。** セッションもライブラリキャッシュも
+            // 変更前のサーバのもので、残すと別サーバのトークンで叩く状態になる
+            // （docs/adr/0030）。値が変わったときだけ落とす。
+            val previous = settingsRepository.observeSettings().first().serverBaseUrl
+            if (previous.isNotBlank() && previous != candidate) {
+                logOut()
+            }
+
             settingsRepository.updateServerBaseUrl(candidate)
             // 疎通確認はログインで行う。ここで叩ける未認証のエンドポイントが無いため。
             uiState.update { it.copy(url = candidate, status = ServerSetupStatus.Configured) }
