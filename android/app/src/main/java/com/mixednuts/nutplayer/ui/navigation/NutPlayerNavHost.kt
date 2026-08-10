@@ -78,7 +78,12 @@ fun NutPlayerNavHost(
             rootViewModel.onHandoffHandled()
         }
     }
-    HandoffDialog(status = handoff, onDismiss = rootViewModel::onHandoffHandled)
+    HandoffDialog(
+        status = handoff,
+        onDismiss = rootViewModel::onHandoffHandled,
+        onConfirmServer = rootViewModel::onServerConfirmed,
+        onRejectServer = rootViewModel::onServerRejected,
+    )
 
     /**
      * 設定への導線（docs/adr/0026）。ミニプレイヤーと同じく**ここで1つ組み立てて配る**。

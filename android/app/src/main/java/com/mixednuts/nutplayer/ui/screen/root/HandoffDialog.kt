@@ -1,10 +1,12 @@
 package com.mixednuts.nutplayer.ui.screen.root
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,13 +23,53 @@ import com.mixednuts.nutplayer.ui.component.toMessage
  * `composable {}` の中に置くとその画面にいるときしか出ない。
  */
 @Composable
-fun HandoffDialog(status: HandoffStatus, onDismiss: () -> Unit) {
+fun HandoffDialog(
+    status: HandoffStatus,
+    onDismiss: () -> Unit,
+    onConfirmServer: () -> Unit,
+    onRejectServer: () -> Unit,
+) {
     when (status) {
         // 成功したときは遷移そのものが結果の表示になる。ダイアログは出さない。
         HandoffStatus.Idle, HandoffStatus.Succeeded -> Unit
+        is HandoffStatus.ConfirmingServer ->
+            ConfirmServerDialog(status.host, onConfirmServer, onRejectServer)
         HandoffStatus.Exchanging -> ExchangingDialog()
         is HandoffStatus.Failed -> FailedDialog(status.error, onDismiss)
     }
+}
+
+/**
+ * 接続先の確認（docs/adr/0028）。
+ *
+ * **ホスト名だけを出す。** 完全な URL を出すと、長さと符号化で読み飛ばされる。
+ * 見分けたいのは「どこへ繋がるか」であって、経路の詳細ではない。
+ */
+@Composable
+private fun ConfirmServerDialog(
+    host: String,
+    onConfirm: () -> Unit,
+    onReject: () -> Unit,
+) {
+    AlertDialog(
+        // 外側をタップして消えると「やめた」のか「見落とした」のか分からない。
+        // どちらかを選んでもらう。
+        onDismissRequest = onReject,
+        title = { Text("接続先の確認") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("この招待リンクは、次のサーバへ接続します。")
+                Text(host, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "心当たりがない場合は接続しないでください。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("接続する") } },
+        dismissButton = { TextButton(onClick = onReject) { Text("やめる") } },
+    )
 }
 
 /**

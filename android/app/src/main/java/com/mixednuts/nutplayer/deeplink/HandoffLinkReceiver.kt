@@ -1,6 +1,5 @@
 package com.mixednuts.nutplayer.deeplink
 
-import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -8,7 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * deep link で受け取ったコードを Activity から ViewModel へ **1回だけ**渡す
+ * deep link で受け取った内容を Activity から ViewModel へ **1回だけ**渡す
  * （docs/adr/0021 決定1）。
  *
  * [Channel] にするのは、受け取った要素が消えることで一回性が型で保証されるため。
@@ -22,14 +21,14 @@ import javax.inject.Singleton
  *    古いコードは寿命5分なので取っておく意味が無い
  */
 @Singleton
-class HandoffCodeReceiver @Inject constructor() {
+class HandoffLinkReceiver @Inject constructor() {
 
-    private val channel = Channel<HandoffCode>(Channel.CONFLATED)
+    private val channel = Channel<HandoffLink>(Channel.CONFLATED)
 
-    /** 値はログに出さない。[HandoffCode] は `toString()` を伏せてある。 */
-    fun offer(code: HandoffCode) {
-        channel.trySend(code)
+    /** 値はログに出さない。`HandoffCode` は `toString()` を伏せてある。 */
+    fun offer(link: HandoffLink) {
+        channel.trySend(link)
     }
 
-    val codes: Flow<HandoffCode> = channel.receiveAsFlow()
+    val links: Flow<HandoffLink> = channel.receiveAsFlow()
 }

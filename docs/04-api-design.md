@@ -162,10 +162,29 @@ NutStream のアカウントは NutBox とは**別管理**で、NutBox の認証
 登録が終わると受諾ページが deep link でアプリを起こす。
 
 ```
-nutplayer://login?code=<ワンタイムコード>
+nutplayer://login?code=<ワンタイムコード>&server=<パーセント符号化した接続先>
 ```
 
+| クエリ | 説明 |
+|---|---|
+| `code` | ワンタイムコード。5分・一回限り |
+| `server` | 接続先。**スキームとホストまで**（`/api/v1` も末尾スラッシュも含めない）。https のみ。**パーセント符号化する** |
+
 アプリはこのコードを**通常のセッションへ交換する**。
+
+`server` は**新規インストールの端末で交換先を決められない問題**への対応として
+v1.1.0 で追加した（→ [ADR-0028](adr/0028-accept-the-server-url-from-the-invite-link.md)）。
+サーバ側は設定値 `public_base_url` から出力する。
+
+**符号化は必須。** 符号化されていない `://` を含む URI は
+`java.net.URI` の解析に失敗し、**コードごと読めなくなる**。
+アプリは `URLDecoder` で復号するため、`+` は `%2B` として送ること（空白と解釈される）。
+
+`server` は任意で、**無くても従来どおり動く**。1.0.0 のクライアントは
+知らないクエリを無視するため、サーバ側を先に変更しても壊れない。
+
+受け取り側は https 必須・資格情報なしを検査し、**接続先が未設定のときだけ**、
+ホスト名を利用者に見せて確認したうえで採用する。
 
 ```jsonc
 // Request — Authorization ヘッダは不要
@@ -208,7 +227,8 @@ nutplayer://login?code=<ワンタイムコード>
 スキーム `nutplayer://login` は**サーバが URL を組み立てる**ため、
 変更する場合は両者で合わせること。
 
-→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)
+→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)、
+[ADR-0028](adr/0028-accept-the-server-url-from-the-invite-link.md)
 
 ### 2.7 権限
 

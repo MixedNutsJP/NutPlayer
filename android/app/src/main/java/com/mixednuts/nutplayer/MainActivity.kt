@@ -13,7 +13,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.rememberNavController
-import com.mixednuts.nutplayer.deeplink.HandoffCodeReceiver
+import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.deeplink.HandoffLinkParser
 import com.mixednuts.nutplayer.ui.navigation.NutPlayerNavHost
 import com.mixednuts.nutplayer.ui.theme.NutPlayerTheme
@@ -24,7 +24,7 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     // Hilt のフィールド注入は lateinit var が不可避。docs/06 §1.2 の明示的な例外。
-    @Inject lateinit var handoffCodeReceiver: HandoffCodeReceiver
+    @Inject lateinit var handoffLinkReceiver: HandoffLinkReceiver
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,9 +67,9 @@ class MainActivity : ComponentActivity() {
      * コードも URI もログに出さない。
      */
     private fun consumeHandoffLink(intent: Intent) {
-        val code = HandoffLinkParser.codeFrom(intent.dataString) ?: return
+        val link = HandoffLinkParser.parse(intent.dataString) ?: return
         intent.data = null
-        handoffCodeReceiver.offer(code)
+        handoffLinkReceiver.offer(link)
     }
 }
 

@@ -7,7 +7,7 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 /**
- * `nutplayer://login?code=...` からワンタイムコードを取り出す（docs/adr/0021）。
+ * `nutplayer://login?code=...&server=...` の中身を取り出す（docs/adr/0021、0028）。
  *
  * `android.net.Uri` を使わないのは **src/test で Stub! を投げる**ため。
  * [java.net.URI] なら解析を純粋関数のまま JVM テストで固定できる。
@@ -21,14 +21,25 @@ object HandoffLinkParser {
     const val SCHEME: String = "nutplayer"
     const val HOST: String = "login"
     const val QUERY_CODE: String = "code"
+    const val QUERY_SERVER: String = "server"
 
-    fun codeFrom(uri: String?): HandoffCode? {
+    /**
+     * **`server` が無くても、壊れていても、コードさえ読めれば成立させる。**
+     * 古い招待リンクには `server` が入っておらず、そこを弾くと従来の経路が死ぬ。
+     * 接続先が使えないときは、これまでどおり利用者が手で設定する経路に落ちる。
+     */
+    fun parse(uri: String?): HandoffLink? {
         val parsed = parseOrNull(uri) ?: return null
         if (!parsed.scheme.equals(SCHEME, ignoreCase = true)) return null
         if (!parsed.host.equals(HOST, ignoreCase = true)) return null
 
         val code = queryValue(parsed.rawQuery, QUERY_CODE) ?: return null
-        return if (code.isBlank()) null else HandoffCode(code)
+        if (code.isBlank()) return null
+
+        return HandoffLink(
+            code = HandoffCode(code),
+            server = HandoffServerUrl.of(queryValue(parsed.rawQuery, QUERY_SERVER)),
+        )
     }
 
     private fun parseOrNull(uri: String?): URI? {

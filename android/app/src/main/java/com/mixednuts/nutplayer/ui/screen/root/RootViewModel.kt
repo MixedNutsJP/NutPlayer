@@ -2,7 +2,8 @@ package com.mixednuts.nutplayer.ui.screen.root
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mixednuts.nutplayer.deeplink.HandoffCodeReceiver
+import com.mixednuts.nutplayer.deeplink.HandoffLink
+import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
@@ -29,9 +30,18 @@ sealed interface RootUiState {
     data class Routed(val start: Destination) : RootUiState
 }
 
-/** 招待リンクからの引き継ぎの進行（docs/adr/0021）。 */
+/** 招待リンクからの引き継ぎの進行（docs/adr/0021、0028）。 */
 sealed interface HandoffStatus {
     data object Idle : HandoffStatus
+
+    /**
+     * 接続先の確認待ち（docs/adr/0028）。
+     *
+     * **リンクが名乗ったホストを見せてから採用する。** 黙って採用すると、
+     * 細工したリンクで気づかないうちに別のサーバへ向けられる。
+     */
+    data class ConfirmingServer(val host: String) : HandoffStatus
+
     data object Exchanging : HandoffStatus
     data object Succeeded : HandoffStatus
     data class Failed(val error: AppError) : HandoffStatus
@@ -51,7 +61,7 @@ class RootViewModel @Inject constructor(
     private val restoreSession: RestoreSessionUseCase,
     private val settingsRepository: SettingsRepository,
     private val exchangeHandoffCode: ExchangeHandoffCodeUseCase,
-    handoffCodeReceiver: HandoffCodeReceiver,
+    handoffLinkReceiver: HandoffLinkReceiver,
     observeSession: ObserveSessionUseCase,
 ) : ViewModel() {
 
@@ -74,11 +84,17 @@ class RootViewModel @Inject constructor(
      */
     private val routing = Mutex()
 
+    /**
+     * 確認待ちのリンク。**確認は利用者の操作を待つので、待つ間はロックを持たない。**
+     * 持ったままだと起動の振り分けが止まり、背後の画面が出ないまま固まる。
+     */
+    private val pendingLink = MutableStateFlow<HandoffLink?>(null)
+
     init {
         viewModelScope.launch { routing.withLock { decide() } }
         viewModelScope.launch {
-            handoffCodeReceiver.codes.collect { code ->
-                routing.withLock { exchange(code) }
+            handoffLinkReceiver.links.collect { link ->
+                routing.withLock { begin(link) }
             }
         }
     }
@@ -86,6 +102,43 @@ class RootViewModel @Inject constructor(
     /** ダイアログを閉じたときに呼ぶ。閉じた結果を再表示しないため。 */
     fun onHandoffHandled() {
         handoffState.value = HandoffStatus.Idle
+    }
+
+    /** 接続先の確認で「接続する」を選んだとき。 */
+    fun onServerConfirmed() {
+        val link = pendingLink.value ?: return
+        pendingLink.value = null
+        viewModelScope.launch {
+            routing.withLock {
+                // 交換より先に保存する。宛先が決まっていないと交換要求が飛ばない。
+                link.server?.let { settingsRepository.updateServerBaseUrl(it.value) }
+                exchange(link.code)
+            }
+        }
+    }
+
+    /** 接続先の確認で「やめる」を選んだとき。**接続先は保存しない。** */
+    fun onServerRejected() {
+        pendingLink.value = null
+        handoffState.value = HandoffStatus.Idle
+    }
+
+    /**
+     * 接続先を採用してよいかを決めてから交換へ進む（docs/adr/0028）。
+     *
+     * **採用するのは接続先が未設定のときだけ。** 既に設定済みの端末を
+     * リンク1つで別のサーバへ向け替えられないようにする。
+     * 設定済みなら `server` を無視して、これまでどおり交換だけを行う。
+     */
+    private suspend fun begin(link: HandoffLink) {
+        val server = link.server
+        val configured = settingsRepository.observeSettings().first().isServerConfigured
+        if (server == null || configured) {
+            exchange(link.code)
+            return
+        }
+        pendingLink.value = link
+        handoffState.value = HandoffStatus.ConfirmingServer(server.host)
     }
 
     /**

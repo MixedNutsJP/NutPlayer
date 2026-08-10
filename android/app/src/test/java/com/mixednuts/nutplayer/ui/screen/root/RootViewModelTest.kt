@@ -1,6 +1,8 @@
 package com.mixednuts.nutplayer.ui.screen.root
 
-import com.mixednuts.nutplayer.deeplink.HandoffCodeReceiver
+import com.mixednuts.nutplayer.deeplink.HandoffLink
+import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
+import com.mixednuts.nutplayer.deeplink.HandoffServerUrl
 import com.mixednuts.nutplayer.domain.auth.Credentials
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Permission
@@ -40,16 +42,25 @@ import org.junit.Test
  */
 class RootViewModelTest {
 
-    private class FakeSettingsRepository(hasToken: Boolean) : SettingsRepository {
+    private class FakeSettingsRepository(
+        hasToken: Boolean,
+        serverBaseUrl: String = "https://example.test",
+    ) : SettingsRepository {
         private val settings = MutableStateFlow(
             AppSettings.Empty.copy(
-                serverBaseUrl = "https://example.test",
+                serverBaseUrl = serverBaseUrl,
                 hasAuthToken = hasToken,
             ),
         )
 
+        /** 保存された接続先。**保存しないことの検証**にも使う。 */
+        val savedServerUrls: MutableList<String> = mutableListOf()
+
         override fun observeSettings(): Flow<AppSettings> = settings.asStateFlow()
-        override suspend fun updateServerBaseUrl(url: String) = Unit
+        override suspend fun updateServerBaseUrl(url: String) {
+            savedServerUrls += url
+            settings.value = settings.value.copy(serverBaseUrl = url)
+        }
         override suspend fun updateAudioCacheLimitBytes(bytes: Long) = Unit
         override suspend fun updateCellularStreamingEnabled(enabled: Boolean) = Unit
         override suspend fun updateStreamQualityOnUnmetered(quality: StreamQuality) = Unit
@@ -88,7 +99,7 @@ class RootViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val auth = FakeAuthRepository()
-    private val receiver = HandoffCodeReceiver()
+    private val receiver = HandoffLinkReceiver()
 
     @Before
     fun setUp() {
@@ -100,12 +111,23 @@ class RootViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(hasStoredToken: Boolean = false) = RootViewModel(
+    private fun viewModel(
+        hasStoredToken: Boolean = false,
+        settings: FakeSettingsRepository = FakeSettingsRepository(hasStoredToken),
+    ) = RootViewModel(
         restoreSession = RestoreSessionUseCase(auth),
-        settingsRepository = FakeSettingsRepository(hasStoredToken),
+        settingsRepository = settings,
         exchangeHandoffCode = ExchangeHandoffCodeUseCase(auth),
-        handoffCodeReceiver = receiver,
+        handoffLinkReceiver = receiver,
         observeSession = ObserveSessionUseCase(auth),
+    )
+
+    /** 接続先未設定の端末（新規インストール相当）。 */
+    private fun unconfigured() = FakeSettingsRepository(hasToken = false, serverBaseUrl = "")
+
+    private fun link(code: String, server: String? = null) = HandoffLink(
+        code = HandoffCode(code),
+        server = HandoffServerUrl.of(server),
     )
 
     @Test
@@ -120,7 +142,7 @@ class RootViewModelTest {
     @Test
     fun `コードを受け取ると交換して成功にする`() = runTest {
         val model = viewModel()
-        receiver.offer(HandoffCode("abc123"))
+        receiver.offer(link("abc123"))
         advanceUntilIdle()
 
         assertEquals(HandoffStatus.Succeeded, model.handoff.value)
@@ -131,7 +153,7 @@ class RootViewModelTest {
     @Test
     fun `引き継ぎに成功したらライブラリを入口にする`() = runTest {
         val model = viewModel()
-        receiver.offer(HandoffCode("abc123"))
+        receiver.offer(link("abc123"))
         advanceUntilIdle()
 
         assertEquals(RootUiState.Routed(Destination.Library), model.state.value)
@@ -149,7 +171,7 @@ class RootViewModelTest {
     fun `交換が失敗したら理由を添えて失敗にする`() = runTest {
         auth.exchangeResult = AppResult.Failure(AppError.Unauthorized)
         val model = viewModel()
-        receiver.offer(HandoffCode("expired"))
+        receiver.offer(link("expired"))
         advanceUntilIdle()
 
         assertEquals(HandoffStatus.Failed(AppError.Unauthorized), model.handoff.value)
@@ -160,7 +182,7 @@ class RootViewModelTest {
     fun `交換が失敗したら入口を書き換えない`() = runTest {
         auth.exchangeResult = AppResult.Failure(AppError.Unauthorized)
         val model = viewModel()
-        receiver.offer(HandoffCode("expired"))
+        receiver.offer(link("expired"))
         advanceUntilIdle()
 
         assertEquals(RootUiState.Routed(Destination.Login), model.state.value)
@@ -170,7 +192,7 @@ class RootViewModelTest {
     @Test
     fun `同じコードを二度交換しない`() = runTest {
         val model = viewModel()
-        receiver.offer(HandoffCode("abc123"))
+        receiver.offer(link("abc123"))
         advanceUntilIdle()
 
         assertEquals(1, auth.exchangeCalls)
@@ -186,12 +208,106 @@ class RootViewModelTest {
     fun `閉じたら待機に戻る`() = runTest {
         auth.exchangeResult = AppResult.Failure(AppError.Unauthorized)
         val model = viewModel()
-        receiver.offer(HandoffCode("expired"))
+        receiver.offer(link("expired"))
         advanceUntilIdle()
 
         model.onHandoffHandled()
 
         assertEquals(HandoffStatus.Idle, model.handoff.value)
+    }
+
+    // -------------------------------------- 接続先の受け入れ（docs/adr/0028）
+
+    @Test
+    fun `未設定の端末に server つきが届いたら確認を出す`() = runTest {
+        val settings = unconfigured()
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        advanceUntilIdle()
+
+        assertEquals(
+            HandoffStatus.ConfirmingServer("<公開ドメイン>"),
+            model.handoff.value,
+        )
+        // **確認前に交換も保存もしない。**
+        assertEquals(0, auth.exchangeCalls)
+        assertEquals(emptyList<String>(), settings.savedServerUrls)
+    }
+
+    @Test
+    fun `接続を承諾したら保存してから交換する`() = runTest {
+        val settings = unconfigured()
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        advanceUntilIdle()
+
+        model.onServerConfirmed()
+        advanceUntilIdle()
+
+        assertEquals(listOf("https://<公開ドメイン>"), settings.savedServerUrls)
+        assertEquals(listOf("abc123"), auth.exchangedCodes)
+        assertEquals(HandoffStatus.Succeeded, model.handoff.value)
+    }
+
+    @Test
+    fun `やめたら保存も交換もしない`() = runTest {
+        val settings = unconfigured()
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        advanceUntilIdle()
+
+        model.onServerRejected()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), settings.savedServerUrls)
+        assertEquals(0, auth.exchangeCalls)
+        assertEquals(HandoffStatus.Idle, model.handoff.value)
+    }
+
+    /** 断った後に承諾を呼んでも復活しない。ダイアログの二度押し対策。 */
+    @Test
+    fun `やめた後に承諾しても何も起きない`() = runTest {
+        val settings = unconfigured()
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        advanceUntilIdle()
+
+        model.onServerRejected()
+        model.onServerConfirmed()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), settings.savedServerUrls)
+        assertEquals(0, auth.exchangeCalls)
+    }
+
+    /**
+     * **設定済みの端末はリンク1つで向け替えられない。**
+     * 確認も出さず、既存の接続先のまま交換だけを行う。
+     */
+    @Test
+    fun `設定済みなら server を無視して交換する`() = runTest {
+        val settings = FakeSettingsRepository(hasToken = false)
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123", "https://evil.example"))
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), settings.savedServerUrls)
+        assertEquals(listOf("abc123"), auth.exchangedCodes)
+        assertEquals(HandoffStatus.Succeeded, model.handoff.value)
+    }
+
+    /** 古いリンク。未設定のままなので交換は失敗するが、確認は出さない。 */
+    @Test
+    fun `server が無ければ確認を出さずに交換へ進む`() = runTest {
+        auth.exchangeResult = AppResult.Failure(AppError.Network("unreachable"))
+        val settings = unconfigured()
+        val model = viewModel(settings = settings)
+        receiver.offer(link("abc123"))
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), settings.savedServerUrls)
+        assertEquals(1, auth.exchangeCalls)
+        assertTrue(model.handoff.value is HandoffStatus.Failed)
     }
 
     private companion object {
