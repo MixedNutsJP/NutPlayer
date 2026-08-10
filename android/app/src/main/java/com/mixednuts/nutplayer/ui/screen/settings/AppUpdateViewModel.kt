@@ -2,7 +2,6 @@ package com.mixednuts.nutplayer.ui.screen.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mixednuts.nutplayer.BuildConfig
 import com.mixednuts.nutplayer.data.update.ApkDownloader
 import com.mixednuts.nutplayer.data.update.ApkInstaller
 import com.mixednuts.nutplayer.domain.model.AppRelease
@@ -38,6 +37,15 @@ sealed interface UpdateStatus {
     /** インストール画面へ渡せる状態。 */
     data class ReadyToInstall(val release: AppRelease, val apk: File) : UpdateStatus
 
+    /** インストーラへ渡した。戻ってきた時点で入ったかどうかを見る。 */
+    data class Installing(val release: AppRelease, val apk: File) : UpdateStatus
+
+    /** 入れ替わったことを確認できた。 */
+    data class Installed(val versionName: String) : UpdateStatus
+
+    /** インストーラから戻ったが入っていない。やめた場合と失敗した場合の両方を含む。 */
+    data class NotInstalled(val release: AppRelease, val apk: File) : UpdateStatus
+
     data class Failed(val error: AppError) : UpdateStatus
 }
 
@@ -51,7 +59,15 @@ class AppUpdateViewModel @Inject constructor(
     private val updateState = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
     val state: StateFlow<UpdateStatus> = updateState.asStateFlow()
 
-    val installedVersionName: String = BuildConfig.VERSION_NAME
+    /**
+     * 画面に出す「現在」の版。
+     *
+     * **`BuildConfig` から取らない。** あちらはビルド時に焼かれた値なので、
+     * 更新しても表示が古いまま残る。`PackageManager` を情報源にし、
+     * 画面が再開したときに読み直す（[onResumed]）。
+     */
+    private val installedName = MutableStateFlow(installer.installedVersionName())
+    val installedVersionName: StateFlow<String> = installedName.asStateFlow()
 
     /**
      * 起動のたびには調べない。**利用者が設定を開いたときだけ**問い合わせる。
@@ -67,7 +83,10 @@ class AppUpdateViewModel @Inject constructor(
                 is AppResult.Success -> {
                     val release = result.value
                     // 比較は versionCode のみ。versionName は表示専用。
-                    if (release != null && release.isNewerThan(BuildConfig.VERSION_CODE)) {
+                    // 比較にも PackageManager の値を使う。焼き込みの値と食い違わせない。
+                    if (release != null &&
+                        release.isNewerThan(installer.installedVersionCode().toInt())
+                    ) {
                         UpdateStatus.Available(release)
                     } else {
                         UpdateStatus.UpToDate
@@ -92,16 +111,34 @@ class AppUpdateViewModel @Inject constructor(
     }
 
     /**
-     * 許可を与えて戻ってきたときに呼ぶ。
+     * 画面が再開したときに呼ぶ。
      *
-     * **許可画面から戻る経路に結果は返らない**（設定アプリなので）。
-     * 画面が再開したときに自分で見直す。
+     * **許可画面もインストーラも結果を返さない**（どちらも別アプリなので）。
+     * 戻ってきた時点で自分から見直すしかない。
      */
-    fun recheckPermission() {
-        val current = updateState.value
-        if (current is UpdateStatus.NeedsPermission) {
-            updateState.value = readyOrPermission(current.release, current.apk)
+    fun onResumed() {
+        // 更新後に「現在」の表記が古いまま残らないよう、毎回読み直す。
+        installedName.value = installer.installedVersionName()
+        when (val current = updateState.value) {
+            is UpdateStatus.NeedsPermission ->
+                updateState.value = readyOrPermission(current.release, current.apk)
+
+            // **入ったかどうかは PackageManager に聞く。** 成功・中止・失敗を
+            // インストーラは教えてくれないので、結果から判断する。
+            is UpdateStatus.Installing -> updateState.value =
+                if (installer.installedVersionCode() >= current.release.versionCode) {
+                    UpdateStatus.Installed(current.release.versionName)
+                } else {
+                    UpdateStatus.NotInstalled(current.release, current.apk)
+                }
+
+            else -> Unit
         }
+    }
+
+    /** インストーラを開いた直後に呼ぶ。戻ってきたときの判定はここを起点にする。 */
+    fun onInstallLaunched(release: AppRelease, apk: File) {
+        updateState.value = UpdateStatus.Installing(release, apk)
     }
 
     fun permissionSettingsIntent() = installer.permissionSettingsIntent()

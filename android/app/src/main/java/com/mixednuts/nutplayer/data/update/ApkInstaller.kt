@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -27,6 +28,21 @@ class ApkInstaller @Inject constructor(
      * minSdk 26 なので、この API は常に存在する。
      */
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /**
+     * いま端末に入っている版。
+     *
+     * **`BuildConfig.VERSION_CODE` では判定できない。** あちらはビルド時に焼かれた値で、
+     * 動いているプロセスの中では更新しても変わらない。実際に入れ替わったかは
+     * `PackageManager` に聞くしかない。
+     */
+    fun installedVersionCode(): Long = PackageInfoCompat.getLongVersionCode(
+        context.packageManager.getPackageInfo(context.packageName, 0),
+    )
+
+    /** いま端末に入っている版の表示名。[installedVersionCode] と同じ理由で PackageManager から取る。 */
+    fun installedVersionName(): String =
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
     /** 許可を与える設定画面。**アプリ一覧から探させない。** */
     fun permissionSettingsIntent(): Intent = Intent(

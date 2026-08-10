@@ -104,6 +104,34 @@ fun AppUpdateDialog(
             dismissButton = { TextButton(onClick = onDismiss) { Text("あとで") } },
         )
 
+        // インストーラを開いている間。戻ってくるまでここに留まる。
+        is UpdateStatus.Installing -> Simple(
+            title = "インストール中",
+            body = "インストール画面での操作を完了してください。",
+            onDismiss = onDismiss,
+        )
+
+        is UpdateStatus.Installed -> Simple(
+            title = "更新しました",
+            body = "${status.versionName} になりました。",
+            onDismiss = onDismiss,
+        )
+
+        // **やめた場合と失敗した場合を区別しない。** インストーラは理由を返さず、
+        // 利用者にとっての次の行動（もう一度試すか、閉じるか）はどちらも同じ。
+        is UpdateStatus.NotInstalled -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("更新は完了していません") },
+            text = {
+                Text(
+                    "${status.release.versionName} はインストールされませんでした。" +
+                        "中止した場合や、インストール画面で失敗した場合に表示されます。",
+                )
+            },
+            confirmButton = { TextButton(onClick = onInstall) { Text("もう一度試す") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+        )
+
         is UpdateStatus.Failed -> Simple(
             title = "更新を確認できませんでした",
             body = status.error.toMessage(),

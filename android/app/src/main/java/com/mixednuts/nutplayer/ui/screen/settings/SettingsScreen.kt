@@ -73,11 +73,12 @@ fun SettingsScreen(
 
     // 許可画面は設定アプリなので結果が返らない。画面が再開したときに見直す。
     val updateStatus by updateViewModel.state.collectAsStateWithLifecycle()
+    val installedVersion by updateViewModel.installedVersionName.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) updateViewModel.recheckPermission()
+            if (event == Lifecycle.Event.ON_RESUME) updateViewModel.onResumed()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -92,8 +93,16 @@ fun SettingsScreen(
             context.startActivity(updateViewModel.permissionSettingsIntent())
         },
         onInstall = {
-            (updateStatus as? UpdateStatus.ReadyToInstall)?.let {
-                context.startActivity(updateViewModel.installIntent(it.apk))
+            // 「もう一度試す」からも来るので、両方の状態から取り出す。
+            val target = when (val s = updateStatus) {
+                is UpdateStatus.ReadyToInstall -> s.release to s.apk
+                is UpdateStatus.NotInstalled -> s.release to s.apk
+                else -> null
+            }
+            target?.let { (release, apk) ->
+                // 先に状態を移してから開く。戻ってきたときの判定の起点になる。
+                updateViewModel.onInstallLaunched(release, apk)
+                context.startActivity(updateViewModel.installIntent(apk))
             }
         },
         onDismiss = updateViewModel::dismiss,
@@ -205,7 +214,7 @@ fun SettingsScreen(
             ListItem(
                 modifier = Modifier.clickable { updateViewModel.check() },
                 headlineContent = { Text("アプリの更新") },
-                supportingContent = { Text("現在 ${updateViewModel.installedVersionName}") },
+                supportingContent = { Text("現在 $installedVersion") },
                 trailingContent = {
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
