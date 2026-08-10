@@ -1,6 +1,8 @@
 package com.mixednuts.nutplayer.ui.screen.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -53,6 +56,18 @@ fun LibraryScreen(
     val createdPlaylist by viewModel.createdPlaylist.collectAsStateWithLifecycle()
     val folderPath by viewModel.folderPath.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+
+    // タブとページは同じものを指す。**どちらを操作しても他方が追従する。**
+    val pagerState = rememberPagerState(initialPage = tab.ordinal) { LibraryTab.entries.size }
+
+    LaunchedEffect(tab) {
+        if (pagerState.currentPage != tab.ordinal) pagerState.animateScrollToPage(tab.ordinal)
+    }
+    // **確定したページだけを拾う**（currentPage だと指を動かしている途中で発火する）。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .collect { viewModel.onTabSelected(LibraryTab.entries[it]) }
+    }
 
     // フォルダを潜っているときは、戻るで1段上がる。
     // アプリを抜けるより「上のフォルダへ」の方が期待に合う。
@@ -95,7 +110,7 @@ fun LibraryScreen(
             // 4つになると等分割の TabRow では「アーティスト」「プレイリスト」が
             // 2行に折り返す（実機の外側ディスプレイで確認）。
             // ScrollableTabRow は各タブが必要な幅を取り、余れば横スクロールになる。
-            ScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 0.dp) {
+            ScrollableTabRow(selectedTabIndex = pagerState.currentPage, edgePadding = 0.dp) {
                 LibraryTab.entries.forEach { entry ->
                     Tab(
                         selected = tab == entry,
@@ -107,7 +122,12 @@ fun LibraryScreen(
 
             when (val current = state) {
                 LibraryUiState.Loading -> LoadingIndicator()
-                is LibraryUiState.Ready -> when (tab) {
+                // **端のジェスチャを奪わない。** systemGestureExclusion を付けないので、
+                // 画面端から始めたスワイプは OS の戻るジェスチャが持っていく（docs/adr/0032）。
+                is LibraryUiState.Ready -> HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page -> when (LibraryTab.entries[page]) {
                     LibraryTab.ARTISTS -> ArtistList(current.artists, onArtistClick)
                     LibraryTab.ALBUMS -> AlbumList(current.albums, coverUrlOf, onAlbumClick)
                     LibraryTab.FOLDERS -> FolderList(
@@ -125,7 +145,7 @@ fun LibraryScreen(
                         onCreateClick = { creating = true },
                         onImportClick = onImportPlaylistClick,
                     )
-                }
+                } }
             }
         }
     }
