@@ -21,11 +21,16 @@ Android は **同じ `applicationId` のアプリを、別の鍵で署名して�
 
 ```
 C:\Users\<user>\.keystores\nutplayer-release.jks     ← 鍵の実体（リポジトリ外）
-android/keystore.properties                          ← パスと資格情報（.gitignore 対象）
-android/keystore.properties.example                  ← 書式の見本（これはコミットする）
+keystore.properties                                  ← パスと資格情報（.gitignore 対象）
+keystore.properties.example                          ← 書式の見本（これはコミットする）
 ```
 
-`android/.gitignore` では `keystore.properties` に加えて
+**どちらもリポジトリ直下。** 2026-08-11 に Gradle ルートを `android/` から上げた際に移した
+（→ [ADR-0036](adr/0036-keep-one-repository.md)）。
+`androidApp/build.gradle.kts` は `rootProject.file("keystore.properties")` で読むので、
+**Gradle ルートと同じ場所に置く必要がある。**
+
+`.gitignore` では `keystore.properties` に加えて
 `*.jks` `*.keystore` `*.p12` も落としている。**置き間違えても上がらないようにする**ための二重の網。
 
 ### 鍵の作り方
@@ -75,16 +80,18 @@ apksigner verify --verbose --print-certs app-release.apk
 
 ## 2. 鍵が無い環境でもビルドは通る
 
-`app/build.gradle.kts` は `keystore.properties` が無ければ **署名設定そのものを作らない**。
+`androidApp/build.gradle.kts` は `keystore.properties` が無ければ **署名設定そのものを作らない**。
 `signingConfigs.findByName("release")` が `null` を返し、未署名 APK が出る。
 
 **ここで失敗させない理由**は、鍵を持たない人がビルドの検証すらできなくなるから。
 未署名 APK は端末に入らないので、誤って配ってしまう事故にはならない。
 
 ```
-鍵あり  app/build/outputs/apk/release/app-release.apk
-鍵なし  app/build/outputs/apk/release/app-release-unsigned.apk
+androidApp/build/outputs/apk/release/NutPlayer_v<version>.apk
 ```
+
+出力名は `androidComponents` で固定しているため（§4）、**署名の有無はファイル名に出ない。**
+確かめるときは `apksigner verify` を使う（§1）。
 
 ## 3. R8 の実機検証（2026-08-02 / Flip6 SM-F741Q）
 
@@ -146,7 +153,7 @@ NutPlayer_v1.0.0-debug.apk    ← debug
 **debug に `-debug` を付けるのは、取り違えて上げないため。**
 出力先のフォルダは別だが、手元へコピーした後は名前しか手掛かりが無い。
 
-命名は `app/build.gradle.kts` の `androidComponents` で `versionName` から組み立てる。
+命名は `androidApp/build.gradle.kts` の `androidComponents` で `versionName` から組み立てる。
 手で付け直さない（版の情報源は §5 のとおり `versionName` 一つ）。
 
 ### 新規インストール時の既知の問題
@@ -188,7 +195,7 @@ nutplayer://login?code=<code>&server=https%3A%2F%2F<公開ドメイン>
 ### 書き換えるのは `versionName` だけ
 
 ```kotlin
-// app/build.gradle.kts
+// androidApp/build.gradle.kts
 val appVersionName = "0.1.0"      // ← ここだけ手で書き換える
 val appVersionCode = ...          // ← 導出される。触らない
 ```

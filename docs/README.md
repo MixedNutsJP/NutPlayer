@@ -18,7 +18,9 @@
 
 ## 担当分界
 
-- **クライアント（本リポジトリ `android/`）**: Kotlin + Compose + Media3
+- **クライアント（本リポジトリ）**: Kotlin + Compose + Media3。
+  `androidApp/` が Android 版、Windows 版は同じリポジトリに同居させる
+  （→ [ADR-0033](adr/0033-build-windows-with-kmp.md) / [ADR-0036](adr/0036-keep-one-repository.md)）
 - **サーバ（別担当）**: `04-api-design.md` が唯一の契約。本リポジトリからサーバは操作しない
 
 サーバ側へ作業を依頼するときは `04-api-design.md` を渡す。**契約はこれ1本**で、
@@ -52,8 +54,13 @@
 
 ## 関連ディレクトリ
 
+Gradle ルートはリポジトリ直下。**`cd` せずに `./gradlew` を叩く。**
+
 | パス | 内容 |
 |---|---|
-| `android/` | Android クライアント |
+| `shared/` | Android / Windows で共有する domain・DSP・M3U・通信層・フェイク（→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md) / [ADR-0038](adr/0038-share-the-network-layer.md)） |
+| `androidApp/` | Android クライアント（data・playback・ui・di） |
+| `desktopApp/` | Windows クライアント。実サーバから**落としながら鳴らす**（→ [ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)） |
+| `native/` | nutaudio（miniaudio 同梱）。Windows の音声出力（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)） |
 | `tools/` | NAS ライブラリのタグ監査・修正ツール（Python）。整備は完了済み |
 | `fixes/` | タグ修正の適用記録とロールバック用バックアップ |

@@ -50,24 +50,39 @@ Mapper と UseCase の検証が JVM 上で完結する。
 
 ### data
 
-- `remote`: Retrofit インターフェース、DTO、`AuthInterceptor`
+**モジュールが分かれている。** `shared` にあるものは Windows 版でもそのまま動く。
+
+`shared` 側:
+
+- `remote`: Retrofit インターフェース、DTO、`AuthInterceptor`。
+  [04. API 設計](04-api-design.md) の契約の実装そのもので、**サーバは共通**
+  （→ [ADR-0038](adr/0038-share-the-network-layer.md)）
+- `domain/m3u`: M3U の解析と書き出し。**Android に依存しない純粋ロジック**
+- `fake`: サーバ完成前の先行開発用（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md)）。
+  Windows 版の UI 開発でも使える
+
+`androidApp` 側:
+
 - `local`: Room。**DB を2本持つ**（→ [ADR-0016](adr/0016-separate-user-data-database.md)）
   - `local/` … ライブラリのキャッシュ。破棄してよい
   - `local/user/` … プレイリスト。**破棄してはいけない**
-- `m3u`: M3U の解析と書き出し。**Android に依存しない純粋ロジック**
 - `file`: SAF の読み書き。`android.net.Uri` をここより外へ出さない
-- `preference`: 設定（DataStore）と秘匿値（EncryptedSharedPreferences）
+- `preference`: 設定（DataStore）と秘匿値（EncryptedSharedPreferences）。
+  `SettingsDataStore` が `ServerUrlProvider` を実装し、通信層へ接続先を渡す
 - `repository`: リモートとローカルを束ねる実装
-- `fake`: サーバ完成前の先行開発用（→ [ADR-0007](adr/0007-fake-repository-for-parallel-development.md)）
+
+`local` と `preference` は**まだ共有していない**。Room は KMP 対応の版上げが要り、
+設定の保存先は Windows では別物になるため（→ [ADR-0038](adr/0038-share-the-network-layer.md) 影響）。
 
 ### playback
 
 - `PlaybackService`: `MediaSessionService`。プレイヤーの所有者
 - `PlaybackConnection`: `MediaController` を保持し、UI へ状態を `StateFlow` で流す
 - `MediaItemFactory` / `StreamUrlBuilder` / `PlayerDataSourceFactory`
-- `effect`: `AudioProcessor` と設定の受け渡し。
-  配下の `effect/dsp` は **media3 も android も import しない純 Kotlin**にして、
-  端末なしでテストできる状態を保つ（domain が Android に依存しないのと同じ発想）
+- `effect`: `AudioProcessor` と設定の受け渡し。**信号処理そのものは持たない。**
+  DSP は `shared` の `dsp/` にあり、**media3 も android も import しない純 Kotlin**。
+  端末なしでテストでき、そのまま Windows 版でも動く
+  （→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md)）
 
 **プレイヤーを ViewModel ではなく Service に置く**のは、通知・Bluetooth・
 オーディオフォーカス・Android Auto がすべて `MediaSession` 由来で得られるため。
@@ -314,13 +329,13 @@ sequenceDiagram
 知らないため、実 API 完成後の変更は Hilt モジュールの bind 1 行に収まる。
 
 ```
-domain/repository/LibraryRepository        ← 契約
-  ├─ data/repository/LibraryRepositoryImpl  本番（Retrofit + Room）
-  └─ data/fake/FakeLibraryRepository        開発（インメモリ）
+shared     domain/repository/LibraryRepository   ← 契約
+shared     fake/FakeLibraryRepository             開発（インメモリ）
+androidApp data/repository/LibraryRepositoryImpl  本番（Retrofit + Room）
 
-domain/repository/AuthRepository           ← 契約
-  ├─ data/repository/AuthRepositoryImpl     本番（AuthApi + SessionStore）
-  └─ data/fake/FakeAuthRepository           開発（固定の会員1名で常に成功）
+shared     domain/repository/AuthRepository      ← 契約
+shared     fake/FakeAuthRepository                開発（固定の会員1名で常に成功）
+androidApp data/repository/AuthRepositoryImpl     本番（AuthApi + SessionStore）
 ```
 
 M3 までは `debug` ソースセットの `RepositoryModule` でフェイクを bind していた。
@@ -424,9 +439,9 @@ flowchart LR
 
 | 層 | 置くもの | 理由 |
 |---|---|---|
-| `data/m3u/` | 解析・書き出し・文字コード判定 | **Android に依存させない。** 端末なしでテストできる |
-| `domain/playlist/` | 照合の段階、正規化キー、報告 | ドメインモデルを扱うため |
-| `data/file/` | SAF の読み書き | `android.net.Uri` をここより外へ出さない |
+| `shared` `domain/m3u/` | 解析・書き出し・文字コード判定 | **Android に依存させない。** 端末なしでテストでき、Windows 版でもそのまま動く |
+| `shared` `domain/playlist/` | 照合の段階、正規化キー、報告 | ドメインモデルを扱うため |
+| `androidApp` `data/file/` | SAF の読み書き | `android.net.Uri` をここより外へ出さない |
 
 EQ / FX で純粋 Kotlin の DSP を端末なしで検証できたのと同じ狙い
 （→ [ADR-0012](adr/0012-implement-effects-with-media3-audioprocessor.md)）。

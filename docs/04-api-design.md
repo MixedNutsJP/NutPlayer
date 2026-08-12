@@ -281,7 +281,7 @@ v1.1.0 で追加した（→ [ADR-0028](adr/0028-accept-the-server-url-from-the-
 | クエリ | 型 | 既定 | 説明 |
 |---|---|---|---|
 | `since` | `string?` | なし | 省略時は全件。指定時は `updated_at > since` |
-| `limit` | `int` | 1000 | 1ページの最大件数 |
+| `limit` | `int` | 1000 | 1ページの最大件数。**1000 を超える値は 400 `bad_request`**（2026-08-12 に `limit=2000` で実測。→ [ADR-0041](adr/0041-connect-desktop-to-the-real-server.md)） |
 
 ```jsonc
 // 200
@@ -456,6 +456,17 @@ variant 未生成の曲、および原本が mp3 の曲は、`middle` / `low` �
 
 2. **Range に 206 で応答すること。** nginx に委譲すれば自動的に満たされる。
    満たされないと ExoPlayer のシークが動作しない
+
+   **Windows 版はこれに全面的に依存する。** 1曲を落とし切らずに
+   Range で少しずつデコーダへ食わせている（→ [ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)）。
+   206 が返らなくなると、鳴り出すまでの待ちが 0.5 秒から**25 秒に戻る**。
+   `Content-Range` の `/<total>` も曲全体の大きさを知るために読んでいる
+
+   ```
+   # 2026-08-12 実測
+   Range: bytes=0-1023
+   → 206 / Content-Range: bytes 0-1023/84327980
+   ```
 
 3. **`Cache-Control: no-store` を付けないこと。**
    Media3 の `CacheDataSource` とオフライン DL が機能しなくなる。

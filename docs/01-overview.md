@@ -4,7 +4,7 @@
 |---|---|
 | プロダクト名 | NutPlayer |
 | 版 | 0.1（v1 設計） |
-| 最終更新 | 2026-07-31 |
+| 最終更新 | 2026-08-11 |
 | 対象読者 | クライアント実装者、サーバ実装者 |
 
 ---
@@ -103,6 +103,45 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
 **手動の切り替えは置かない。** 切り替え忘れがそのまま通信量になるため、
 接続種別は端末に判定させる。
 
+### Windows 版（2026-08-11 着手・未完成）
+
+Android 版とは別のアプリだが、**同じリポジトリで、同じ domain と DSP を共有する**。
+
+| 項目 | 内容 |
+|---|---|
+| **技術スタック** | Kotlin Multiplatform + Compose Multiplatform（→ [ADR-0033](adr/0033-build-windows-with-kmp.md)） |
+| **音声出力** | miniaudio を FFM 経由で呼ぶ。Media3 は Android 専用のため（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)） |
+| **ビットパーフェクト** | 共有 / 排他の両モードに対応。BP 中は EQ を強制 OFF（→ [ADR-0035](adr/0035-output-modes-and-bit-perfect.md)） |
+
+**存在理由はハイレゾをそのまま出せること。** Android では音源が
+16bit に落ちてから DSP へ届くことを実測している（[07 §2](07-audio-dsp.md)）。
+ハイレゾは 330 曲（16%）あり、Windows では WASAPI でこれを避けられる。
+
+以前から要望はあったが着手していなかっただけで、**保留の理由は技術的な障害ではない。**
+
+#### 進捗（2026-08-12）
+
+| | 状態 |
+|---|---|
+| リポジトリ構成（Gradle ルートを直下へ） | **完了**（→ [ADR-0036](adr/0036-keep-one-repository.md)） |
+| `shared` の切り出し（domain・DSP・M3U・フェイク） | **完了**（→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md)） |
+| 通信層の共有 | **完了**（→ [ADR-0038](adr/0038-share-the-network-layer.md)） |
+| `desktopApp` の骨組み（フェイクで一覧表示） | **完了**（→ [ADR-0039](adr/0039-build-the-desktop-shell-before-sharing-data.md)） |
+| **音声出力（miniaudio + FFM）** | **完了**（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)）。96kHz/24bit を落とさずに出せることを実測 |
+| 出力モード（共有 / 排他 BP） | **完了**（→ [ADR-0035](adr/0035-output-modes-and-bit-perfect.md)）。共有 BP のみ未実装 |
+| **実サーバとの疎通**（認証・同期） | **完了**（→ [ADR-0041](adr/0041-connect-desktop-to-the-real-server.md)）。1967 件を取得 |
+| **ライブラリを UI に出す（実データ）** | **完了**（→ [ADR-0042](adr/0042-show-the-real-library-and-stream-from-the-server.md)）。1967 曲 / 207 アルバム |
+| **ログイン画面** | **完了**（接続先の入力も兼ねる） |
+| **サーバからの再生** | **完了**（→ [ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)）。HTTP Range で食わせ、**鳴り出すまで 328ms** / アンダーラン 0 |
+| **次の曲の先読み** | **完了**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。曲送り **20ms** |
+| **音声キャッシュの上限** | **完了**（→ [ADR-0045](adr/0045-bound-the-audio-cache-and-switch-the-title-when-the-sound-does.md)）。既定 8GB |
+| **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限のみ。出力デバイス・効果は未着手 |
+| **アーティスト軸・フォルダ軸** | **完了**（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。`rel_path` は 1,967 件すべて揃っている |
+| `data/local`（Room）・`data/preference` の共有 | 未着手 |
+| **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
+| 効果（EQ / VEFX）の設定画面 | 未着手。DSP は動くが設定は既定値のまま |
+| ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
+
 ### v1〜v7 に含まない（将来）
 
 | 機能 | 見送り理由 |
@@ -124,12 +163,15 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
 │ MixedNuts-Dev/NutPlayer       │  HTTP  │ MixedNuts-Dev/NutStream       │
 │   クライアント（本リポジトリ）   │◄──────►│   サーバ（別担当）             │
-│   android/  Kotlin            │        │   nutstream API サーバ        │
+│   androidApp/  Kotlin         │        │   nutstream API サーバ        │
+│   desktopApp/  Kotlin（着手中） │        │                              │
+│   shared/      共有 domain/DSP │        │                              │
 └──────────────────────────────┘        └──────────────────────────────┘
               └───── 契約: 本リポジトリの docs/04-api-design.md ─────┘
 ```
 
-- 本リポジトリ `android/` がクライアント実装
+- 本リポジトリがクライアント実装。**Android 版と Windows 版が同居する**
+  （→ [ADR-0036](adr/0036-keep-one-repository.md)）
 - サーバ実装は別担当。**本リポジトリからサーバを操作しない**
 - 両者の唯一の取り決めは `docs/04-api-design.md`。
   **契約はクライアント側リポジトリで管理する**（実装より先に確定しているため）
@@ -187,6 +229,20 @@ VPN は必須ではない。サーバは既に公開 HTTPS を持つため、外
 集約       series 45 / album_artist 71 / album_id 204
 ジャケット 埋め込み PICTURE（最大 2MB 程度）。画像ファイルは実質存在しない
 ```
+
+### 2026-08-12 の再計測
+
+Windows 版から `GET /api/v1/sync` で全件取得した値
+（→ [ADR-0042](adr/0042-show-the-real-library-and-stream-from-the-server.md)）。
+
+```
+総数       1,967 曲          （+24）
+ハイレゾ   332 曲            （+2）
+集約       album_artist 73 / album_id 207
+```
+
+**何を足したかは分かっていない。** 上の 2026-08-02 の値は当時の実測として残す。
+判断の根拠に使うときは日付を確かめること。
 
 集約の数値は **2026-08-01 にサーバ API から全件取得して再計測したもの**。
 タグ整備前の NAS 側スキャンでは「階層 44 / album_artist 72 / album 199」だった。
@@ -246,7 +302,7 @@ rel_path のバイト長: 平均 69 / 中央 59 / 最大 269 → 全2,035曲で 
 | バックグラウンド再生 | アプリを閉じても継続 | MediaSessionService |
 | 通信量 | 同一曲の再取得をしない | Media3 `CacheDataSource` |
 | 起動時間 | ライブラリ表示までネットワーク往復を待たない | Room キャッシュを先に表示し、差分同期は裏で行う |
-| 対応 OS | Android 8.0 (API 26) 以上 | |
+| 対応 OS | Android 8.0 (API 26) 以上 / **Windows 10 以上**（着手中） | `AUDCLNT_STREAMOPTIONS_MATCH_FORMAT` が Windows 10 以降のため（→ [ADR-0035](adr/0035-output-modes-and-bit-perfect.md)） |
 | 対象端末 | 下表の3画面すべてで操作が届く | 折りたたみ端末2台で実機確認する（→ [ADR-0020](adr/0020-adapt-to-short-screens.md)） |
 | 同時利用者 | 1〜数名 | 家庭内利用 |
 

@@ -4,7 +4,7 @@
 
 | 表現 | 置き場所 | 目的 | 制約 |
 |---|---|---|---|
-| **DTO** | `data/remote/dto` | API の通信形式 | サーバの都合に従う。`@Serializable` |
+| **DTO** | `shared` `remote/dto` | API の通信形式 | サーバの都合に従う。`@Serializable` |
 | **Domain** | `domain/model` | アプリのビジネスモデル | Android 非依存、不変、型安全 |
 | **Entity** | `data/local/entity` | Room の永続化形式 | SQLite が扱える型のみ |
 

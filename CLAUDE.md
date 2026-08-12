@@ -1,7 +1,23 @@
 # NutPlayer — 作業の前提
 
-自宅 LAN の音楽ライブラリ（1,943 曲 / 82 GB）を Android から再生する自作クライアント。
+自宅 LAN の音楽ライブラリ（1,943 曲 / 82 GB）を再生する自作クライアント。
 サーバは **NutStream**（別リポジトリ・別担当）。
+
+Android 版が稼働中。**Windows 版を同じリポジトリで作る**（→ [ADR-0033](docs/adr/0033-build-windows-with-kmp.md)）。
+
+```
+NutPlayer/
+├ shared/        KMP。domain・DSP・M3U・通信層・フェイク。**Android を一切 import しない**
+├ androidApp/    Android アプリ（data / playback / ui / di）
+├ desktopApp/    Windows アプリ（Compose Desktop 1.7.3）。ライブラリはフェイク、**再生は実動**
+├ native/        nutaudio（miniaudio 0.11.21 同梱）。`native/build.ps1` で DLL を作る
+├ docs/          設計文書。仕様の source of truth
+├ fixes/ tools/  NAS ライブラリ整備用（アプリのビルドには不要）
+└ settings.gradle.kts, gradlew, ...   Gradle ルートはリポジトリ直下
+```
+
+**`shared` に `android` / `androidx` を持ち込まない。** 境界は
+[ADR-0037](docs/adr/0037-draw-the-shared-module-boundary.md)。
 
 ## 必ず守る3つのルール
 
@@ -21,12 +37,36 @@
 
 ## ビルドとテスト
 
+**リポジトリ直下で実行する。** `cd android` は 2026-08-11 の構成変更で不要になった
+（→ [ADR-0036](docs/adr/0036-keep-one-repository.md)）。
+
 ```bash
-cd android
-./gradlew :app:testDebugUnitTest    # JVM ユニットテスト
-./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease      # keystore.properties が必要
+./gradlew :shared:jvmTest                  # domain / DSP / M3U / remote のテスト
+./gradlew :androidApp:testDebugUnitTest    # data / playback / ui のテスト
+./gradlew :desktopApp:test                 # Windows 版の純粋ロジック（stream/ など）
+./gradlew :androidApp:assembleDebug
+./gradlew :androidApp:assembleRelease      # keystore.properties が必要
+
+powershell native/build.ps1                # nutaudio.dll（音声を触る前に必要）
+./gradlew :desktopApp:run -Pmusic=<dir>    # Windows 版を起動する
+./gradlew :desktopApp:probeAudio -Pfile=<path> [-Pmode=exclusive] [-Peffects=on]
+./gradlew :desktopApp:probePlayback -Pmusic=<dir> [-Palbum=<id>]
+./gradlew :desktopApp:probeServer -Pserver=https://…   # 資格情報は環境変数で渡す
+./gradlew :desktopApp:probeStreaming [-Palbum=<id>] [-Plimit=<MB>]  # Range・先読み・キャッシュ整理
+./gradlew :desktopApp:probeLibrary                     # 絞り込みとフォルダの木（音は鳴らない）
 ```
+
+- **`desktopApp` は JDK 22 以上**（FFM が要る）。手元に無ければ Gradle が落としてくる
+- `nutaudio.dll` は生成物。**コミットしない**。miniaudio.h は版を固定して同梱してある
+- **音を鳴らす検証をしたら、鳴りっぱなしにしない**
+- **画面の検証を合成クリック（座標指定のマウス操作）でやらない。**
+  ユーザーのマウスと取り合い、座標がずれると黙って別のものを押す。
+  `probePlayback` のように**画面と同じ経路をコードから叩く**
+  （→ [ADR-0040](docs/adr/0040-drive-desktop-playback-through-the-shared-controller.md) 決定8）
+- **`nutaudio.dll` はアプリ起動中は置き換えられない。** 作り直す前にアプリを止める
+
+- **`shared` のテストは JVM で1回だけ走らせる。** Android 側でも走らせない
+  （Android を参照しないコードなので、JVM で通れば端末でも通る）
 
 - **`androidTest` と Robolectric は使わない。** レイアウトや判定ロジックは
   純粋関数へ切り出し、JVM のテストで検証する
@@ -35,9 +75,10 @@ cd android
 
 ## 版と署名
 
-- 版は `android/app/build.gradle.kts` の **`appVersionName` だけ**を書き換える。
+- 版は `androidApp/build.gradle.kts` の **`appVersionName` だけ**を書き換える。
   `versionCode` は位取りで導出されるので**手で触らない**
-- **`android/keystore.properties` は絶対にコミットしない**（gitignore 済み）。
+- **Android と Windows の版は独立**。片方を上げてももう片方は上げない
+- **`keystore.properties`（リポジトリ直下）は絶対にコミットしない**（gitignore 済み）。
   **署名パスワードはユーザーが管理しており、こちらは知らない**
 - 生成物は `NutPlayer_v<version>[-debug].apk`
 - 手順と履歴は [docs/09-release.md](docs/09-release.md)
@@ -47,8 +88,15 @@ cd android
 - 契約は [docs/04-api-design.md](docs/04-api-design.md) **1本のみ**。サーバへ依頼するときはこれを渡す
 - **サーバは自分で操作しない。** 調査目的の読み取りは可、**変更は依頼プロンプトを書いて渡す**
 - **NAS の空き容量が逼迫しているため、削除作業は極力行わない**（ゴミ箱に入るため）
-- 2026-08-11 から NutStream は Cloudflare 経由。**Bot 対策を有効にすると okhttp が弾かれる**ため
-  サーバ側で無効に保たれている。理由不明の 403 / 429 / 503（HTML ボディ）を見たら Cloudflare を疑う
+- 2026-08-11 から NutStream は **Cloudflare Tunnel 経由**（DNS 非公開・ルータの 80/443 は閉鎖済み）。
+  **Bot 対策を有効にすると okhttp が弾かれる**ためサーバ側で無効に保たれている。
+  理由不明の 403 / 429 / 503（HTML ボディ）を見たら Cloudflare を疑う
+- **DNS が返した値を「サーバの設定」と決めつけない。** リゾルバのキャッシュかもしれない。
+  `Resolve-DnsName` の **TTL を見る**（権威の値より大きければキャッシュ）。
+  2026-08-12 に古い A レコードのキャッシュをサーバ側の不備と誤診した
+  （→ [ADR-0041](docs/adr/0041-connect-desktop-to-the-real-server.md)）
+- **資格情報をコマンドライン引数で渡さない。** 履歴に残り、実行中は他プロセスから読める。
+  環境変数（`NUTPLAYER_USER` / `NUTPLAYER_PASSWORD`）を使う
 
 ## 実機テスト
 

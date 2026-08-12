@@ -228,7 +228,7 @@ suspend fun import(source: DocumentRef): AppResult<ImportReport>
 
 ```
 domain/model/Album.kt          ← レイヤ > 種別
-data/remote/dto/AlbumDto.kt
+remote/dto/AlbumDto.kt
 ui/screen/album/AlbumScreen.kt ← レイヤ > 画面
 ```
 
@@ -313,51 +313,56 @@ enum class ScreenHeightClass { REGULAR, COMPACT;
 
 ## 6. 検査
 
-実装中、以下で規約違反を機械的に洗い出す。
+実装中、以下で規約違反を機械的に洗い出す。**リポジトリ直下で実行する。**
+
+> 走査対象は3モジュール。`shared/` は 2026-08-11、`desktopApp/` は 2026-08-12 に足した
+> （→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md) /
+> [ADR-0039](adr/0039-build-the-desktop-shell-before-sharing-data.md)）。
 
 ```bash
-cd android
-
 # Any の混入
-grep -rnE ": Any\b|<Any>|, Any\b" app/src --include=*.kt
+grep -rnE ": Any\b|<Any>|, Any\b" androidApp/src shared/src desktopApp/src --include=*.kt
 
-# var の混入。src/main のみを対象とし、以下を除外する
+# var の混入。src/main と shared のみを対象とし、以下を除外する
 #   - コメント行と KDoc（「var を使わずに…」という説明文が引っかかるため）
 #   - @Inject lateinit var（Hilt のフィールド注入）
 #   - var ... by remember（Compose のローカル状態。§1.2 の例外）
-grep -rn "\bvar \b" app/src/main --include=*.kt \
+grep -rn "\bvar \b" androidApp/src/main shared/src/jvmSharedMain desktopApp/src/main --include=*.kt \
   | grep -vE ':\s*(//|\*|/\*)' | grep -v '@Inject lateinit var' \
   | grep -v 'by remember'
 
-# domain の Android 依存
-grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/domain
+# shared 全体の Android 依存
+# domain だけでなくモジュールごと見る。**ここが 0 でなくなると Windows 版が壊れる。**
+grep -rn "^import android" shared/src --include=*.kt
 
 # contentWindowInsets を渡していない Scaffold（§5.5）
 # 「Scaffold(」だけを探すと `Scaffold { inner -> }`（末尾ラムダのみ）を取り逃す。
 # 実際に Login / ServerSetup がこの形で書かれており、一度見落とした。
 comm -23 \
-  <(grep -rlE "\bScaffold\s*[({]" app/src/main --include=*.kt | sort) \
-  <(grep -rl "contentWindowInsets = WindowInsets.safeDrawing" app/src/main --include=*.kt | sort)
+  <(grep -rlE "\bScaffold\s*[({]" androidApp/src/main --include=*.kt | sort) \
+  <(grep -rl "contentWindowInsets = WindowInsets.safeDrawing" androidApp/src/main --include=*.kt | sort)
 
 # 危険な null 解除
 # 素朴に '!!' を探すと曲名「ときめき分類学!!」のような実データに当たる。
 # Kotlin の !! は必ず式の直後に来るので、識別子・閉じ括弧に続く場合だけを見る。
-grep -rnE '[a-zA-Z0-9_)\]]!!' app/src --include=*.kt
+grep -rnE '[a-zA-Z0-9_)\]]!!' androidApp/src shared/src desktopApp/src --include=*.kt
 
-# DSP の Android / media3 依存（端末なしテストの前提を守る）
-grep -rn "^import android" app/src/main/java/com/mixednuts/nutplayer/playback/effect/dsp
+# DSP の media3 依存（上の shared 検査で android は見ている）
+grep -rn "media3" shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/dsp
 
 # route への生値の展開（ADR-0010）
-grep -rn 'route.*\${.*\.value}' app/src/main/java/com/mixednuts/nutplayer/ui/navigation
+grep -rn 'route.*\${.*\.value}' androidApp/src/main/java/com/mixednuts/nutplayer/ui/navigation
 
-# M3U / 照合 / ツリーの Android 依存（端末なしテストの前提を守る）
-grep -rn "^import android"   app/src/main/java/com/mixednuts/nutplayer/data/m3u   app/src/main/java/com/mixednuts/nutplayer/domain/playlist   app/src/main/java/com/mixednuts/nutplayer/domain/folder
+# androidApp 側に共有すべきものが残っていないか（レイヤの逆流）
+# domain / dsp / m3u / remote / fake は shared にしか無い状態を保つ（ADR-0037 / ADR-0038）
+grep -rn "^package com.mixednuts.nutplayer.\(domain\|dsp\|fake\|remote\)" \
+  androidApp/src desktopApp/src --include=*.kt
 
 # SAF の Uri が data/file の外へ漏れていないか（§2.4）
 # コメントと、Media3 が Uri を要求する playback 層は除く。
 # 「SAF で選ばれたファイルを Uri として解釈するのは data/file だけ」が守りたい規則で、
 # Media3 の setArtworkUri(Uri) は避けようがない。
-grep -rn "android\.net\.Uri" app/src/main --include=*.kt   | grep -vE ':\s*(//|\*|/\*)'   | grep -vE '/(data/file|playback)/'
+grep -rn "android\.net\.Uri" androidApp/src/main --include=*.kt   | grep -vE ':\s*(//|\*|/\*)'   | grep -vE '/(data/file|playback)/'
 ```
 
 いずれも**ヒット 0 件**を基本とする。
@@ -367,7 +372,7 @@ grep -rn "android\.net\.Uri" app/src/main --include=*.kt   | grep -vE ':\s*(//|\
 
 ```bash
 grep -rnE "\b(FloatArray|DoubleArray|IntArray|ByteArray)\(" \
-  app/src/main/java/com/mixednuts/nutplayer/playback/effect/dsp
+  shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/dsp
 ```
 
 ### `var` の適用範囲と例外
@@ -386,7 +391,7 @@ grep -rnE "\b(FloatArray|DoubleArray|IntArray|ByteArray)\(" \
 
 ## 7. オーディオスレッドと DSP
 
-`playback/effect/dsp/` は他と条件が違うため、ここに限定した規則を設ける。
+`shared` の `dsp/` は他と条件が違うため、ここに限定した規則を設ける。
 
 ### 7.1 可変状態の持ち方
 
@@ -407,7 +412,7 @@ private val phase = DoubleArray(1)
 
 | 条件 | 内容 |
 |---|---|
-| 場所 | `playback/effect/dsp/` 配下のみ |
+| 場所 | `shared/.../dsp/` 配下のみ |
 | 理由 | 宣言の直上にコメントで明記する |
 | 命名 | 裸の添字を避け、**状態ごとに小さなクラスを切る**（`BiquadState` / `DelayLine` / `Lfo` / `EnvelopeFollower` / `OutputLimiter`） |
 
@@ -432,7 +437,9 @@ private val phase = DoubleArray(1)
 
 ### 7.4 Android に依存しない
 
-`playback/effect/dsp/` では `android.*` も `androidx.media3.*` も import しない。
+`dsp/` では `android.*` も `androidx.media3.*` も import しない。
+**そもそも `shared` モジュールにはどちらの依存も無い**ので、書こうとしてもコンパイルが通らない
+（→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md)）。規約から構造へ格上げした形。
 `domain` が Android に依存しない（§2.4）のと同じ理由で、
 **端末なしのユニットテストで DSP を固定できる状態**を保つため。
 
@@ -440,7 +447,8 @@ media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory`
 
 詳細は [07. オーディオ DSP §9](07-audio-dsp.md)。
 
-**同じ規則を `data/m3u/` `domain/playlist/` `domain/folder/` にも適用する。**
+**同じ規則を `domain/m3u/` `domain/playlist/` `domain/folder/` にも適用する。**
+いずれも `shared` にあるので、これも構造で保証されている。
 M3U の解析・書き出し・照合と、フォルダツリーの組み立ては純粋 Kotlin にする。
 往復の恒等性と照合の段階を**端末なしで固定できる**
 （→ [08. プレイリストと M3U](08-playlist-and-m3u.md)）。

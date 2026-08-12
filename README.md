@@ -36,24 +36,57 @@ NutPlayer (Android)  ──HTTPS──>  NutStream (API)  ──>  NAS の音楽
 | 対応 OS | Android 8.0 (API 26) 以上 |
 | 主要ライブラリ | Media3 1.4.1 / Hilt / Room / Retrofit + OkHttp / DataStore / Coil |
 
-## ビルド
+### Windows 版（着手済み・未完成）
 
-```bash
-cd android
-./gradlew :app:assembleDebug
+Kotlin Multiplatform + Compose Multiplatform で **同じリポジトリに同居**させます。
+domain 層と DSP は Android 版と共有し、音声出力だけを差し替える方針です
+（→ [ADR-0033](docs/adr/0033-build-windows-with-kmp.md)）。
+
+```
+shared/       共有する domain・DSP・M3U・通信層・フェイク（Android 非依存）
+androidApp/   Android アプリ（data・playback・ui・di）
+desktopApp/   Windows アプリ。ライブラリはフェイク、**再生は実動**
+native/       nutaudio（miniaudio 同梱）。WASAPI 共有 / 排他
 ```
 
-リリースビルドには署名設定が必要です。`android/keystore.properties.example` を
+domain・DSP・M3U・通信層の共有と、音声出力までできています
+（→ [ADR-0037](docs/adr/0037-draw-the-shared-module-boundary.md) /
+[ADR-0038](docs/adr/0038-share-the-network-layer.md) /
+[ADR-0034](docs/adr/0034-implement-audio-output-with-miniaudio.md)）。
+
+**Android では 16bit に落ちていたハイレゾが、Windows では 96kHz/24bit のまま出ます。**
+イコライザは Android 版と同じ DSP がそのまま動きます。
+
+一覧から曲を選んで再生・一時停止・シーク・曲送りができます
+（→ [ADR-0040](docs/adr/0040-drive-desktop-playback-through-the-shared-controller.md)）。
+
+```bash
+powershell native/build.ps1              # nutaudio.dll（音声に必要）
+./gradlew :desktopApp:run -Pmusic=<音源のルート>
+```
+
+JDK 22 以上が要ります（FFM を使うため）。手元に無ければ Gradle が調達します。
+
+## ビルド
+
+リポジトリ直下で実行します。
+
+```bash
+./gradlew :androidApp:assembleDebug
+```
+
+リリースビルドには署名設定が必要です。`keystore.properties.example` を
 `keystore.properties` にコピーして値を埋めてください（**このファイルはコミットしません**）。
 
 ```bash
-./gradlew :app:assembleRelease      # → NutPlayer_v<version>.apk
+./gradlew :androidApp:assembleRelease      # → NutPlayer_v<version>.apk
 ```
 
 テストは JVM 上で完結します（`androidTest` は使っていません）。
 
 ```bash
-./gradlew :app:testDebugUnitTest
+./gradlew :shared:jvmTest                  # domain / DSP / M3U
+./gradlew :androidApp:testDebugUnitTest    # data / playback / ui
 ```
 
 ## ドキュメント

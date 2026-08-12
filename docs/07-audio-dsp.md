@@ -543,7 +543,7 @@ DSP は本質的に可変状態の塊なので、ここが設計の勘所にな�
 1. **可変スカラは1要素のプリミティブ配列に持つ。**
    `DoubleArray(1)` の要素書き換えは `var` ではなく、
    「`val` 参照の中身を差し替える」という [06 §1.2](06-coding-standards.md) の考え方そのもの。
-   ただし濫用を防ぐため `playback/effect/dsp/` 配下に限定し、宣言の直上に理由を書く
+   ただし濫用を防ぐため `shared` の `dsp/` 配下に限定し、宣言の直上に理由を書く
 
 2. **裸の添字を避け、状態ごとに小さなクラスを切る**（[06 §2.1](06-coding-standards.md)）。
 
@@ -593,12 +593,12 @@ DSP は本質的に可変状態の塊なので、ここが設計の勘所にな�
 **`Vefx` に1行足すと、コンパイラが追加漏れを全部指摘する。**
 
 ```
-1. domain/audio/Vefx.kt に data class Echo(override val depth: EffectAmount) : Modulated
+1. shared     domain/audio/Vefx.kt                     に data class Echo(...) : Modulated
        ↓
 2. Vefx.scaledBy() の実装が要求される              → 深さに効果量を掛けた copy を返す
-3. playback/effect/dsp/VefxStage.kt            の when が赤くなる → DSP を書いて分岐を足す
-4. data/preference/model/EffectSettingsPayload.kt の when が赤くなる → 文字列名を足す
-5. ui/screen/effect/VefxKind.kt                の when が赤くなる → 表示名とチップを足す
+3. shared     dsp/VefxStage.kt                         の when が赤くなる → DSP を書いて分岐を足す
+4. androidApp data/preference/model/EffectSettingsPayload.kt の when が赤くなる → 文字列名を足す
+5. androidApp ui/screen/effect/VefxKind.kt            の when が赤くなる → 表示名とチップを足す
 ```
 
 保存形式の前方互換（未知の種別 → `OFF` に落として他のフィールドは保持）があるため、

@@ -8,23 +8,28 @@
 
 ## 1. パッケージ構成
 
+**2つのモジュールに分かれる**（→ [ADR-0037](adr/0037-draw-the-shared-module-boundary.md)）。
+`shared` は Windows 版と共有し、**Android を一切参照しない**。
+
+### `shared`（Android / Windows 共通）
+
 ```
-android/app/src/main/java/com/mixednuts/nutplayer/
-├── NutPlayerApp.kt
-├── MainActivity.kt
+shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 ├── domain/
 │   ├── model/       Ids, Track, Album, Artist, AlbumFilter, Playlist,
 │   │                AudioQuality, AudioCodec, PlaybackQueue
-│   ├── auth/        Session, User, Credentials, Permission, HandoffCode
+│   ├── auth/        Session, User, Credentials, Permission, HandoffCode,
+│   │                SessionStore   ★ トークン保管の契約。実装は androidApp
 │   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
 │   │                GainDb, EffectAmount, FilterPosition, EffectIntensity
+│   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
 │   ├── playlist/    TrackMatcher, MatchKey, MatchSource, ImportReport
-│   │                ★ Android を import しない純 Kotlin
-│   ├── folder/      FolderNode, FolderTree
-│   │                ★ 同上。build() は純粋関数
-│   ├── playback/    PlaybackController, PlaybackState,
-│   │                PlaybackMode, RepeatMode, QueueStarter
-│   │                ★ 再生の契約と状態。Media3 を import しない
+│   ├── folder/      FolderNode, FolderTree      ← build() は純粋関数
+│   ├── playback/    PlaybackController, PlaybackState, PlaybackMode,
+│   │                RepeatMode, QueueStarter, StreamUrlResolver
+│   │                ★ 再生の契約。Media3 も接続先の設定も知らない
+│   ├── file/        DocumentGateway   ★ 契約のみ。実装は androidApp
+│   ├── network/     NetworkStateProvider, ServerUrlProvider   ★ 同上
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
 │   │                AudioEffectRepository, PlaylistRepository,
 │   │                PlaybackModeRepository
@@ -32,30 +37,46 @@ android/app/src/main/java/com/mixednuts/nutplayer/
 │   │                Create|Rename|Delete|AddTracksTo|Move*Playlist*,
 │   │                Import|ExportPlaylist
 │   ├── result/      AppResult, AppError
-│   └── text/        TextNormalizer
+│   ├── text/        TextNormalizer
+│   └── time/        Clock
+├── dsp/             Biquad*, EqualizerStage, FilterStage, VefxStage,
+│                    EffectChain, DelayLine, Lfo, Dynamics,
+│                    OutputLimiter, SoftClipper, EffectFormat
+├── remote/          api/{NutPlayerApi, AuthApi}, dto/, mapper/UserDtoMapper,
+│                    interceptor/{Auth, ServerUrl, ServerUrlRewriter},
+│                    authenticator/TokenAuthenticator, ErrorMapper
+│                    ★ docs/04 の契約の実装。Retrofit / OkHttp は JVM なのでそのまま動く
+└── fake/            FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
+                     ★ 試験と、サーバ無しでの UI 開発に使う（ADR-0007）
+```
+
+### `androidApp`（Android 専用）
+
+```
+androidApp/src/main/java/com/mixednuts/nutplayer/
+├── NutPlayerApp.kt
+├── MainActivity.kt
 ├── data/
-│   ├── remote/      api/, dto/, mapper/, interceptor/, authenticator/
-│   ├── local/       NutPlayerDatabase, entity/, dao/, mapper/   ← キャッシュ + 同期カーソル
+│   ├── local/       NutPlayerDatabase, entity/, dao/            ← キャッシュ + 同期カーソル
+│   │   ├── mapper/  TrackEntityMapper, TrackDtoMapper, Projection*Mapper
+│   │   │            ★ Room の Entity を作る・読むものはここに集める
 │   │   └── user/    UserDatabase, entity/, dao/, mapper/        ← ユーザーデータ。破棄不可
-│   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
-│   │                ★ Android を import しない純 Kotlin
-│   ├── file/        DocumentGateway   ★ android.net.Uri をここより外へ出さない
-│   ├── preference/  SettingsDataStore, SessionStore, AudioEffectDataStore,
+│   ├── file/        AndroidDocumentGateway   ★ android.net.Uri をここより外へ出さない
+│   ├── network/     AndroidNetworkStateProvider
+│   ├── preference/  SettingsDataStore, EncryptedSessionStore, AudioEffectDataStore,
 │   │                PlaybackModeDataStore
-│   ├── repository/  LibraryRepositoryImpl, SettingsRepositoryImpl,
-│   │                AuthRepositoryImpl, AudioEffectRepositoryImpl,
-│   │                PlaylistRepositoryImpl, PlaybackModeRepositoryImpl
-│   └── fake/        FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
+│   │                ★ SettingsDataStore が ServerUrlProvider を実装する
+│   ├── update/      ApkDownloader, ApkInstaller
+│   └── repository/  LibraryRepositoryImpl, SettingsRepositoryImpl,
+│                    AuthRepositoryImpl, AudioEffectRepositoryImpl,
+│                    PlaylistRepositoryImpl, PlaybackModeRepositoryImpl
 ├── deeplink/        HandoffLinkParser, HandoffCodeReceiver
 │                    ★ アプリの入口。HandoffLinkParser は android を import しない
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackModeMapper
 │   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
-│       │            EffectSettingsBus, EffectSettingsApplier, PcmCodec
-│       └── dsp/     Biquad*, EqualizerStage, FilterStage, VefxStage,
-│                    EffectChain, DelayLine, Lfo, Dynamics,
-│                    OutputLimiter, SoftClipper
-│                    ★ media3 も android も import しない純 Kotlin
+│                    EffectSettingsBus, EffectSettingsApplier, PcmCodec
+│                    ★ shared の dsp/ を media3 の器に載せるだけ
 ├── ui/              theme/, navigation/{Destination, RouteArgument, NavHost},
 │                    component/, screen/{splash,serversetup,login,library,
 │                    folder,artist,album,player,settings,effect,playlist}
@@ -63,14 +84,95 @@ android/app/src/main/java/com/mixednuts/nutplayer/
                      PlaybackModule, AuthModule, AudioEffectModule, ImageModule
 ```
 
-`playback/effect/dsp/` を純 Kotlin に保つのは、**端末なしのユニットテストで
+### `desktopApp`（Windows 専用）
+
+```
+desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
+├── Main.kt          入口。Window と、presenter を紐づける CoroutineScope
+├── AppComponent.kt  コンポジションルート。**依存を組み立てる唯一の場所**
+├── audio/
+│   ├── NutAudioLibrary            nutaudio.dll の FFM 束縛と呼び戻しの生成
+│   ├── WasapiAudioOutput          AudioOutput の実装。WASAPI 共有 / 排他
+│   ├── MiniAudioFileSource        AudioSource の実装。手元のファイルを読む
+│   ├── MiniAudioStreamSource      AudioSource の実装。サーバから食わせる（ADR-0043）
+│   ├── LocalFileAudioSourceFactory  音源ルートから開く（検証と手元再生用）
+│   ├── HttpAudioSourceFactory     ★ 揃っていればファイル、無ければストリーム
+│   ├── AudioPump                  デコード → EffectChain → 出力 を**1周ずつ**進める
+│   ├── DesktopPlayer              ★ PlaybackController の実装（ADR-0040）
+│   ├── PlayerCommand              UI → 再生スレッドへ渡す不変の要求
+│   ├── AudioProbe                 1曲流してアンダーランを見る   ★ 検証用
+│   └── PlaybackProbe              再生・シーク・曲送りを通しで見る ★ 検証用
+├── stream/                        **落としながら鳴らす**ための層（ADR-0043）
+│   ├── ByteRanges                 手元にあるバイト区間。**穴の在り処を持つ**
+│   ├── PartialFileCache           `.part` への読み書きと、揃ったら本ファイルへ昇格
+│   ├── RemoteAudioBytes           HTTP Range の要求と、読み出しの待ち合わせ
+│   └── AudioCache                 置き場と上限。**使っている曲を押さえる**（ADR-0045）
+├── data/
+│   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
+│   ├── DesktopSettingsStore       接続先とキャッシュ上限。ServerUrlProvider の実装
+│   ├── AudioCacheSettings         設定画面が触る範囲だけの口（ADR-0046）
+│   ├── DesktopSessionStore        トークン。SessionStore の実装
+│   ├── DesktopNetwork             OkHttp / Retrofit の組み立て（Hilt 無し）
+│   ├── ServerProbe                ログイン → 同期 を通しで見る    ★ 検証用
+│   ├── StreamingProbe             Range 再生・シーク・昇格を見る  ★ 検証用
+│   └── LibraryProbe               絞り込みとフォルダの木を見る    ★ 検証用（音は鳴らない）
+└── ui/
+    ├── theme/       NutPlayerTheme   ★ 固定の暗色。Material You は Windows に無い
+    ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
+    ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
+    ├── player/      PlayerBar        ★ 常時表示。畳まない（ADR-0040 決定7）
+    ├── library/     LibraryScreen, LibraryPresenter, LibraryUiState, LibraryAxis
+    └── settings/    SettingsPane, SettingsPresenter, SettingsUiState, CacheLimitChoices
+```
+
+サイドバーで軸を選び、右に**左＝入れ物／右＝曲**の面を並べる
+（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。
+下に再生バーを敷く。
+
+```
+アーティスト   アーティスト｜アルバム｜曲          （3面で固定）
+アルバム                  アルバム｜曲          （2面で固定）
+フォルダ      すべて｜ラブライブ｜Aqours｜…      （潜った分だけ列が増える）
+```
+
+サイドバーの一番下が「設定」で、押すと**右側だけ**が設定に替わる
+（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。
+
+曲をクリックすると `PlayAlbumUseCase` / `PlayFolderUseCase` → `QueueStarter`
+→ `PlaybackController` と、**Android 版とまったく同じ道**を通る。
+
+```
+native/
+├── miniaudio.h   0.11.21 を版固定で同梱（ビルドにネットワークを要らなくする）
+├── nutaudio.h/.c C の薄い層。**リアルタイムスレッドをここに閉じる**
+└── build.ps1     MSVC で nutaudio.dll を作る
+```
+
+実サーバのライブラリを出し、**落としながら鳴らす**ところまで動いている
+（→ [ADR-0042](adr/0042-show-the-real-library-and-stream-from-the-server.md) /
+[ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)）。
+Room は入れていない。1,967 曲をメモリに置いても数 MB で足りる。
+
+| Android 版との違い | 理由 |
+|---|---|
+| Hilt ではなく `AppComponent`（手書き） | Hilt は Android 専用（[ADR-0033](adr/0033-build-windows-with-kmp.md) 決定4） |
+| `ViewModel` ではなく `Presenter` | `androidx.lifecycle.ViewModel` を継承していない。名前を借りると `onCleared()` の期待が付く |
+| `LibraryTab`（4タブ・横スワイプ）ではなく `LibraryAxis`（サイドバー） | 取りうる値も並べ方も違う。共有すると両方が窮屈になる |
+| Media3 ではなく miniaudio + FFM | Media3 は Android 専用（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)）。**DSP は同じものをそのまま使う** |
+
+---
+
+`dsp/` を純 Kotlin に保つのは、**端末なしのユニットテストで
 DSP を固定できる状態を維持するため**（[06 §7.4](06-coding-standards.md)）。
 media3 に触れるのは `NutEffectAudioProcessor` と `EffectRenderersFactory` だけ。
 
-同じ狙いで **`data/m3u/` `domain/playlist/` `domain/folder/` も Android に依存させない**。
+同じ狙いで **`domain/m3u/` `domain/playlist/` `domain/folder/` も Android に依存させない**。
 M3U の往復と照合、ツリーの組み立ては**端末なしで固定できる**
-（→ [08](08-playlist-and-m3u.md)）。SAF に触れるのは `data/file/DocumentGateway` だけで、
+（→ [08](08-playlist-and-m3u.md)）。SAF に触れるのは `data/file/AndroidDocumentGateway` だけで、
 `android.net.Uri` はここより外へ出さない。
+
+**モジュールを分けたことで、これらは規約ではなく構造で保証されるようになった。**
+`shared` には Android の依存が1つも入っていないため、書こうとしてもコンパイルが通らない。
 
 **`local/` と `local/user/` を分けているのは移行方針が正反対だから。**
 キャッシュは `fallbackToDestructiveMigration()`、ユーザーデータは明示的な `Migration`
