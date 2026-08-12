@@ -402,8 +402,20 @@ NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
             return NULL;
         }
 
-        /* 先詰めはデバイスのバッファ1本ぶんを基準にする（共有モードと同じ考え方）。 */
-        output->prerollFrames = (ma_uint32)output->exclusiveFormat.bufferFrames;
+        /*
+         * 先詰めは**共有モードと同じく時間で決める**（docs/adr/0050 の追記）。
+         *
+         * 当初はデバイスのバッファ1本ぶん（既定周期＝10ms 前後）にしていたが、
+         * **それでは足りず、一定間隔で音が途切れた。** 排他モードの周期は共有より
+         * ずっと短く、デコード側が1周（約 23ms）書く間にバッファを撃ち抜く。
+         *
+         * 時間で決めればレートにも周期にも依存しない。
+         */
+        output->prerollFrames = ((ma_uint32)sampleRate * NUT_PREROLL_MS) / 1000;
+        if (output->prerollFrames < (ma_uint32)output->exclusiveFormat.bufferFrames * 2) {
+            /* 最低でもデバイスのバッファ2本。1本だと次の周期に間に合わない。 */
+            output->prerollFrames = (ma_uint32)output->exclusiveFormat.bufferFrames * 2;
+        }
         if (output->prerollFrames > (ma_uint32)bufferFrames / 2) {
             output->prerollFrames = (ma_uint32)bufferFrames / 2;
         }
@@ -624,6 +636,25 @@ NUT_API int nut_output_native_bits(nut_output* output)
 NUT_API int nut_output_is_exclusive(nut_output* output)
 {
     return (output != NULL && output->exclusive != NULL) ? 1 : 0;
+}
+
+NUT_API long long nut_output_late_events(nut_output* output)
+{
+    if (output == NULL || output->exclusive == NULL) {
+        return 0;
+    }
+    return nut_wasapi_late_events(output->exclusive);
+}
+
+NUT_API int nut_output_buffer_frames(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    if (output->exclusive != NULL) {
+        return output->exclusiveFormat.bufferFrames;
+    }
+    return (int)output->device.playback.internalPeriodSizeInFrames;
 }
 
 NUT_API long long nut_output_frames_played(nut_output* output)

@@ -58,6 +58,20 @@ class WasapiAudioOutput private constructor(
     override val underrunCount: Long
         get() = NutAudioLibrary.outputUnderruns.invokeExact(handle) as Long
 
+    /**
+     * **再生スレッドが締切に間に合わなかった回数**（docs/adr/0050 の追記）。
+     *
+     * [underrunCount] とは別物。あちらはリングが枯れた回数で、
+     * **リングが潤沢でも機器側で音が途切れることがある。**
+     * 排他モードでのみ数える。
+     */
+    val lateEventCount: Long
+        get() = NutAudioLibrary.outputLateEvents.invokeExact(handle) as Long
+
+    /** 機器へ渡している1回ぶんのフレーム数。周期の実測値。 */
+    val bufferFrames: Int
+        get() = NutAudioLibrary.outputBufferFrames.invokeExact(handle) as Int
+
     override fun write(samples: FloatArray, offsetFrames: Int, frameCount: Int): Int {
         require(samples.size >= (offsetFrames + frameCount) * channelCount) {
             "samples が短い: ${samples.size} < ${(offsetFrames + frameCount) * channelCount}"
@@ -155,8 +169,11 @@ class WasapiAudioOutput private constructor(
              * 違うのはよくあることで、アプリが黙っていると切り分けが始められない。
              * 画面へ出すのは設定画面を作るときに回す。
              */
+            val periodFrames = NutAudioLibrary.outputBufferFrames.invokeExact(handle) as Int
             println(
                 "[audio] $deviceName / $actualRate Hz / $actualChannels ch / mode=$mode" +
+                    " / 周期 ${periodFrames} フレーム" +
+                    "（${"%.1f".format(periodFrames * 1000.0 / actualRate)}ms）" +
                     if (actualRate != sampleRateHz) "  !! 要求 $sampleRateHz Hz と違う" else "",
             )
 

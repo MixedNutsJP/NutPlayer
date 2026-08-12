@@ -103,6 +103,12 @@ object NutAudioLibrary {
     val outputIsExclusive: MethodHandle =
         handleOf("nut_output_is_exclusive", FunctionDescriptor.of(INT, POINTER))
 
+    val outputLateEvents: MethodHandle =
+        handleOf("nut_output_late_events", FunctionDescriptor.of(LONG, POINTER))
+
+    val outputBufferFrames: MethodHandle =
+        handleOf("nut_output_buffer_frames", FunctionDescriptor.of(INT, POINTER))
+
     val outputWrite: MethodHandle =
         handleOf("nut_output_write", FunctionDescriptor.of(INT, POINTER, POINTER, INT))
 

@@ -98,6 +98,15 @@ object AudioProbe {
                 // **供給中のアンダーランだけを見る。** 音源が尽きた後は書き手がいないので
                 // コールバックが空振りするのは当たり前で、指標にならない。
                 println("アンダーラン（供給中）: ${result.underrunCount} 回")
+
+                /*
+                 * **リングの枯渇とは別物**（docs/adr/0050 の追記）。
+                 * リングが潤沢でも、再生スレッドが周期内に返せなければ機器は途切れる。
+                 * アンダーランが 0 でも音が切れる、という報告を切り分けるための数。
+                 */
+                if (output.isExclusive) {
+                    println("締切落ち: ${output.lateEventCount} 回 / 周期 ${output.bufferFrames} フレーム")
+                }
                 println(if (result.underrunCount == 0L) "OK" else "!! 供給が追いついていない")
             }
         }

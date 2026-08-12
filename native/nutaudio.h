@@ -115,6 +115,18 @@ NUT_API int nut_output_native_bits(nut_output* output);
 NUT_API int nut_output_is_exclusive(nut_output* output);
 
 /*
+ * **再生スレッドが締切に間に合わなかった回数**（docs/adr/0050 の追記）。
+ *
+ * `nut_output_underruns` とは別物。あちらはリングバッファが枯れた回数で、
+ * **リングが潤沢でも機器側で音が途切れることがある。**
+ * 排他モード（自前の WASAPI）でのみ数える。共有モードは常に 0。
+ */
+NUT_API long long nut_output_late_events(nut_output* output);
+
+/* 機器へ渡している1回ぶんのフレーム数。周期の実測値。 */
+NUT_API int nut_output_buffer_frames(nut_output* output);
+
+/*
  * 音量を 0.0〜1.0 で指定する（docs/adr/0048）。
  *
  * **掛けるのはリングバッファから吸い出した直後**で、書き込む側では掛けない。

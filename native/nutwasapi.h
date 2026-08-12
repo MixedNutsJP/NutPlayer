@@ -59,6 +59,20 @@ int nut_wasapi_start(nut_wasapi* wasapi);
 /* デバイス名を UTF-8 で書き込む。書いた長さ（終端を含まない）を返す。 */
 int nut_wasapi_device_name(nut_wasapi* wasapi, char* buffer, int bufferSize);
 
+/*
+ * **締切に間に合わなかった回数**（docs/adr/0050 の追記）。
+ *
+ * リングバッファの枯渇（アンダーラン）とは別物。リングが潤沢でも、
+ * 再生スレッドが周期内に `ReleaseBuffer` を返せなければ機器は前の中身を鳴らす。
+ * **こちらは Kotlin 側の underruns では見えない。**
+ *
+ * 判定はイベント間隔が周期の 1.5 倍を超えたかどうか。
+ */
+long long nut_wasapi_late_events(nut_wasapi* wasapi);
+
+/* 実際に渡されたイベント数。上と併せて割合を出す。 */
+long long nut_wasapi_render_events(nut_wasapi* wasapi);
+
 void nut_wasapi_close(nut_wasapi* wasapi);
 
 #ifdef __cplusplus

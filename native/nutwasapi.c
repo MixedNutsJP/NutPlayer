@@ -61,6 +61,16 @@ struct nut_wasapi {
     float* scratch;
 
     volatile LONG running;
+
+    /*
+     * 締切落ちの計測（docs/adr/0050 の追記）。
+     * **再生スレッドだけが書き、外からは読むだけ。** 目安なので厳密な同期はしない。
+     */
+    volatile long long renderEvents;
+    volatile long long lateEvents;
+    /* イベント間隔の上限（QPC のカウント）。これを超えたら落としたとみなす。 */
+    LONGLONG lateThreshold;
+
     char name[256];
 };
 
@@ -107,6 +117,15 @@ static const nut_format_candidate NUT_CANDIDATES[] = {
 };
 
 #define NUT_CANDIDATE_COUNT (sizeof(NUT_CANDIDATES) / sizeof(NUT_CANDIDATES[0]))
+
+/*
+ * 周期の余裕（docs/adr/0050）。既定の何倍を先に試すか。
+ * **音楽再生に低遅延は要らない。** 途切れない方が大事。
+ */
+#define NUT_PERIOD_MULTIPLIER 4
+
+/* 下限 40ms（100ns 単位）。既定周期が極端に短い機器でもここまで広げる。 */
+#define NUT_MIN_PERIOD_100NS 400000
 
 /* ---- f32 から機器の形式へ --------------------------------------------- */
 
@@ -176,11 +195,27 @@ static DWORD WINAPI nut_render_thread(LPVOID parameter)
     nut_wasapi* wasapi = (nut_wasapi*)parameter;
     DWORD taskIndex = 0;
     HANDLE task;
+    LARGE_INTEGER previous;
 
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    previous.QuadPart = 0;
 
-    /* 音声用の優先度をもらう。無くても鳴るが、取れるなら取る。 */
+    /*
+     * 音声用の優先度をもらう（docs/adr/0050 の追記）。
+     *
+     * **`AvSetMmThreadCharacteristics` だけでは足りなかった。**
+     * これは MMCSS の枠に入れるだけで、枠の中の優先度は既定（NORMAL）のまま。
+     * 実測で 2 秒に1回ほど 40ms の締切に落ちていた。
+     *
+     * `AVRT_PRIORITY_CRITICAL` まで上げ、取れなければ素の優先度も上げておく。
+     * どちらも失敗しても鳴ることは鳴る（落ちる回数が増えるだけ）。
+     */
     task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+    if (task != NULL) {
+        AvSetMmThreadPriority(task, AVRT_PRIORITY_CRITICAL);
+    } else {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    }
 
     while (InterlockedCompareExchange(&wasapi->running, 1, 1) == 1) {
         BYTE* buffer = NULL;
@@ -193,8 +228,22 @@ static DWORD WINAPI nut_render_thread(LPVOID parameter)
             break;
         }
         if (FAILED(IAudioRenderClient_GetBuffer(wasapi->render, frames, &buffer))) {
+            /* 取れないのも締切落ちと同じ結果になる（機器は前の中身を鳴らす）。 */
+            wasapi->lateEvents += 1;
             continue;
         }
+
+        /* **間隔を見る。** 周期の 1.5 倍を超えていたら1回ぶん落としている。 */
+        {
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            if (previous.QuadPart != 0 &&
+                (now.QuadPart - previous.QuadPart) > wasapi->lateThreshold) {
+                wasapi->lateEvents += 1;
+            }
+            previous = now;
+        }
+        wasapi->renderEvents += 1;
 
         wasapi->fill(wasapi->userData, wasapi->scratch, (int)frames);
         nut_convert(wasapi->scratch, buffer,
@@ -352,9 +401,39 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
     }
 
     IAudioClient_GetDevicePeriod(wasapi->client, &defaultPeriod, &minimumPeriod);
-    if (FAILED(nut_initialize(wasapi, wasapi->device, &format, defaultPeriod))) {
-        nut_wasapi_close(wasapi);
-        return NULL;
+
+    /*
+     * **既定の周期そのままでは短すぎる**（docs/adr/0050 の追記）。
+     *
+     * 排他モードの既定周期は 10ms 前後で、しかも
+     * `hnsBufferDuration == hnsPeriodicity` が要求されるため、
+     * バッファもその長さになる。ローカル再生では持つが、
+     * **ストリーミングと先読みを同時に回すと取りこぼして一定間隔で途切れた。**
+     *
+     * 音楽再生に低遅延は要らない。余裕のある周期を先に試し、
+     * 断られたら既定へ戻す。
+     */
+    {
+        REFERENCE_TIME comfortable = defaultPeriod * NUT_PERIOD_MULTIPLIER;
+        if (comfortable < NUT_MIN_PERIOD_100NS) {
+            comfortable = NUT_MIN_PERIOD_100NS;
+        }
+
+        if (FAILED(nut_initialize(wasapi, wasapi->device, &format, comfortable))) {
+            /*
+             * **client を作り直してから再試行する。**
+             * 一度 Initialize を呼んだ client を使い回すのは筋が悪く、
+             * 断られた理由によっては次も同じ結果になる。
+             */
+            IAudioClient_Release(wasapi->client);
+            wasapi->client = NULL;
+            if (FAILED(IMMDevice_Activate(wasapi->device, &NUT_IID_IAudioClient, CLSCTX_ALL, NULL,
+                                          (void**)&wasapi->client)) ||
+                FAILED(nut_initialize(wasapi, wasapi->device, &format, defaultPeriod))) {
+                nut_wasapi_close(wasapi);
+                return NULL;
+            }
+        }
     }
 
     if (FAILED(IAudioClient_GetBufferSize(wasapi->client, &bufferFrames)) || bufferFrames == 0) {
@@ -378,6 +457,14 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
     wasapi->format.bufferFrames = (int)bufferFrames;
     wasapi->containerBits       = candidate.containerBits;
 
+    /* 周期の 1.5 倍を QPC のカウントに直す。 */
+    {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        wasapi->lateThreshold =
+            (LONGLONG)((double)frequency.QuadPart * bufferFrames * 1.5 / sampleRate);
+    }
+
     wasapi->scratch = (float*)malloc((size_t)bufferFrames * channels * sizeof(float));
     if (wasapi->scratch == NULL) {
         nut_wasapi_close(wasapi);
@@ -396,6 +483,26 @@ int nut_wasapi_start(nut_wasapi* wasapi)
 {
     if (wasapi == NULL || wasapi->thread != NULL) {
         return 0;
+    }
+
+    /*
+     * **最初の1回は Start の前に埋める**（docs/adr/0050 の追記）。
+     *
+     * イベント駆動の排他モードは、開始時点でバッファが埋まっていることを前提にしている。
+     * 空のまま Start すると、最初の周期ぶんが未定義の中身のまま鳴り、
+     * 以降のイベントも1つずれたまま回りうる。
+     */
+    {
+        BYTE* buffer = NULL;
+        UINT32 frames = (UINT32)wasapi->format.bufferFrames;
+
+        if (SUCCEEDED(IAudioRenderClient_GetBuffer(wasapi->render, frames, &buffer))) {
+            wasapi->fill(wasapi->userData, wasapi->scratch, (int)frames);
+            nut_convert(wasapi->scratch, buffer,
+                        frames * (UINT32)wasapi->format.channels,
+                        wasapi->containerBits, wasapi->format.isFloat);
+            IAudioRenderClient_ReleaseBuffer(wasapi->render, frames, 0);
+        }
     }
 
     InterlockedExchange(&wasapi->running, 1);
@@ -430,6 +537,16 @@ int nut_wasapi_device_name(nut_wasapi* wasapi, char* buffer, int bufferSize)
     memcpy(buffer, wasapi->name, length);
     buffer[length] = '\0';
     return (int)length;
+}
+
+long long nut_wasapi_late_events(nut_wasapi* wasapi)
+{
+    return (wasapi == NULL) ? 0 : wasapi->lateEvents;
+}
+
+long long nut_wasapi_render_events(nut_wasapi* wasapi)
+{
+    return (wasapi == NULL) ? 0 : wasapi->renderEvents;
 }
 
 void nut_wasapi_close(nut_wasapi* wasapi)
