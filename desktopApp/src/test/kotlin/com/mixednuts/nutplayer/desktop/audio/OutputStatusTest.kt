@@ -17,7 +17,7 @@ class OutputStatusTest {
     fun `排他でレートも量子化ビット数も合えば成立する`() {
         val status = exclusive(nativeRate = 96_000, nativeBits = 24)
 
-        assertEquals(BitPerfectVerdict.Achieved, status.verdictFor(96_000, 24))
+        assertEquals(BitPerfectVerdict.Achieved(), status.verdictFor(96_000, 24))
     }
 
     @Test
@@ -45,14 +45,57 @@ class OutputStatusTest {
     fun `音源の量子化ビット数が分からなければそこは問わない`() {
         val status = exclusive(nativeRate = 44_100, nativeBits = 16)
 
-        assertEquals(BitPerfectVerdict.Achieved, status.verdictFor(44_100, sourceBitDepth = null))
+        assertEquals(BitPerfectVerdict.Achieved(), status.verdictFor(44_100, sourceBitDepth = null))
     }
 
     @Test
     fun `共有でRAWが通りレートも合い主音量が満なら成立する`() {
         val status = shared(nativeRate = 44_100, isRaw = true, converting = false, volume = 1.0f)
 
-        assertEquals(BitPerfectVerdict.Achieved, status.verdictFor(44_100, 24))
+        assertEquals(BitPerfectVerdict.Achieved(), status.verdictFor(44_100, 24))
+    }
+
+    @Test
+    fun `共有ではWindowsのリサンプルを許容して成立させる`() {
+        /*
+         * **共有を選ぶ人は同居を優先している**（docs/adr/0052 決定7）。
+         * リサンプルまで拒むと成立する場面が無くなる。TuneBrowser も同じ立場。
+         * ただし**許容したことは握り潰さず** tolerated に残す。
+         */
+        val status = shared(nativeRate = 192_000, isRaw = true, converting = true, volume = 1.0f)
+
+        assertEquals(
+            BitPerfectVerdict.Achieved(
+                tolerated = listOf(
+                    BitPerfectObstacle.RATE_MISMATCH,
+                    BitPerfectObstacle.ENGINE_CONVERTING,
+                ),
+            ),
+            status.verdictFor(44_100, 24),
+        )
+    }
+
+    @Test
+    fun `排他ではリサンプルを許容しない`() {
+        // 排他を選ぶ人は機器へ届く標本が一致することを求めている。
+        val status = exclusive(nativeRate = 192_000, nativeBits = 24)
+
+        assertEquals(
+            BitPerfectVerdict.Blocked(listOf(BitPerfectObstacle.RATE_MISMATCH)),
+            status.verdictFor(44_100, 24),
+        )
+    }
+
+    @Test
+    fun `共有でも情報が落ちるビット数の変更は許容しない`() {
+        // 拡張（16→32）は無損失だが、削る方向は戻らない。
+        val status = shared(nativeRate = 44_100, isRaw = true, converting = false, volume = 1.0f)
+            .copy(nativeBitDepth = 16)
+
+        assertEquals(
+            BitPerfectVerdict.Blocked(listOf(BitPerfectObstacle.BIT_DEPTH_TRUNCATED)),
+            status.verdictFor(44_100, 24),
+        )
     }
 
     @Test
@@ -85,17 +128,7 @@ class OutputStatusTest {
         val status = exclusive(nativeRate = 44_100, nativeBits = 24)
             .copy(isRaw = false, endpointVolume = 0.3f)
 
-        assertEquals(BitPerfectVerdict.Achieved, status.verdictFor(44_100, 24))
-    }
-
-    @Test
-    fun `エンジンに変換させていれば成立しない`() {
-        val status = shared(nativeRate = 44_100, isRaw = true, converting = true, volume = 1.0f)
-
-        assertEquals(
-            BitPerfectVerdict.Blocked(listOf(BitPerfectObstacle.ENGINE_CONVERTING)),
-            status.verdictFor(44_100, 24),
-        )
+        assertEquals(BitPerfectVerdict.Achieved(), status.verdictFor(44_100, 24))
     }
 
     @Test
@@ -105,11 +138,10 @@ class OutputStatusTest {
 
         val verdict = status.verdictFor(44_100, 24)
 
+        // 共有なのでリサンプルは許容し、**直せるものだけ**を理由に挙げる。
         assertEquals(
             BitPerfectVerdict.Blocked(
                 listOf(
-                    BitPerfectObstacle.RATE_MISMATCH,
-                    BitPerfectObstacle.ENGINE_CONVERTING,
                     BitPerfectObstacle.EFFECTS_APPLIED,
                     BitPerfectObstacle.ENDPOINT_VOLUME,
                 ),
@@ -123,12 +155,12 @@ class OutputStatusTest {
         // **分からないことを不成立の根拠にしない。** 読めない環境で常に不成立になる。
         val status = shared(nativeRate = 44_100, isRaw = true, converting = false, volume = null)
 
-        assertEquals(BitPerfectVerdict.Achieved, status.verdictFor(44_100, 24))
+        assertEquals(BitPerfectVerdict.Achieved(), status.verdictFor(44_100, 24))
     }
 
     @Test
     fun `成立しないなら理由が必ずある`() {
-        val verdict = shared(nativeRate = 48_000, isRaw = true, converting = false, volume = 1.0f)
+        val verdict = shared(nativeRate = 48_000, isRaw = false, converting = false, volume = 1.0f)
             .verdictFor(44_100, 24)
 
         assertTrue((verdict as BitPerfectVerdict.Blocked).obstacles.isNotEmpty())

@@ -96,6 +96,20 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
                             nut_wasapi_format* outFormat);
 
 /*
+ * 機器（エンジン）の混合形式を読む。成功なら 1（docs/adr/0052）。
+ *
+ * **開かずに読める。** 共有モードではエンジンがすべてをこの形式へ揃えてから
+ * 機器へ渡すので、これが「機器が受け取っている形式」になる。
+ *
+ * miniaudio 任せの共有モードでも要る。あちらが報告する `internalSampleRate` は
+ * **miniaudio が書いている形式**であって、機器が受け取る形式ではない
+ * （`AUTOCONVERTPCM` でエンジンに変換させているため）。
+ *
+ * utf16DeviceId が NULL なら既定の再生デバイス。
+ */
+int nut_wasapi_mix_format(const wchar_t* utf16DeviceId, int* outSampleRate, int* outBits);
+
+/*
  * 機器の主音量（0.0〜1.0）。取れなければ負（docs/adr/0052）。
  *
  * **共有モードでは 1.0 でなければビットパーフェクトにならない。**

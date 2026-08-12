@@ -61,7 +61,7 @@ data class OutputStatus(
      * 何を直せば成立するのかが分からない。
      */
     fun verdictFor(sourceSampleRateHz: Int, sourceBitDepth: Int?): BitPerfectVerdict {
-        val obstacles = buildList {
+        val found = buildList {
             if (nativeSampleRateHz != sourceSampleRateHz) add(BitPerfectObstacle.RATE_MISMATCH)
             if (sourceBitDepth != null && nativeBitDepth < sourceBitDepth) {
                 add(BitPerfectObstacle.BIT_DEPTH_TRUNCATED)
@@ -79,15 +79,23 @@ data class OutputStatus(
                 }
             }
         }
-        return if (obstacles.isEmpty()) {
-            BitPerfectVerdict.Achieved
+
+        val strictness = if (isExclusive) {
+            BitPerfectStrictness.STRICT
         } else {
-            BitPerfectVerdict.Blocked(obstacles)
+            BitPerfectStrictness.TOLERANT
+        }
+        val blocking = found.filterNot { strictness.tolerates(it) }
+
+        return if (blocking.isEmpty()) {
+            BitPerfectVerdict.Achieved(tolerated = found)
+        } else {
+            BitPerfectVerdict.Blocked(blocking)
         }
     }
 
     fun isBitPerfectFor(sourceSampleRateHz: Int, sourceBitDepth: Int?): Boolean =
-        verdictFor(sourceSampleRateHz, sourceBitDepth) == BitPerfectVerdict.Achieved
+        verdictFor(sourceSampleRateHz, sourceBitDepth) is BitPerfectVerdict.Achieved
 
     companion object {
 
@@ -116,10 +124,50 @@ data class OutputStatus(
     }
 }
 
+/**
+ * **どこまでを「ビットパーフェクト」と呼ぶか**（docs/adr/0052 決定7）。
+ *
+ * 経路によって、利用者が求めているものが違う。排他を選ぶ人は機器へ届く標本が
+ * 一致することを求めている。共有を選ぶ人は**他の音と同居することを優先している**
+ * ので、Windows が挟むリサンプルまで拒むと成立する場面が無くなる。
+ *
+ * TuneBrowser も同じ立場を取っている（「なお TuneBrowser での Bit Perfect 再生は、
+ * リサンプル処理とビット拡張演算は許容します」）。
+ *
+ * **許容しても隠さない。** 再生バーには `48kHz → 192kHz` と出たままで、
+ * 何が起きているかは目に見える。
+ */
+enum class BitPerfectStrictness {
+
+    /** 機器へ届く標本が音源と一致してはじめて成立。排他モード。 */
+    STRICT,
+
+    /**
+     * Windows のリサンプルとビット拡張は許容する。共有モード。
+     *
+     * **許容しないもの**は加工（APO）・音量・情報が落ちる方向のビット数変更。
+     * リサンプルは避けようがないが、これらは避けられる。
+     */
+    TOLERANT,
+    ;
+
+    fun tolerates(obstacle: BitPerfectObstacle): Boolean = when (this) {
+        STRICT -> false
+        TOLERANT -> obstacle == BitPerfectObstacle.RATE_MISMATCH ||
+            obstacle == BitPerfectObstacle.ENGINE_CONVERTING
+    }
+}
+
 /** ビットパーフェクトが成立しているか（docs/adr/0052）。 */
 sealed interface BitPerfectVerdict {
 
-    data object Achieved : BitPerfectVerdict
+    /**
+     * 成立している。
+     *
+     * [tolerated] は**見つかったが許容したもの**。空とは限らない。
+     * 成立と言い切る代わりに、何を目をつぶったかは持ち歩く。
+     */
+    data class Achieved(val tolerated: List<BitPerfectObstacle> = emptyList()) : BitPerfectVerdict
 
     /** 成立していない。**理由を必ず持つ**（空の [obstacles] は作らせない）。 */
     data class Blocked(val obstacles: List<BitPerfectObstacle>) : BitPerfectVerdict {

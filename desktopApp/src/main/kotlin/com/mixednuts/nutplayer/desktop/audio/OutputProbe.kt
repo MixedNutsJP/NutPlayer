@@ -169,7 +169,13 @@ object OutputProbe {
                     " / RAW=${opened.isRaw} / 変換=${opened.isEngineConverting}" +
                     " / 主音量=${opened.endpointVolume?.let { v -> "%.2f".format(v) } ?: "不明"}" +
                     when (verdict) {
-                        BitPerfectVerdict.Achieved -> " / BP 成立"
+                        is BitPerfectVerdict.Achieved ->
+                            if (verdict.tolerated.isEmpty()) {
+                                " / BP 成立"
+                            } else {
+                                // **許容したものは黙らない。** 成立と不成立の間を隠さない。
+                                " / BP 成立（許容: ${verdict.tolerated.joinToString("・") { it.label }}）"
+                            }
                         is BitPerfectVerdict.Blocked ->
                             " / **BP 不成立**（${verdict.obstacles.joinToString("・") { it.label }}）"
                     } +

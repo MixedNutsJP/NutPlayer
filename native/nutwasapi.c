@@ -489,23 +489,36 @@ static int nut_reactivate(nut_wasapi* wasapi)
     return 1;
 }
 
+/* 混合形式の構造体から、レートと有効ビット数を取り出す。 */
+static void nut_take_mix_format(const WAVEFORMATEX* mix, int* outSampleRate, int* outBits)
+{
+    *outSampleRate = (int)mix->nSamplesPerSec;
+    *outBits = (int)mix->wBitsPerSample;
+
+    if (mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+        mix->cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
+        WORD valid = ((const WAVEFORMATEXTENSIBLE*)mix)->Samples.wValidBitsPerSample;
+        if (valid > 0) {
+            *outBits = (int)valid;
+        }
+    }
+}
+
 /*
  * 機器が受け取っている形式を決める（docs/adr/0052）。
  *
- * **`GetMixFormat` を答にしない。** あれが返すのはサウンド設定の「既定の形式」で、
- * `MATCH_FORMAT` でこちらへ合わせてもらった後も古い値のまま返ってくる
- * （実測：TOPPING はサウンド設定が 192kHz のため、44.1kHz で開けても 192000 と答える）。
+ * 共有モードでは**エンジンの混合形式がそれ**。エンジンがすべてをその形式へ
+ * 揃えてから機器へ渡すので、こちらが何を書いていようと機器はこれを受け取る。
  *
- * 根拠にするのは**変換を挟んだかどうか**。挟んでいないなら、渡した形式が
- * そのまま機器へ届いている（挟まずに違う形式で開くことはできない。
- * `AUTOCONVERTPCM` を立てない共有モードの `Initialize` は、混合形式と一致
- * しなければ `AUDCLNT_E_UNSUPPORTED_FORMAT` で断られる）。
+ * `MATCH_FORMAT` を使っていた頃はこれが答にならなかった
+ * （`GetMixFormat` はサウンド設定の「既定の形式」を返し続け、合わせてもらった
+ * 後も古い値のままだった）。**いまは形式に触らないので、素直に読める。**
  */
 static void nut_read_device_format(nut_wasapi* wasapi)
 {
     WAVEFORMATEX* mix = NULL;
 
-    if (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE || !wasapi->format.isConverted) {
+    if (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE) {
         wasapi->format.deviceSampleRate = wasapi->format.sampleRate;
         wasapi->format.deviceBits = wasapi->format.bits;
         return;
@@ -518,16 +531,50 @@ static void nut_read_device_format(nut_wasapi* wasapi)
         return;
     }
 
-    wasapi->format.deviceSampleRate = (int)mix->nSamplesPerSec;
-    wasapi->format.deviceBits = (int)mix->wBitsPerSample;
-    if (mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
-        mix->cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
-        WORD valid = ((const WAVEFORMATEXTENSIBLE*)mix)->Samples.wValidBitsPerSample;
-        if (valid > 0) {
-            wasapi->format.deviceBits = (int)valid;
-        }
-    }
+    nut_take_mix_format(mix, &wasapi->format.deviceSampleRate, &wasapi->format.deviceBits);
     CoTaskMemFree(mix);
+}
+
+int nut_wasapi_mix_format(const wchar_t* utf16DeviceId, int* outSampleRate, int* outBits)
+{
+    IMMDeviceEnumerator* enumerator = NULL;
+    IMMDevice* device = NULL;
+    IAudioClient* client = NULL;
+    WAVEFORMATEX* mix = NULL;
+    HRESULT hr;
+
+    if (outSampleRate == NULL || outBits == NULL) {
+        return 0;
+    }
+    *outSampleRate = 0;
+    *outBits = 0;
+
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+
+    if (FAILED(CoCreateInstance(&NUT_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
+                                &NUT_IID_IMMDeviceEnumerator, (void**)&enumerator))) {
+        return 0;
+    }
+
+    hr = (utf16DeviceId != NULL && utf16DeviceId[0] != L'\0')
+             ? IMMDeviceEnumerator_GetDevice(enumerator, utf16DeviceId, &device)
+             : IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &device);
+    IMMDeviceEnumerator_Release(enumerator);
+    if (FAILED(hr)) {
+        return 0;
+    }
+
+    hr = IMMDevice_Activate(device, &NUT_IID_IAudioClient, CLSCTX_ALL, NULL, (void**)&client);
+    if (SUCCEEDED(hr)) {
+        if (SUCCEEDED(IAudioClient_GetMixFormat(client, &mix)) && mix != NULL) {
+            nut_take_mix_format(mix, outSampleRate, outBits);
+            CoTaskMemFree(mix);
+        }
+        IAudioClient_Release(client);
+    }
+    IMMDevice_Release(device);
+
+    return (*outSampleRate > 0) ? 1 : 0;
 }
 
 nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,

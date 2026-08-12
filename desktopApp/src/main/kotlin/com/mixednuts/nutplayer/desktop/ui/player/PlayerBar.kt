@@ -152,7 +152,7 @@ private fun OutputCluster(
         val transport = OutputTransport.of(settings.mode)
         val requested = settings.mode.isBitPerfect
         val verdict = track?.quality?.let { status?.verdictFor(it.sampleRateHz, it.bitDepth) }
-        val achieved = verdict == BitPerfectVerdict.Achieved
+        val achieved = verdict is BitPerfectVerdict.Achieved
 
         FormatReadout(
             status = status,
@@ -262,12 +262,23 @@ private fun FormatReadout(
      *
      * 「Bit P?」だけでは何を直せばよいか分からない。共有 BP はレート・APO・
      * エンジンの変換・機器の音量と関門が多く、どれで落ちたかで対処が変わる。
+     *
+     * ただし**矢印がすでに言っていることは繰り返さない。**
+     * `48kHz → 192kHz` と出ているところへ「レートが違う・変換している」を
+     * 足しても情報は増えず、行が伸びて後ろの理由が切れる（実際に切れた）。
      */
+    val spoken = if (status.isPassthrough) {
+        emptySet()
+    } else {
+        setOf(BitPerfectObstacle.RATE_MISMATCH, BitPerfectObstacle.ENGINE_CONVERTING)
+    }
+    val extra = obstacles?.filterNot { it in spoken }.orEmpty()
+
     Text(
-        text = if (obstacles.isNullOrEmpty()) {
+        text = if (extra.isEmpty()) {
             format
         } else {
-            "$format（${obstacles.joinToString("・") { it.label }}）"
+            "$format（${extra.joinToString("・") { it.label }}）"
         },
         style = MaterialTheme.typography.bodySmall,
         color = if (status.isPassthrough && obstacles.isNullOrEmpty()) {
@@ -278,7 +289,7 @@ private fun FormatReadout(
         },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 8.dp),
+        modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 8.dp),
     )
 }
 

@@ -213,6 +213,17 @@ struct nut_output {
     nut_wasapi* wasapi;
     nut_wasapi_format wasapiFormat;
     /*
+     * miniaudio 任せの共有モードで、**機器が受け取っている形式**（docs/adr/0052）。
+     *
+     * miniaudio の `internalSampleRate` は使えない。あれは
+     * **miniaudio が書いている形式**であって、機器が受け取る形式ではない
+     * （`AUTOCONVERTPCM` でエンジンに変換させているため）。
+     * これを取り違えていたせいで、素の共有だけ「レートが一致している」と
+     * 嘘の報告をしていた。
+     */
+    int mixSampleRate;
+    int mixBits;
+    /*
      * 回し始める前に溜めておくフレーム数。
      *
      * **デバイスの内部バッファ1本分**を基準にする。これより少ない状態で始めると、
@@ -438,6 +449,19 @@ NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
 #endif
     }
 
+    /*
+     * **機器が受け取る形式を先に読む**（docs/adr/0052）。
+     * miniaudio の報告では分からないので、エンジンへ直接聞く。
+     */
+#if defined(_WIN32)
+    {
+        wchar_t* wideId = (utf8DeviceId == NULL || utf8DeviceId[0] == 0)
+                              ? NULL : nut_widen(utf8DeviceId);
+        nut_wasapi_mix_format(wideId, &output->mixSampleRate, &output->mixBits);
+        free(wideId);
+    }
+#endif
+
     config = ma_device_config_init(ma_device_type_playback);
     config.playback.pDeviceID = deviceId;
     config.playback.format    = ma_format_f32;
@@ -629,7 +653,15 @@ NUT_API int nut_output_native_sample_rate(nut_output* output)
      * 排他は要求どおりでしか開いていないので同じ値になるが、
      * 共有 BP は混合形式を合わせられないことがあり、そのとき食い違う。
      */
-    return (output->wasapi != NULL) ? output->wasapiFormat.deviceSampleRate
+    if (output->wasapi != NULL) {
+        return output->wasapiFormat.deviceSampleRate;
+    }
+    /*
+     * **miniaudio の internalSampleRate を答にしない。**
+     * あれは miniaudio が書いている形式で、機器が受け取る形式ではない。
+     * 読めていればエンジンへ聞いた値を返す。
+     */
+    return (output->mixSampleRate > 0) ? output->mixSampleRate
                                        : (int)output->device.playback.internalSampleRate;
 }
 
@@ -641,7 +673,9 @@ NUT_API int nut_output_native_bits(nut_output* output)
     if (output->wasapi != NULL) {
         return output->wasapiFormat.deviceBits;
     }
-    /* 機器へ実際に渡している形式。共有モードではミキサーが決める。 */
+    if (output->mixBits > 0) {
+        return output->mixBits;
+    }
     return (int)ma_get_bytes_per_sample(output->device.playback.internalFormat) * 8;
 }
 
@@ -672,10 +706,13 @@ NUT_API int nut_output_is_converted(nut_output* output)
         return output->wasapiFormat.isConverted;
     }
     /*
-     * miniaudio 任せの共有モードは、レートが違えばあちらが変換している。
-     * 一致していれば素通り。
+     * miniaudio 任せの共有モードは、**書いている形式と機器の形式が違えば
+     * どこかで変換されている**（miniaudio かエンジンかは問わない。結果は同じ）。
      */
-    return ((int)output->device.playback.internalSampleRate != (int)output->device.sampleRate) ? 1 : 0;
+    if (output->mixSampleRate <= 0) {
+        return 0;
+    }
+    return (output->mixSampleRate != (int)output->device.sampleRate) ? 1 : 0;
 }
 
 NUT_API float nut_output_endpoint_volume(nut_output* output)
