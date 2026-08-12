@@ -116,3 +116,14 @@ enum class LibraryAxis(val label: String) {
     ALBUMS("アルバム"),
     FOLDERS("フォルダ"),
 }
+
+/**
+ * サイドバーの下段に置く面（docs/adr/0051）。
+ *
+ * 一覧の軸（[LibraryAxis]）とは役割が違うので**同じ列挙に混ぜない**
+ * （docs/adr/0046 決定2 と同じ考え方）。
+ */
+enum class ToolPane(val label: String) {
+    EFFECT("EQ/VFX"),
+    SETTINGS("設定"),
+}

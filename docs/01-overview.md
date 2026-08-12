@@ -141,7 +141,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **出力先と方式の選択** | **完了**（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）。ここで**排他 BP が成立していないことが判明**し、[ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md) で直した |
 | `data/local`（Room）・`data/preference` の共有 | 未着手 |
 | **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
-| 効果（EQ / VEFX）の設定画面 | 未着手。DSP は動くが設定は既定値のまま |
+| **効果（EQ / VEFX）の設定** | **完了**（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)）。**鳴らしたまま反映**。BP 中は掛からない |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
 
 ### v1〜v7 に含まない（将来）

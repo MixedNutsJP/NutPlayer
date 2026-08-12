@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.audio
 
+import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
@@ -32,6 +33,9 @@ sealed interface PlayerCommand {
 
     /** 出す機器と方式を変える（docs/adr/0049）。鳴っていれば開き直す。 */
     data class SetOutput(val settings: OutputSettings) : PlayerCommand
+
+    /** 効果を差し替える（docs/adr/0051）。鳴らしたまま係数だけ組み直す。 */
+    data class SetEffects(val settings: EffectSettings) : PlayerCommand
 
     /** キューごと捨てる。ログアウトとアプリ終了で使う。 */
     data object StopAndClear : PlayerCommand

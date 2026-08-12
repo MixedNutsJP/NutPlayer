@@ -42,11 +42,11 @@ import kotlin.random.Random
  */
 class DesktopPlayer(
     private val sources: AudioSourceFactory,
-    private val effects: () -> EffectSettings = { EffectSettings.Default },
     private val random: Random = Random.Default,
     initialVolume: PlaybackVolume = PlaybackVolume.Full,
     initialOutput: OutputSettings = OutputSettings.Default,
-) : PlaybackController, VolumeControl, OutputControl, AutoCloseable {
+    initialEffects: EffectSettings = EffectSettings.Default,
+) : PlaybackController, VolumeControl, OutputControl, EffectControl, AutoCloseable {
 
     private val commands = LinkedBlockingQueue<PlayerCommand>()
 
@@ -88,6 +88,14 @@ class DesktopPlayer(
     /** いま効いている出力方式。開くときに毎回読む。 */
     private fun outputMode(): AudioOutputMode = _outputSettings.value.mode
 
+    // ---- 効果（docs/adr/0051） ----
+
+    private val _effects = MutableStateFlow(initialEffects)
+    override val effects: StateFlow<EffectSettings> = _effects.asStateFlow()
+
+    private val _effectsApply = MutableStateFlow(!initialOutput.mode.isBitPerfect)
+    override val effectsApply: StateFlow<Boolean> = _effectsApply.asStateFlow()
+
     /**
      * デーモンにしておく。ウィンドウを閉じたときに [close] が呼ばれなくても、
      * プロセスの終了を妨げない。
@@ -117,6 +125,21 @@ class DesktopPlayer(
     private val underruns = AtomicLong(0L)
 
     val underrunCount: Long get() = underruns.get()
+
+    /**
+     * **再生スレッドが WASAPI の締切に落ちた回数**（docs/adr/0050 の追記）。
+     *
+     * [underrunCount] では見えない。リングが潤沢でも機器側で音が途切れる。
+     * 排他モードでのみ数える。
+     */
+    private val lateEvents = AtomicLong(0L)
+
+    val lateEventCount: Long get() = lateEvents.get()
+
+    /** いま開いている出力の周期（フレーム）。0 なら開いていない。 */
+    private val periodFrames = AtomicLong(0L)
+
+    val outputPeriodFrames: Long get() = periodFrames.get()
 
     // ---- PlaybackController ----
 
@@ -173,6 +196,18 @@ class DesktopPlayer(
     override fun selectOutput(settings: OutputSettings) {
         if (settings == _outputSettings.value) return
         commands.put(PlayerCommand.SetOutput(settings))
+    }
+
+    /**
+     * 効果を差し替える（docs/adr/0051）。
+     *
+     * **鳴らしている最中でも効く。** 開き直さずに `EffectChain` を組み直すだけ。
+     * BP のときは値を保持したまま掛からない（`forOutputMode` が落とす）。
+     */
+    override fun setEffects(settings: EffectSettings) {
+        if (settings == _effects.value) return
+        _effects.value = settings
+        commands.put(PlayerCommand.SetEffects(settings))
     }
 
     override suspend fun stopAndClear() {
@@ -335,6 +370,15 @@ class DesktopPlayer(
         }
 
         is PlayerCommand.SetOutput -> changeOutput(engine, command.settings)
+
+        is PlayerCommand.SetEffects -> {
+            /*
+             * **フィルタの記憶は捨てない。** 係数を差し替えるだけなので、
+             * 鳴っている音の途中で段差が出ない。
+             */
+            engine.pump?.configure(command.settings, outputMode())
+            engine
+        }
 
         PlayerCommand.StopAndClear -> {
             release(engine)
@@ -504,7 +548,7 @@ class DesktopPlayer(
             return engine.copy(opening = null, playing = false)
         }
 
-        val pump = AudioPump(source, output).apply { configure(effects(), outputMode()) }
+        val pump = AudioPump(source, output).apply { configure(_effects.value, outputMode()) }
 
         /*
          * 末尾を残したときは、**まだ鳴っていないぶんだけ起点を後ろへずらす。**
@@ -613,7 +657,7 @@ class DesktopPlayer(
         val target = playedFrames.coerceAtMost(maxOf(source.totalFrames - 1, 0L))
         source.seekToFrame(target)
 
-        val pump = AudioPump(source, output).apply { configure(effects(), outputMode()) }
+        val pump = AudioPump(source, output).apply { configure(_effects.value, outputMode()) }
         return engine.copy(
             output = output,
             pump = pump,
@@ -634,6 +678,7 @@ class DesktopPlayer(
     private fun applyOutputSettings(settings: OutputSettings) {
         _outputSettings.value = settings
         _isAdjustable.value = !settings.mode.isBitPerfect
+        _effectsApply.value = !settings.mode.isBitPerfect
     }
 
     private fun describe(settings: OutputSettings): String =
@@ -797,6 +842,10 @@ class DesktopPlayer(
         val played = (output.framesPlayed - shownBase).coerceAtLeast(0L)
         val positionMs = played * 1000L / output.sampleRateHz
         underruns.set(output.underrunCount)
+        (output as? WasapiAudioOutput)?.let {
+            lateEvents.set(it.lateEventCount)
+            periodFrames.set(it.bufferFrames.toLong())
+        }
 
         _state.value = if (current.playing) {
             PlaybackState.Playing(shownTrack, positionMs)

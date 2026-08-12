@@ -48,6 +48,8 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
+import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
@@ -63,10 +65,12 @@ import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 fun LibraryScreen(
     presenter: LibraryPresenter,
     settingsPresenter: SettingsPresenter,
+    effectPresenter: EffectPresenter,
     controller: PlaybackController,
     volumeControl: VolumeControl,
     outputControl: OutputControl,
     onVolumeSettled: () -> Unit,
+    onEffectsSettled: () -> Unit,
     onSelectOutput: (OutputSettings) -> Unit,
     syncNotice: String? = null,
 ) {
@@ -75,8 +79,8 @@ fun LibraryScreen(
     // 選んでいる軸は、この画面の中で完結する値なので Composable に閉じる（docs/06 §1.2）。
     var axis by remember { mutableStateOf(LibraryAxis.ARTISTS) }
 
-    // 設定を出しているか。**画面を分けない**ので、ここも同じ扱いにする（docs/adr/0046）。
-    var showingSettings by remember { mutableStateOf(false) }
+    // 効果／設定のどちらを出しているか。null なら一覧（docs/adr/0046・0051）。
+    var tool by remember { mutableStateOf<ToolPane?>(null) }
 
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -94,20 +98,28 @@ fun LibraryScreen(
                     selected = axis,
                     onSelect = {
                         axis = it
-                        showingSettings = false
+                        tool = null
                         presenter.resetSelection()
                     },
-                    isSettingsSelected = showingSettings,
-                    onSettings = { showingSettings = true },
+                    selectedTool = tool,
+                    onSelectTool = { tool = it },
                     modifier = Modifier.width(200.dp).fillMaxHeight(),
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-                if (showingSettings) {
-                    SettingsPane(
-                        presenter = settingsPresenter,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
+                if (tool != null) {
+                    when (tool) {
+                        ToolPane.SETTINGS -> SettingsPane(
+                            presenter = settingsPresenter,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+
+                        else -> EffectPane(
+                            presenter = effectPresenter,
+                            onSettled = onEffectsSettled,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
                 } else {
                     when (val current = state) {
                         LibraryUiState.Loading -> Box(modifier = Modifier.fillMaxSize()) {
@@ -203,8 +215,8 @@ private fun RowScope.BrowsePanes(
 private fun Sidebar(
     selected: LibraryAxis,
     onSelect: (LibraryAxis) -> Unit,
-    isSettingsSelected: Boolean,
-    onSettings: () -> Unit,
+    selectedTool: ToolPane?,
+    onSelectTool: (ToolPane) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -222,15 +234,21 @@ private fun Sidebar(
         LibraryAxis.entries.forEach { entry ->
             SidebarItem(
                 label = entry.label,
-                isSelected = entry == selected && !isSettingsSelected,
+                isSelected = entry == selected && selectedTool == null,
                 onClick = { onSelect(entry) },
             )
         }
 
-        // 設定は常に見える場所に置く（docs/adr/0026 と同じ考え方）。
+        // 効果と設定は常に見える場所に置く（docs/adr/0026 と同じ考え方）。
         // **一覧の軸とは別物**なので、間を空けて下に置く。
         Spacer(Modifier.weight(1f))
-        SidebarItem(label = "設定", isSelected = isSettingsSelected, onClick = onSettings)
+        ToolPane.entries.forEach { entry ->
+            SidebarItem(
+                label = entry.label,
+                isSelected = entry == selectedTool,
+                onClick = { onSelectTool(entry) },
+            )
+        }
     }
 }
 

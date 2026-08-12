@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.desktop.data
 
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
+import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.network.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,18 @@ class DesktopSettingsStore(
         )
     }
 
+    /** 前回の効果設定（docs/adr/0051）。壊れていても既定へ落ちる。 */
+    val effects: EffectSettings
+        get() = runCatching { _settings.value.effects.toDomain() }.getOrDefault(EffectSettings.Default)
+
+    /**
+     * 効果を覚える。**つまみを離したときに呼ぶ。**
+     * 動かしている最中に書くと、1回の操作でファイルを何十回も書くことになる。
+     */
+    fun setEffects(settings: EffectSettings) {
+        update(_settings.value.copy(effects = StoredEffects.of(settings)))
+    }
+
     fun setServerBaseUrl(url: String) {
         // 末尾のスラッシュはここで落とす。URL の組み立て側で毎回気にしたくない。
         update(_settings.value.copy(serverBaseUrl = url.trim().trimEnd('/')))
@@ -97,6 +110,7 @@ class DesktopSettingsStore(
         val outputDeviceId: String = "",
         /** `AudioOutputMode` の名前。未知の値は既定へ落とす。 */
         val outputMode: String = "",
+        val effects: StoredEffects = StoredEffects(),
     )
 
     companion object {

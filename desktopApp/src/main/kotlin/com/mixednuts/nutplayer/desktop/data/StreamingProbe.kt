@@ -2,7 +2,9 @@ package com.mixednuts.nutplayer.desktop.data
 
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
+import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
+import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.StreamQuality
@@ -115,7 +117,21 @@ object StreamingProbe {
         val firstTrackBytes = checkRangeSupport(network, settings, tracks.first())
         forgetCacheOf(cache, tracks)
 
-        val player = DesktopPlayer(sources = sources)
+        /*
+         * 出力方式は `-Pmode=exclusive` で切り替える（docs/adr/0050）。
+         *
+         * **排他は共有より周期が短い。** ストリーミングと先読みを回した状態で
+         * 途切れないかは、ここでしか見られない（ローカル再生では負荷が違う）。
+         */
+        val exclusive = args.getOrNull(2)?.equals("exclusive", ignoreCase = true) == true
+        val player = DesktopPlayer(
+            sources = sources,
+            initialOutput = OutputSettings(
+                deviceId = "",
+                mode = if (exclusive) AudioOutputMode.ExclusiveBitPerfect else AudioOutputMode.Shared,
+            ),
+        )
+        println("出力方式: ${if (exclusive) "排他（ビットパーフェクト）" else "共有"}")
         val playAlbum = PlayAlbumUseCase(library, QueueStarter(player, Random.Default))
 
         player.use {
@@ -160,7 +176,8 @@ object StreamingProbe {
             reportAutoAdvance(player)
 
             println("--- 途切れ ---")
-            println("  アンダーラン ${player.underrunCount} 回")
+            println("  アンダーラン ${player.underrunCount} 回（リングの枯渇）")
+            println("  締切落ち ${player.lateEventCount} 回（機器側。周期 ${player.outputPeriodFrames} フレーム）")
 
             println("--- 2回目（1曲目を落とし切っていれば速い） ---")
             player.stopAndClear()

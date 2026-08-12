@@ -12,6 +12,7 @@ import com.mixednuts.nutplayer.desktop.data.DesktopStorage
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.library.LibraryPresenter
 import com.mixednuts.nutplayer.desktop.ui.login.LoginPresenter
+import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.root.RootPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
@@ -103,6 +104,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         initialVolume = settings.playbackVolume,
         // 前回選んだ機器と方式を引き継ぐ（docs/adr/0049）。
         initialOutput = settings.outputSettings,
+        // 効果も引き継ぐ（docs/adr/0051）。
+        initialEffects = settings.effects,
     )
 
     val controller: PlaybackController get() = player
@@ -110,6 +113,13 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
     val volumeControl: VolumeControl get() = player
 
     val outputControl: OutputControl get() = player
+
+    val effectPresenter = EffectPresenter(player)
+
+    /** 効果を覚える（docs/adr/0051）。つまみを離したときに呼ぶ。 */
+    fun rememberEffects() {
+        settings.setEffects(player.effects.value)
+    }
 
     /** 選んだ出力を覚える（docs/adr/0049）。選んだ瞬間なので都度書いてよい。 */
     fun selectOutput(output: OutputSettings) {

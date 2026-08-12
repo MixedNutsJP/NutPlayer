@@ -228,7 +228,7 @@ tasks.register<JavaExec>("probeLibrary") {
 /**
  * サーバから落として鳴らすところまでを通しで確かめる（docs/adr/0042）。
  *
- *   ./gradlew :desktopApp:probeStreaming [-Palbum=<albumId>] [-Plimit=<MB>]
+ *   ./gradlew :desktopApp:probeStreaming [-Palbum=<albumId>] [-Plimit=<MB>] [-Pmode=exclusive]
  *
  * 先に probeServer でログインしておくこと。
  *
@@ -246,10 +246,11 @@ tasks.register<JavaExec>("probeStreaming") {
 
     val album = providers.gradleProperty("album")
     val cacheLimit = providers.gradleProperty("limit")
+    val outputMode = providers.gradleProperty("mode")
     argumentProviders.add(
         CommandLineArgumentProvider {
             // 位置引数なので、後ろだけ渡すことはできない。空文字で埋める。
-            listOf(album.orNull.orEmpty(), cacheLimit.orNull.orEmpty())
+            listOf(album.orNull.orEmpty(), cacheLimit.orNull.orEmpty(), outputMode.orNull.orEmpty())
         },
     )
 }

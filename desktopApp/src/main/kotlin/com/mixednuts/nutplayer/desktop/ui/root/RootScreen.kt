@@ -43,10 +43,12 @@ fun RootScreen(component: AppComponent) {
         is RootUiState.Ready -> LibraryScreen(
             presenter = component.libraryPresenter,
             settingsPresenter = component.settingsPresenter,
+            effectPresenter = component.effectPresenter,
             controller = component.controller,
             volumeControl = component.volumeControl,
             outputControl = component.outputControl,
             onVolumeSettled = component::rememberVolume,
+            onEffectsSettled = component::rememberEffects,
             onSelectOutput = component::selectOutput,
             syncNotice = current.syncError?.let { "同期に失敗しました: $it" },
         )
