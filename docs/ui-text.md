@@ -240,13 +240,13 @@
 |---|---|---|
 | SettingsPane.kt | 接続先 | |
 | SettingsPane.kt | 保存 | |
-| SettingsPane.kt | いま繋いでいる先です。 |現在の接続先 |
+| SettingsPane.kt | 現在の接続先 | 済 |
 | SettingsPane.kt | 「保存」を押すまで切り替わりません。 | |
-| SettingsPane.kt | いまと同じ接続先です。何も変えていません。 |接続先が変更されていません |
+| SettingsPane.kt | 接続先が変更されていません | 済 |
 | SettingsPane.kt | 接続先を切り替えています… | |
-| SettingsPane.kt | 接続先を変えると、いったんログアウトします。落としてある音源も消します。 |接続先を変更するとログアウトされます |
+| SettingsPane.kt | 接続先を変更するとログアウトされます | 済 |
 | SettingsPane.kt | アカウント | |
-| SettingsPane.kt | ログアウトすると再生が止まり、次はユーザー名とパスワードから入り直します。 |この項目は不要 |
+| SettingsPane.kt | ~~ログアウトすると再生が止まり、次はユーザー名とパスワードから入り直します。~~ | 削除済 |
 | SettingsPane.kt | ログアウト | |
 | ServerUrlInput.kt | URL を入力してください。 | |
 | ServerUrlInput.kt | http:// または https:// で始まる URL を入力してください。 | |

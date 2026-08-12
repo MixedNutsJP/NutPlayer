@@ -137,7 +137,7 @@ private fun ServerSection(state: SettingsUiState, presenter: SettingsPresenter) 
             if (state.hasServerUrlEdit) {
                 Hint("「保存」を押すまで切り替わりません。")
             } else {
-                Hint("いま繋いでいる先です。")
+                Hint("現在の接続先")
             }
 
         is ServerUrlStatus.Rejected -> Text(
@@ -146,13 +146,13 @@ private fun ServerSection(state: SettingsUiState, presenter: SettingsPresenter) 
             color = MaterialTheme.colorScheme.error,
         )
 
-        ServerUrlStatus.Unchanged -> Hint("いまと同じ接続先です。何も変えていません。")
+        ServerUrlStatus.Unchanged -> Hint("接続先が変更されていません")
 
         ServerUrlStatus.Switching -> Hint("接続先を切り替えています…")
     }
 
     Spacer(Modifier.height(4.dp))
-    Hint("接続先を変えると、いったんログアウトします。落としてある音源も消します。")
+    Hint("接続先を変更するとログアウトされます")
 }
 
 /**
@@ -163,8 +163,7 @@ private fun ServerSection(state: SettingsUiState, presenter: SettingsPresenter) 
 @Composable
 private fun AccountSection(presenter: SettingsPresenter) {
     SectionTitle("アカウント")
-    Hint("ログアウトすると再生が止まり、次はユーザー名とパスワードから入り直します。")
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(4.dp))
     Text(
         text = "ログアウト",
         style = MaterialTheme.typography.bodyMedium,
