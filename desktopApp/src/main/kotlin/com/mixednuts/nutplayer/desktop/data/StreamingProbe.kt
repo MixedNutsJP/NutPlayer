@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.desktop.data
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
+import com.mixednuts.nutplayer.desktop.audio.OutputTransport
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
@@ -118,20 +119,25 @@ object StreamingProbe {
         forgetCacheOf(cache, tracks)
 
         /*
-         * 出力方式は `-Pmode=exclusive` で切り替える（docs/adr/0050）。
+         * 出力方式は `-Pmode=exclusive|shared-bp` で切り替える（docs/adr/0050・0052）。
          *
-         * **排他は共有より周期が短い。** ストリーミングと先読みを回した状態で
-         * 途切れないかは、ここでしか見られない（ローカル再生では負荷が違う）。
+         * **自前の WASAPI を通る経路は共有より周期の詰まり方が違う。**
+         * ストリーミングと先読みを回した状態で途切れないかは、ここでしか
+         * 見られない（ローカル再生では負荷が違う）。
          */
-        val exclusive = args.getOrNull(2)?.equals("exclusive", ignoreCase = true) == true
+        val mode = when (args.getOrNull(2)?.lowercase()) {
+            "exclusive" -> AudioOutputMode.ExclusiveBitPerfect
+            "shared-bp" -> AudioOutputMode.SharedBitPerfect
+            else -> AudioOutputMode.Shared
+        }
         val player = DesktopPlayer(
             sources = sources,
-            initialOutput = OutputSettings(
-                deviceId = "",
-                mode = if (exclusive) AudioOutputMode.ExclusiveBitPerfect else AudioOutputMode.Shared,
-            ),
+            initialOutput = OutputSettings(deviceId = "", mode = mode),
         )
-        println("出力方式: ${if (exclusive) "排他（ビットパーフェクト）" else "共有"}")
+        println(
+            "出力方式: ${OutputTransport.of(mode).label}" +
+                if (mode.isBitPerfect) "（ビットパーフェクト）" else "",
+        )
         val playAlbum = PlayAlbumUseCase(library, QueueStarter(player, Random.Default))
 
         player.use {

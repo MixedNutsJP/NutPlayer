@@ -30,11 +30,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mixednuts.nutplayer.desktop.audio.AudioDevice
+import com.mixednuts.nutplayer.desktop.audio.BitPerfectObstacle
+import com.mixednuts.nutplayer.desktop.audio.BitPerfectVerdict
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.OutputStatus
+import com.mixednuts.nutplayer.desktop.audio.OutputTransport
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
-import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
@@ -143,28 +145,41 @@ private fun OutputCluster(
             )
         }
 
-        FormatReadout(status = status, track = track)
+        /*
+         * **点けるのは「本当にビットパーフェクトのとき」だけ**（docs/adr/0049）。
+         * 開けたことは根拠にならない。成立しない理由は [FormatReadout] へ出す。
+         */
+        val transport = OutputTransport.of(settings.mode)
+        val requested = settings.mode.isBitPerfect
+        val verdict = track?.quality?.let { status?.verdictFor(it.sampleRateHz, it.bitDepth) }
+        val achieved = verdict == BitPerfectVerdict.Achieved
+
+        FormatReadout(
+            status = status,
+            track = track,
+            // 頼んでいないことの「できていない理由」は出さない。うるさいだけ。
+            obstacles = if (requested) (verdict as? BitPerfectVerdict.Blocked)?.obstacles else null,
+        )
 
         /*
-         * 共有 ⇄ 排他。共有 BP は未実装（docs/adr/0035）。
+         * **経路と BP を別のつまみにする**（docs/adr/0052）。
          *
-         * **点けるのは「本当にビットパーフェクトのとき」だけ**（docs/adr/0049）。
-         * 排他で開けたことは根拠にならない。要求と違うレートで開かれることがある。
+         * 共有のまま BP を点けられる。点けても機器は占有せず、共有モードで動く。
+         * 排他は常に BP なので、そちらでは BP のつまみが効かない。
          */
-        val requested = settings.mode.isBitPerfect
-        val achieved = track?.quality?.let {
-            status?.isBitPerfectFor(it.sampleRateHz, it.bitDepth)
-        } ?: false
+        Badge(
+            label = transport.label,
+            active = transport == OutputTransport.EXCLUSIVE,
+            onClick = { onSelect(settings.copy(mode = OutputTransport.toggleTransport(settings.mode))) },
+        )
 
         Badge(
             label = if (requested && !achieved && status != null) "Bit P?" else "Bit P",
             active = achieved,
             onClick = {
-                onSelect(
-                    settings.copy(
-                        mode = if (requested) AudioOutputMode.Shared else AudioOutputMode.ExclusiveBitPerfect,
-                    ),
-                )
+                if (transport.canToggleBitPerfect) {
+                    onSelect(settings.copy(mode = OutputTransport.toggleBitPerfect(settings.mode)))
+                }
             },
         )
 
@@ -209,7 +224,11 @@ private fun OutputCluster(
  * 音源のレートがそのまま出ているとは限らない。一致していれば `=`、違えば `→`。
  */
 @Composable
-private fun FormatReadout(status: OutputStatus?, track: Track?) {
+private fun FormatReadout(
+    status: OutputStatus?,
+    track: Track?,
+    obstacles: List<BitPerfectObstacle>?,
+) {
     if (status == null) {
         Text(
             text = "—",
@@ -226,17 +245,31 @@ private fun FormatReadout(status: OutputStatus?, track: Track?) {
     }
     val deviceText = "${formatKhz(status.nativeSampleRateHz)}/${status.nativeBitDepth}bit"
 
+    val format = listOfNotNull(sourceText, deviceText)
+        .joinToString(if (status.isPassthrough) " = " else " → ")
+
+    /*
+     * **成立しない理由をここへ添える**（docs/adr/0052）。
+     *
+     * 「Bit P?」だけでは何を直せばよいか分からない。共有 BP はレート・APO・
+     * エンジンの変換・機器の音量と関門が多く、どれで落ちたかで対処が変わる。
+     */
     Text(
-        text = listOfNotNull(sourceText, deviceText).joinToString(if (status.isPassthrough) " = " else " → "),
+        text = if (obstacles.isNullOrEmpty()) {
+            format
+        } else {
+            "$format（${obstacles.joinToString("・") { it.label }}）"
+        },
         style = MaterialTheme.typography.bodySmall,
-        color = if (status.isPassthrough) {
+        color = if (status.isPassthrough && obstacles.isNullOrEmpty()) {
             MaterialTheme.colorScheme.onSurface
         } else {
             // 変換が挟まっている。**ビットパーフェクトではない**ことを黙らせない。
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         maxLines = 1,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 8.dp),
     )
 }
 

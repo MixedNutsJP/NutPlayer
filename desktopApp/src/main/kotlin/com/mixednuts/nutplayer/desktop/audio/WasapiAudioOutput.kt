@@ -30,7 +30,32 @@ class WasapiAudioOutput private constructor(
     val nativeBitDepth: Int,
     /** 排他モードで開けたか。**要求どおりに開けたとは限らない。** */
     val isExclusive: Boolean,
+    /**
+     * APO（Windows の音の効果）を迂回できたか（docs/adr/0052）。
+     *
+     * 排他モードはエンジンを通らないので常に true。
+     * **false のまま「ビットパーフェクト」と言わない。**
+     */
+    val isRaw: Boolean,
+    /**
+     * エンジンに変換させているか（docs/adr/0052）。
+     *
+     * 共有モードで音源のレートを混合形式が受け入れなかったときに true。
+     * 鳴りはするが**ビットパーフェクトではない。**
+     */
+    val isEngineConverting: Boolean,
 ) : AudioOutput {
+
+    /**
+     * 機器の主音量（docs/adr/0052）。取れなければ null。
+     *
+     * **共有モードでは 1.0 でなければビットパーフェクトにならない。**
+     * エンジンが標本へ掛けてから機器へ渡すため。[volume]（アプリ内）とは別物。
+     * ユーザーがいつでも動かすので、**開いたときの値を持ち回らず都度読む。**
+     */
+    val endpointVolume: Float?
+        get() = (NutAudioLibrary.outputEndpointVolume.invokeExact(handle) as Float)
+            .takeIf { it >= 0f }
 
     /**
      * ネイティブへ渡す作業領域。**書き込みのたびに確保しない。**
@@ -118,8 +143,15 @@ class WasapiAudioOutput private constructor(
          */
         private const val RING_MILLIS = 500
 
+        /**
+         * `nutaudio.h` の `NUT_SHARE_*`。
+         *
+         * **共有 BP は素の共有と経路が違う**（docs/adr/0052）。
+         * miniaudio ではなく自前の WASAPI を通り、`RAW` で APO を迂回する。
+         */
         private const val SHARE_SHARED = 0
         private const val SHARE_EXCLUSIVE = 1
+        private const val SHARE_SHARED_BP = 2
 
         private const val DEVICE_NAME_BYTES = 256
 
@@ -136,10 +168,10 @@ class WasapiAudioOutput private constructor(
             mode: AudioOutputMode,
             deviceId: String = "",
         ): WasapiAudioOutput? {
-            val shareMode = if (mode == AudioOutputMode.ExclusiveBitPerfect) {
-                SHARE_EXCLUSIVE
-            } else {
-                SHARE_SHARED
+            val shareMode = when (mode) {
+                AudioOutputMode.ExclusiveBitPerfect -> SHARE_EXCLUSIVE
+                AudioOutputMode.SharedBitPerfect -> SHARE_SHARED_BP
+                AudioOutputMode.Shared -> SHARE_SHARED
             }
 
             val ringFrames = sampleRateHz * RING_MILLIS / 1000
@@ -186,6 +218,9 @@ class WasapiAudioOutput private constructor(
                 nativeSampleRateHz = NutAudioLibrary.outputNativeSampleRate.invokeExact(handle) as Int,
                 nativeBitDepth = NutAudioLibrary.outputNativeBits.invokeExact(handle) as Int,
                 isExclusive = (NutAudioLibrary.outputIsExclusive.invokeExact(handle) as Int) != 0,
+                isRaw = (NutAudioLibrary.outputIsRaw.invokeExact(handle) as Int) != 0,
+                isEngineConverting =
+                    (NutAudioLibrary.outputIsConverted.invokeExact(handle) as Int) != 0,
             )
         }
     }

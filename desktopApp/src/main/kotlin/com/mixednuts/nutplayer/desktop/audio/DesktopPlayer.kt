@@ -681,8 +681,15 @@ class DesktopPlayer(
         _effectsApply.value = !settings.mode.isBitPerfect
     }
 
-    private fun describe(settings: OutputSettings): String =
-        if (settings.mode.isBitPerfect) "排他（ビットパーフェクト）" else "共有"
+    /** 開けなかったときの理由に混ぜる文言。**経路と BP を分けて言う**（docs/adr/0052）。 */
+    private fun describe(settings: OutputSettings): String {
+        val transport = OutputTransport.of(settings.mode).label
+        return if (settings.mode.isBitPerfect) {
+            "$transport（ビットパーフェクト）"
+        } else {
+            transport
+        }
+    }
 
     /** 実際に開き、開けた形を [outputStatus] へ流す。 */
     private fun openOutput(source: AudioSource, settings: OutputSettings): AudioOutput? {
@@ -692,15 +699,7 @@ class DesktopPlayer(
             mode = settings.mode,
             deviceId = settings.deviceId,
         )
-        _outputStatus.value = opened?.let {
-            OutputStatus(
-                deviceName = it.deviceName,
-                isExclusive = it.isExclusive,
-                streamSampleRateHz = it.sampleRateHz,
-                nativeSampleRateHz = it.nativeSampleRateHz,
-                nativeBitDepth = it.nativeBitDepth,
-            )
-        }
+        _outputStatus.value = opened?.let(OutputStatus::of)
         opened?.setVolume(_volume.value.forOutputMode(settings.mode))
         return opened
     }

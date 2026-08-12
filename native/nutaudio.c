@@ -201,14 +201,17 @@ struct nut_output {
     volatile float targetVolume;
     float currentVolume;
     /*
-     * 排他モードのときだけ非 NULL（docs/adr/0050）。
+     * 自前の WASAPI を通るときだけ非 NULL（docs/adr/0050・0052）。
      *
-     * **miniaudio の排他モードは使わない。** 要求レートを見ずに
-     * Windows の「既定の形式」で開いてしまうため（docs/adr/0049 の実測）。
-     * 共有モードは miniaudio のままでよい（レートが素通りしている）。
+     * **miniaudio では出せない要求が2つある。**
+     * 排他モードは要求レートを見ずに Windows の「既定の形式」で開いてしまい
+     * （docs/adr/0049 の実測）、共有モードは `AUDCLNT_STREAMOPTIONS_RAW` を
+     * 出せないので APO が乗ったままになる。
+     *
+     * 素の共有モード（[NUT_SHARE_SHARED]）だけが miniaudio のまま。
      */
-    nut_wasapi* exclusive;
-    nut_wasapi_format exclusiveFormat;
+    nut_wasapi* wasapi;
+    nut_wasapi_format wasapiFormat;
     /*
      * 回し始める前に溜めておくフレーム数。
      *
@@ -341,7 +344,7 @@ static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pIn
     nut_fill_frames((nut_output*)pDevice->pUserData, (float*)pOutput, frameCount);
 }
 
-/* 排他モード（nutwasapi）の再生スレッドから呼ばれる。 */
+/* 自前の WASAPI（nutwasapi）の再生スレッドから呼ばれる。排他と共有 BP の両方。 */
 static void nut_wasapi_fill_frames(void* userData, float* interleaved, int frameCount)
 {
     nut_fill_frames((nut_output*)userData, interleaved, (ma_uint32)frameCount);
@@ -382,20 +385,25 @@ NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
     }
 
     /*
-     * **排他モードは miniaudio を通さない**（docs/adr/0050）。
-     * あちらは要求レートを見ずに Windows の「既定の形式」で開いてしまう。
+     * **miniaudio を通さない経路**（docs/adr/0050・0052）。
+     *
+     * 排他は要求レートを見ずに Windows の「既定の形式」で開いてしまうため、
+     * 共有 BP は `AUDCLNT_STREAMOPTIONS_RAW` を出せないため。
+     * 素の共有（[NUT_SHARE_SHARED]）だけがこの下の miniaudio へ落ちる。
      */
-    if (shareMode == NUT_SHARE_EXCLUSIVE) {
+    if (shareMode == NUT_SHARE_EXCLUSIVE || shareMode == NUT_SHARE_SHARED_BP) {
 #if defined(_WIN32)
         wchar_t* wideId = (utf8DeviceId == NULL || utf8DeviceId[0] == 0)
                               ? NULL : nut_widen(utf8DeviceId);
+        int wasapiShare = (shareMode == NUT_SHARE_EXCLUSIVE) ? NUT_WASAPI_EXCLUSIVE
+                                                             : NUT_WASAPI_SHARED;
 
-        output->exclusive = nut_wasapi_open(wideId, sampleRate, channels,
+        output->wasapi = nut_wasapi_open(wideId, sampleRate, channels, wasapiShare,
                                             nut_wasapi_fill_frames, output,
-                                            &output->exclusiveFormat);
+                                            &output->wasapiFormat);
         free(wideId);
 
-        if (output->exclusive == NULL) {
+        if (output->wasapi == NULL) {
             /* 要求どおりの形式で開けなかった。**共有へ落とさない。** */
             ma_pcm_rb_uninit(&output->ring);
             free(output);
@@ -412,9 +420,9 @@ NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
          * 時間で決めればレートにも周期にも依存しない。
          */
         output->prerollFrames = ((ma_uint32)sampleRate * NUT_PREROLL_MS) / 1000;
-        if (output->prerollFrames < (ma_uint32)output->exclusiveFormat.bufferFrames * 2) {
+        if (output->prerollFrames < (ma_uint32)output->wasapiFormat.bufferFrames * 2) {
             /* 最低でもデバイスのバッファ2本。1本だと次の周期に間に合わない。 */
-            output->prerollFrames = (ma_uint32)output->exclusiveFormat.bufferFrames * 2;
+            output->prerollFrames = (ma_uint32)output->wasapiFormat.bufferFrames * 2;
         }
         if (output->prerollFrames > (ma_uint32)bufferFrames / 2) {
             output->prerollFrames = (ma_uint32)bufferFrames / 2;
@@ -491,8 +499,8 @@ static void nut_start_if_needed(nut_output* output)
     if (output->started) {
         return;
     }
-    if (output->exclusive != NULL) {
-        if (nut_wasapi_start(output->exclusive)) {
+    if (output->wasapi != NULL) {
+        if (nut_wasapi_start(output->wasapi)) {
             output->started = 1;
         }
         return;
@@ -557,7 +565,7 @@ NUT_API int nut_output_sample_rate(nut_output* output)
     if (output == NULL) {
         return 0;
     }
-    return (output->exclusive != NULL) ? output->exclusiveFormat.sampleRate
+    return (output->wasapi != NULL) ? output->wasapiFormat.sampleRate
                                        : (int)output->device.sampleRate;
 }
 
@@ -566,7 +574,7 @@ NUT_API int nut_output_channels(nut_output* output)
     if (output == NULL) {
         return 0;
     }
-    return (output->exclusive != NULL) ? output->exclusiveFormat.channels
+    return (output->wasapi != NULL) ? output->wasapiFormat.channels
                                        : (int)output->device.playback.channels;
 }
 
@@ -578,8 +586,8 @@ NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferS
         return 0;
     }
 
-    if (output->exclusive != NULL) {
-        return nut_wasapi_device_name(output->exclusive, buffer, bufferSize);
+    if (output->wasapi != NULL) {
+        return nut_wasapi_device_name(output->wasapi, buffer, bufferSize);
     }
 
     length = strlen(output->device.playback.name);
@@ -616,8 +624,12 @@ NUT_API int nut_output_native_sample_rate(nut_output* output)
     if (output == NULL) {
         return 0;
     }
-    /* 排他は要求どおりでしか開いていない（docs/adr/0050）。 */
-    return (output->exclusive != NULL) ? output->exclusiveFormat.sampleRate
+    /*
+     * **こちらが書いている形式ではなく、機器が受け取っている形式**（docs/adr/0052）。
+     * 排他は要求どおりでしか開いていないので同じ値になるが、
+     * 共有 BP は混合形式を合わせられないことがあり、そのとき食い違う。
+     */
+    return (output->wasapi != NULL) ? output->wasapiFormat.deviceSampleRate
                                        : (int)output->device.playback.internalSampleRate;
 }
 
@@ -626,8 +638,8 @@ NUT_API int nut_output_native_bits(nut_output* output)
     if (output == NULL) {
         return 0;
     }
-    if (output->exclusive != NULL) {
-        return output->exclusiveFormat.bits;
+    if (output->wasapi != NULL) {
+        return output->wasapiFormat.deviceBits;
     }
     /* 機器へ実際に渡している形式。共有モードではミキサーが決める。 */
     return (int)ma_get_bytes_per_sample(output->device.playback.internalFormat) * 8;
@@ -635,15 +647,51 @@ NUT_API int nut_output_native_bits(nut_output* output)
 
 NUT_API int nut_output_is_exclusive(nut_output* output)
 {
-    return (output != NULL && output->exclusive != NULL) ? 1 : 0;
+    /*
+     * **nutwasapi を通っていることと排他であることは別**（docs/adr/0052）。
+     * 共有 BP も同じ層を通る。開き方そのものを見る。
+     */
+    return (output != NULL && output->wasapi != NULL && output->wasapiFormat.isExclusive) ? 1 : 0;
+}
+
+NUT_API int nut_output_is_raw(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    /* miniaudio 任せの共有モードは APO が乗ったまま。**通ったことにしない。** */
+    return (output->wasapi != NULL) ? output->wasapiFormat.isRaw : 0;
+}
+
+NUT_API int nut_output_is_converted(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    if (output->wasapi != NULL) {
+        return output->wasapiFormat.isConverted;
+    }
+    /*
+     * miniaudio 任せの共有モードは、レートが違えばあちらが変換している。
+     * 一致していれば素通り。
+     */
+    return ((int)output->device.playback.internalSampleRate != (int)output->device.sampleRate) ? 1 : 0;
+}
+
+NUT_API float nut_output_endpoint_volume(nut_output* output)
+{
+    if (output == NULL || output->wasapi == NULL) {
+        return -1.0f;
+    }
+    return nut_wasapi_endpoint_volume(output->wasapi);
 }
 
 NUT_API long long nut_output_late_events(nut_output* output)
 {
-    if (output == NULL || output->exclusive == NULL) {
+    if (output == NULL || output->wasapi == NULL) {
         return 0;
     }
-    return nut_wasapi_late_events(output->exclusive);
+    return nut_wasapi_late_events(output->wasapi);
 }
 
 NUT_API int nut_output_buffer_frames(nut_output* output)
@@ -651,8 +699,8 @@ NUT_API int nut_output_buffer_frames(nut_output* output)
     if (output == NULL) {
         return 0;
     }
-    if (output->exclusive != NULL) {
-        return output->exclusiveFormat.bufferFrames;
+    if (output->wasapi != NULL) {
+        return output->wasapiFormat.bufferFrames;
     }
     return (int)output->device.playback.internalPeriodSizeInFrames;
 }
@@ -684,8 +732,8 @@ NUT_API void nut_output_drain(nut_output* output)
      * 半端なバッファはそれ自体プチッと鳴る元でもある。
      */
     {
-        ma_uint32 period = (output->exclusive != NULL)
-                               ? (ma_uint32)output->exclusiveFormat.bufferFrames
+        ma_uint32 period = (output->wasapi != NULL)
+                               ? (ma_uint32)output->wasapiFormat.bufferFrames
                                : output->device.playback.internalPeriodSizeInFrames;
         ma_uint32 available = ma_pcm_rb_available_read(&output->ring);
 
@@ -746,8 +794,8 @@ NUT_API void nut_output_close(nut_output* output)
         return;
     }
     /* 畳むのがコールバックの終了を待つので、先にリングを壊さないこと。 */
-    if (output->exclusive != NULL) {
-        nut_wasapi_close(output->exclusive);
+    if (output->wasapi != NULL) {
+        nut_wasapi_close(output->wasapi);
     } else {
         ma_device_uninit(&output->device);
     }

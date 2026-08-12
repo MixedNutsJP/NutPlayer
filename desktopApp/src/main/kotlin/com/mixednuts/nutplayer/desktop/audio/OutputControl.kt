@@ -32,23 +32,114 @@ data class OutputStatus(
     /** 機器が受け取っている形式。共有モードでは上と違うことがある。 */
     val nativeSampleRateHz: Int,
     val nativeBitDepth: Int,
+    /**
+     * APO（Windows の音の効果）を迂回できたか（docs/adr/0052）。
+     * 排他モードはエンジンを通らないので常に true。
+     */
+    val isRaw: Boolean,
+    /** エンジンに変換させているか。**true ならビットパーフェクトではない。** */
+    val isEngineConverting: Boolean,
+    /**
+     * 機器の主音量。取れなければ null（docs/adr/0052）。
+     *
+     * **共有モードでは 1.0 でなければビットパーフェクトにならない。**
+     * 排他モードはエンジンを通らないので関係しない。
+     */
+    val endpointVolume: Float?,
 ) {
     /** レートが素通りしているか。**違えばリサンプルが挟まっている。** */
     val isPassthrough: Boolean get() = streamSampleRateHz == nativeSampleRateHz
 
     /**
-     * **本当にビットパーフェクトか**（docs/adr/0049）。
+     * **本当にビットパーフェクトか、違うなら何が邪魔しているか**（docs/adr/0049・0052）。
      *
-     * 排他モードで開けたことは根拠にならない。miniaudio の排他モードは
-     * **Windows の「既定の形式」を無条件に使う**ので、要求と違うレートで開き、
-     * 内部でリサンプルすることがある（実測：TOPPING は常に 192kHz）。
+     * 開けたことは根拠にならない。排他モードでも要求と違うレートで開かれることがあり
+     * （実測：miniaudio 経由の TOPPING は常に 192kHz）、共有モードは
+     * それに加えて APO・エンジンの変換・主音量という3つの関門がある。
      *
-     * 量子化ビット数も見る。機器が 16bit で受けるなら、24bit の音源は削られる。
+     * **成立しない理由を握り潰さない。** 画面に「Bit P?」と出すだけでは、
+     * 何を直せば成立するのかが分からない。
      */
+    fun verdictFor(sourceSampleRateHz: Int, sourceBitDepth: Int?): BitPerfectVerdict {
+        val obstacles = buildList {
+            if (nativeSampleRateHz != sourceSampleRateHz) add(BitPerfectObstacle.RATE_MISMATCH)
+            if (sourceBitDepth != null && nativeBitDepth < sourceBitDepth) {
+                add(BitPerfectObstacle.BIT_DEPTH_TRUNCATED)
+            }
+            if (isEngineConverting) add(BitPerfectObstacle.ENGINE_CONVERTING)
+
+            /*
+             * **APO と主音量は共有モードだけの関門。**
+             * 排他モードはエンジンを通らないので、どちらも標本に触れない。
+             */
+            if (!isExclusive) {
+                if (!isRaw) add(BitPerfectObstacle.EFFECTS_APPLIED)
+                if (endpointVolume != null && endpointVolume < FULL_VOLUME) {
+                    add(BitPerfectObstacle.ENDPOINT_VOLUME)
+                }
+            }
+        }
+        return if (obstacles.isEmpty()) {
+            BitPerfectVerdict.Achieved
+        } else {
+            BitPerfectVerdict.Blocked(obstacles)
+        }
+    }
+
     fun isBitPerfectFor(sourceSampleRateHz: Int, sourceBitDepth: Int?): Boolean =
-        isExclusive &&
-            nativeSampleRateHz == sourceSampleRateHz &&
-            (sourceBitDepth == null || nativeBitDepth >= sourceBitDepth)
+        verdictFor(sourceSampleRateHz, sourceBitDepth) == BitPerfectVerdict.Achieved
+
+    companion object {
+
+        /**
+         * 開けた出力から作る。
+         *
+         * **判定を1か所に閉じるための入口**（docs/adr/0052）。画面と検証用の入口
+         * （[OutputProbe]）が別々に組み立てると、片方だけ古い基準のまま残る。
+         */
+        fun of(output: WasapiAudioOutput): OutputStatus = OutputStatus(
+            deviceName = output.deviceName,
+            isExclusive = output.isExclusive,
+            streamSampleRateHz = output.sampleRateHz,
+            nativeSampleRateHz = output.nativeSampleRateHz,
+            nativeBitDepth = output.nativeBitDepth,
+            isRaw = output.isRaw,
+            isEngineConverting = output.isEngineConverting,
+            endpointVolume = output.endpointVolume,
+        )
+
+        /**
+         * 主音量がここ以上なら「触っていない」とみなす。
+         * Windows のスカラは 1.0 が 100%。浮動小数の丸めだけを吸う幅にする。
+         */
+        private const val FULL_VOLUME = 0.999f
+    }
+}
+
+/** ビットパーフェクトが成立しているか（docs/adr/0052）。 */
+sealed interface BitPerfectVerdict {
+
+    data object Achieved : BitPerfectVerdict
+
+    /** 成立していない。**理由を必ず持つ**（空の [obstacles] は作らせない）。 */
+    data class Blocked(val obstacles: List<BitPerfectObstacle>) : BitPerfectVerdict {
+        init {
+            require(obstacles.isNotEmpty()) { "成立していない理由が空" }
+        }
+    }
+}
+
+/**
+ * ビットパーフェクトを妨げているもの（docs/adr/0052）。
+ *
+ * [label] はそのまま画面へ出す。**直し方が分かる言い方にする。**
+ */
+enum class BitPerfectObstacle(val label: String) {
+    RATE_MISMATCH("レートが違う"),
+    BIT_DEPTH_TRUNCATED("量子化ビット数が足りない"),
+    ENGINE_CONVERTING("Windows が変換している"),
+    EFFECTS_APPLIED("Windows の音の効果が乗っている"),
+    ENDPOINT_VOLUME("機器の音量が 100% でない"),
 }
 
 /**

@@ -23,6 +23,17 @@ extern "C" {
 typedef struct nut_wasapi nut_wasapi;
 
 /*
+ * 開き方（docs/adr/0052）。
+ *
+ * 共有は Windows のエンジンを通るが、`AUDCLNT_STREAMOPTIONS_RAW` で
+ * APO（音の効果）を迂回し、`AUDCLNT_STREAMOPTIONS_MATCH_FORMAT` で
+ * **エンジンの混合形式そのものを音源へ合わせにいく**。
+ * 両方が通り、かつ主音量が 1.0 なら共有のままビットパーフェクトになる。
+ */
+#define NUT_WASAPI_SHARED    0
+#define NUT_WASAPI_EXCLUSIVE 1
+
+/*
  * 鳴らす標本を取りに行く呼び出し。**排他モードの再生スレッドから呼ばれる。**
  *
  * 32bit float のインターリーブを frameCount ぶん埋めること。
@@ -40,18 +51,56 @@ typedef struct {
     int isFloat;
     /* デバイスのバッファ長（フレーム）。先詰めの目安に使う。 */
     int bufferFrames;
+
+    /* 排他で開けたなら 1。共有（RAW）なら 0。 */
+    int isExclusive;
+
+    /*
+     * APO を迂回できたなら 1（docs/adr/0052）。
+     * 排他モードはそもそもエンジンを通らないので常に 1。
+     * **0 なら Windows の音の効果が乗っている**＝ビットパーフェクトではない。
+     */
+    int isRaw;
+
+    /*
+     * エンジンに変換させているなら 1（`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`）。
+     * **1 ならビットパーフェクトではない。** 音源のレートを混合形式が
+     * 受け入れなかったときに、鳴らないより鳴らす方を選んだ印。
+     */
+    int isConverted;
+
+    /*
+     * **機器（エンジン）が実際に受け取っている形式。**
+     *
+     * 共有モードでは [sampleRate] と違うことがある。こちらが音源と一致して
+     * いることが、ビットパーフェクトを謳える根拠になる（docs/adr/0049）。
+     * 排他モードでは [sampleRate] / [bits] と同じ。
+     */
+    int deviceSampleRate;
+    int deviceBits;
 } nut_wasapi_format;
 
 /*
- * 排他モードで開く。**要求どおりの形式で開けなければ NULL。**
+ * 開く。**shareMode が [NUT_WASAPI_EXCLUSIVE] なら要求どおりの形式で
+ * 開けなければ NULL。** 共有は開けるところまで粘り、
+ * 何を諦めたかを [nut_wasapi_format] に残す。
  *
  * utf16DeviceId が NULL なら既定の再生デバイス。
  * 開いた時点では回さない。[nut_wasapi_start] を呼ぶまで無音。
  */
 nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
-                            int sampleRate, int channels,
+                            int sampleRate, int channels, int shareMode,
                             nut_wasapi_fill fill, void* userData,
                             nut_wasapi_format* outFormat);
+
+/*
+ * 機器の主音量（0.0〜1.0）。取れなければ負（docs/adr/0052）。
+ *
+ * **共有モードでは 1.0 でなければビットパーフェクトにならない。**
+ * エンジンが標本へ音量を掛けてから機器へ渡すため。
+ * 排他モードはエンジンを通らないので関係しない。
+ */
+float nut_wasapi_endpoint_volume(nut_wasapi* wasapi);
 
 /* 回し始める。先詰めが溜まってから呼ぶ。 */
 int nut_wasapi_start(nut_wasapi* wasapi);

@@ -34,6 +34,15 @@ extern "C" {
 #define NUT_SHARE_SHARED    0
 #define NUT_SHARE_EXCLUSIVE 1
 
+/*
+ * 共有のまま加工を外す（docs/adr/0052）。
+ *
+ * [NUT_SHARE_SHARED] と経路が違う。**miniaudio ではなく nutwasapi を通す。**
+ * miniaudio は `AUDCLNT_STREAMOPTIONS_RAW` を出さないので、共有で開くと
+ * Windows の APO が乗ったままになる。
+ */
+#define NUT_SHARE_SHARED_BP 2
+
 typedef struct nut_output  nut_output;
 typedef struct nut_decoder nut_decoder;
 
@@ -115,11 +124,37 @@ NUT_API int nut_output_native_bits(nut_output* output);
 NUT_API int nut_output_is_exclusive(nut_output* output);
 
 /*
+ * 共有モードで APO（Windows の音の効果）を迂回できたなら 1（docs/adr/0052）。
+ *
+ * 排他モードはエンジンを通らないので常に 1。
+ * **0 のまま「ビットパーフェクト」と言わないこと。**
+ */
+NUT_API int nut_output_is_raw(nut_output* output);
+
+/*
+ * エンジンに変換させているなら 1（docs/adr/0052）。
+ *
+ * 共有モードで音源のレートを混合形式が受け入れなかったときに立つ。
+ * **1 ならビットパーフェクトではない。**
+ */
+NUT_API int nut_output_is_converted(nut_output* output);
+
+/*
+ * 機器の主音量（0.0〜1.0）。取れなければ負（docs/adr/0052）。
+ *
+ * **共有モードでは 1.0 でなければビットパーフェクトにならない。**
+ * エンジンが標本へ音量を掛けてから機器へ渡すため。
+ * アプリ内の音量（nut_output_volume）とは別物。
+ */
+NUT_API float nut_output_endpoint_volume(nut_output* output);
+
+/*
  * **再生スレッドが締切に間に合わなかった回数**（docs/adr/0050 の追記）。
  *
  * `nut_output_underruns` とは別物。あちらはリングバッファが枯れた回数で、
  * **リングが潤沢でも機器側で音が途切れることがある。**
- * 排他モード（自前の WASAPI）でのみ数える。共有モードは常に 0。
+ * 自前の WASAPI を通る経路（排他と共有 BP）でのみ数える。
+ * miniaudio 任せの共有モードは常に 0。
  */
 NUT_API long long nut_output_late_events(nut_output* output);
 

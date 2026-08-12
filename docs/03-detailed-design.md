@@ -92,7 +92,8 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 ├── AppComponent.kt  コンポジションルート。**依存を組み立てる唯一の場所**
 ├── audio/
 │   ├── NutAudioLibrary            nutaudio.dll の FFM 束縛と呼び戻しの生成
-│   ├── WasapiAudioOutput          AudioOutput の実装。WASAPI 共有 / 排他
+│   ├── WasapiAudioOutput          AudioOutput の実装。WASAPI 共有 / 共有BP / 排他
+│   ├── OutputTransport            経路と BP の入切の分離（ADR-0052）
 │   ├── MiniAudioFileSource        AudioSource の実装。手元のファイルを読む
 │   ├── MiniAudioStreamSource      AudioSource の実装。サーバから食わせる（ADR-0043）
 │   ├── LocalFileAudioSourceFactory  音源ルートから開く（検証と手元再生用）
@@ -150,8 +151,9 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 native/
 ├── miniaudio.h    0.11.21 を版固定で同梱（ビルドにネットワークを要らなくする）
 ├── nutaudio.h/.c  C の薄い層。**リアルタイムスレッドをここに閉じる**
-│                  デコードと共有モードは miniaudio に委ねる
-├── nutwasapi.h/.c **排他モードの WASAPI を自前で叩く**（ADR-0050）
+│                  デコードと素の共有モードは miniaudio に委ねる
+├── nutwasapi.h/.c **排他と共有 BP の WASAPI を自前で叩く**（ADR-0050 / 0052）
+│                  素の共有だけが miniaudio のまま。RAW を出せないため
 │                  miniaudio を include しない。COM の宣言が衝突するため
 └── build.ps1      MSVC で nutaudio.dll を作る（2ファイル）
 ```

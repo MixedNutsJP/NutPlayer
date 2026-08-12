@@ -228,7 +228,7 @@ tasks.register<JavaExec>("probeLibrary") {
 /**
  * サーバから落として鳴らすところまでを通しで確かめる（docs/adr/0042）。
  *
- *   ./gradlew :desktopApp:probeStreaming [-Palbum=<albumId>] [-Plimit=<MB>] [-Pmode=exclusive]
+ *   ./gradlew :desktopApp:probeStreaming [-Palbum=<albumId>] [-Plimit=<MB>] [-Pmode=exclusive|shared-bp]
  *
  * 先に probeServer でログインしておくこと。
  *
