@@ -59,6 +59,7 @@ powershell native/build.ps1                # nutaudio.dll（音声を触る前�
 ./gradlew :desktopApp:probeStreaming [-Palbum=<id>] [-Plimit=<MB>] [-Pmode=exclusive|shared-bp]
 ./gradlew :desktopApp:probeLibrary                     # 絞り込みとフォルダの木（音は鳴らない）
 ./gradlew :desktopApp:probeDevices                     # 機器の列挙と開閉（音は鳴らない）
+./gradlew :desktopApp:probePlaylist                    # M3U の往復（音は鳴らない）
 ```
 
 - **`desktopApp` は JDK 22 以上**（FFM が要る）。手元に無ければ Gradle が落としてくる

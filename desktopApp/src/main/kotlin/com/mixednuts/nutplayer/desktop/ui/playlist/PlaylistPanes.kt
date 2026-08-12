@@ -1,0 +1,280 @@
+package com.mixednuts.nutplayer.desktop.ui.playlist
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.domain.model.Playlist
+import com.mixednuts.nutplayer.domain.model.PlaylistId
+import com.mixednuts.nutplayer.domain.model.PlaylistSummary
+import kotlinx.coroutines.launch
+
+/**
+ * プレイリストの2面（docs/adr/0055）。
+ *
+ * **左が「入れ物」、右が「曲」。** 他の軸と同じ形にしてある（docs/adr/0047 決定1）。
+ */
+@Composable
+fun RowScope.PlaylistPanes(presenter: PlaylistPresenter) {
+    val playlists by presenter.playlists.collectAsState()
+    val current by presenter.current.collectAsState()
+    val selected by presenter.selected.collectAsState()
+    val notice by presenter.notice.collectAsState()
+
+    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        PlaylistList(
+            playlists = playlists,
+            selectedId = selected,
+            notice = notice,
+            onSelect = presenter::select,
+            onCreate = presenter::create,
+            onImport = { M3uFileDialog.open()?.let(presenter::import) },
+        )
+    }
+    VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        PlaylistDetail(playlist = current, presenter = presenter)
+    }
+}
+
+@Composable
+private fun PlaylistList(
+    playlists: List<PlaylistSummary>,
+    selectedId: PlaylistId?,
+    notice: String?,
+    onSelect: (PlaylistId) -> Unit,
+    onCreate: (String) -> Unit,
+    onImport: () -> Unit,
+) {
+    // 入力中の名前は開いている間だけの値なので Composable に閉じる（docs/06 §1.2）。
+    var name by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text("新しいプレイリスト") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Action("作る") {
+                onCreate(name)
+                name = ""
+            }
+            Action("取り込み", onClick = onImport)
+        }
+
+        // **取り込みの結果はここに残す。** 何曲入って何曲入らなかったかは
+        // 一度出して消えると確かめようがない（docs/08 §6）。
+        notice?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+        if (playlists.isEmpty()) {
+            Text(
+                text = "まだありません。名前を入れて「作る」か、M3U を取り込みます。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+            )
+            return@Column
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(playlists, key = { it.id.value }) { playlist ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (playlist.id == selectedId) {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
+                        .clickable { onSelect(playlist.id) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${playlist.trackCount} 曲",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
+    if (playlist == null) {
+        Text(
+            text = "左から選びます。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+        return
+    }
+
+    val scope = rememberCoroutineScope()
+    var renaming by remember(playlist.id) { mutableStateOf(playlist.name) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextField(
+                    value = renaming,
+                    onValueChange = { renaming = it },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Action("名前を変える") { presenter.rename(playlist.id, renaming) }
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Action("再生") { presenter.play(playlist.id, startAt = 0) }
+                Action("書き出し") {
+                    scope.launch {
+                        val suggested = presenter.suggestedFileName(playlist.id)
+                        M3uFileDialog.save(suggested)?.let { presenter.export(playlist.id, it) }
+                    }
+                }
+                Action("削除") { presenter.delete(playlist.id) }
+            }
+
+            /*
+             * **解決できなかった曲の数を出す。** 黙って減るより見えるほうがよい
+             * （docs/08 §1.3）。ライブラリを同期し直すと解決することがある。
+             */
+            if (playlist.missingCount > 0) {
+                Text(
+                    text = "${playlist.missingCount} 曲がライブラリで見つかりません（再生時は飛ばします）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(playlist.entries) { index, entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = entry.isPlayable) {
+                            presenter.play(playlist.id, startAt = entry.position)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = entry.displayTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        // 再生できない行は薄くする。**消さずに見せる。**
+                        color = if (entry.isPlayable) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Action("↑") { presenter.move(playlist.id, index, (index - 1).coerceAtLeast(0)) }
+                    Action("↓") {
+                        presenter.move(
+                            playlist.id,
+                            index,
+                            (index + 1).coerceAtMost(playlist.entries.lastIndex),
+                        )
+                    }
+                    Action("×") { presenter.removeEntry(playlist.id, index) }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Action(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}

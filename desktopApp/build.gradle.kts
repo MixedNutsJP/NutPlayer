@@ -395,6 +395,24 @@ tasks.register<JavaExec>("probeDevices") {
  *
  * 先に probeServer でログインしておくこと。**音は鳴らない。**
  */
+/**
+ * プレイリストの作成・書き出し・取り込みを通しで確かめる（docs/adr/0055）。
+ *
+ *   ./gradlew :desktopApp:probePlaylist
+ *
+ * **音は鳴らない。** 見たいのは M3U の往復で、特に自分が書いたものを
+ * 自分で読み直せるか（＝ Android 版が書いたものも読めるか）。
+ */
+tasks.register<JavaExec>("probePlaylist") {
+    group = "verification"
+    description = "プレイリストを作り、M3U へ書き出し、読み直せるかを確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.data.PlaylistProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+    systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
+}
+
 tasks.register<JavaExec>("probeLibrary") {
     group = "verification"
     description = "アーティストでの絞り込みと、フォルダの木・フォルダからの再生を確かめる"

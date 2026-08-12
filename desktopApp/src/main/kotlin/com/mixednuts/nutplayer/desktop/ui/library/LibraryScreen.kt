@@ -51,6 +51,8 @@ import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
+import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPanes
+import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
 import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
@@ -67,6 +69,7 @@ fun LibraryScreen(
     presenter: LibraryPresenter,
     settingsPresenter: SettingsPresenter,
     updatePresenter: UpdatePresenter,
+    playlistPresenter: PlaylistPresenter,
     effectPresenter: EffectPresenter,
     controller: PlaybackController,
     volumeControl: VolumeControl,
@@ -133,6 +136,7 @@ fun LibraryScreen(
                             axis = axis,
                             state = current,
                             presenter = presenter,
+                            playlistPresenter = playlistPresenter,
                             playingId = controller.state.collectAsState().value.currentTrack?.id,
                         )
                     }
@@ -169,8 +173,14 @@ private fun RowScope.BrowsePanes(
     axis: LibraryAxis,
     state: LibraryUiState.Ready,
     presenter: LibraryPresenter,
+    playlistPresenter: PlaylistPresenter,
     playingId: TrackId?,
 ) {
+    if (axis == LibraryAxis.PLAYLISTS) {
+        PlaylistPanes(playlistPresenter)
+        return
+    }
+
     if (axis == LibraryAxis.FOLDERS) {
         FolderColumns(
             browse = state.folder,

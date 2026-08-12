@@ -45,6 +45,7 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
             presenter = component.libraryPresenter,
             settingsPresenter = component.settingsPresenter,
             updatePresenter = updatePresenter,
+            playlistPresenter = component.playlistPresenter,
             effectPresenter = component.effectPresenter,
             controller = component.controller,
             volumeControl = component.volumeControl,

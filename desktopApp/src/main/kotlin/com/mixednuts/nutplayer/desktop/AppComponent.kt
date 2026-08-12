@@ -9,6 +9,19 @@ import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
 import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
 import com.mixednuts.nutplayer.desktop.data.DesktopSettingsStore
 import com.mixednuts.nutplayer.desktop.data.DesktopStorage
+import com.mixednuts.nutplayer.desktop.data.DesktopDocumentGateway
+import com.mixednuts.nutplayer.desktop.data.DesktopPlaylistRepository
+import com.mixednuts.nutplayer.desktop.data.DesktopStreamUrlResolver
+import com.mixednuts.nutplayer.desktop.data.PlaylistStore
+import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
+import com.mixednuts.nutplayer.domain.m3u.M3uCharset
+import com.mixednuts.nutplayer.domain.m3u.M3uParser
+import com.mixednuts.nutplayer.domain.m3u.M3uWriter
+import com.mixednuts.nutplayer.domain.playlist.TrackMatcher
+import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
+import com.mixednuts.nutplayer.domain.usecase.ExportPlaylistUseCase
+import com.mixednuts.nutplayer.domain.usecase.ImportPlaylistUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayPlaylistUseCase
 import com.mixednuts.nutplayer.desktop.update.DesktopAppUpdateRepository
 import com.mixednuts.nutplayer.desktop.update.InstallerDownload
 import com.mixednuts.nutplayer.desktop.update.InstallerLauncher
@@ -182,6 +195,40 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     /** 再生の起点。**アルバムからもフォルダからも同じものを通す**（docs/adr/0047）。 */
     private val queueStarter = QueueStarter(controller, Random.Default)
+
+    /**
+     * プレイリスト（docs/adr/0055）。
+     *
+     * **保持だけが Windows 固有**で、照合もユースケースも `shared` のまま使う。
+     * つまり Android 版が書き出した M3U を、同じ規則で取り込む。
+     */
+    private val playlists: PlaylistRepository = DesktopPlaylistRepository(
+        store = PlaylistStore(),
+        tracks = library.observeAllTracks(),
+    )
+
+    private val documents = DesktopDocumentGateway()
+
+    val playlistPresenter = PlaylistPresenter(
+        repository = playlists,
+        importPlaylist = ImportPlaylistUseCase(
+            gateway = documents,
+            charset = M3uCharset(),
+            parser = M3uParser(),
+            matcher = TrackMatcher(),
+            libraryRepository = library,
+            playlistRepository = playlists,
+        ),
+        exportPlaylist = ExportPlaylistUseCase(
+            gateway = documents,
+            charset = M3uCharset(),
+            writer = M3uWriter(),
+            repository = playlists,
+            streamUrls = DesktopStreamUrlResolver { settings.settings.value.serverBaseUrl },
+        ),
+        playPlaylist = PlayPlaylistUseCase(playlists, queueStarter),
+        scope = scope,
+    )
 
     val libraryPresenter = LibraryPresenter(
         observeArtists = ObserveArtistsUseCase(library),

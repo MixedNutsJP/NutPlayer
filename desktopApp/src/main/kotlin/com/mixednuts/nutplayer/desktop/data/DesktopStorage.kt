@@ -14,7 +14,7 @@ import kotlin.io.path.createDirectories
  * 置き場は `%LOCALAPPDATA%\NutPlayer`。ローミングしない領域を選ぶのは、
  * **接続先もトークンも端末に紐づくもの**で、他の PC へ持ち回る意味がないため。
  */
-object DesktopStorage {
+object DesktopStorage : FileStore {
 
     val directory: Path by lazy {
         val base = System.getenv(LOCAL_APP_DATA)?.let(Path::of)
@@ -22,7 +22,7 @@ object DesktopStorage {
         base.resolve(APP_DIRECTORY).also { it.createDirectories() }
     }
 
-    fun read(fileName: String): String? {
+    override fun read(fileName: String): String? {
         val path = directory.resolve(fileName)
         return if (Files.exists(path)) Files.readString(path) else null
     }
@@ -31,7 +31,7 @@ object DesktopStorage {
      * 書き込みは**一時ファイルへ書いてから置き換える**。
      * 途中で落ちたときに、半端な内容のファイルが残らないようにする。
      */
-    fun write(fileName: String, content: String) {
+    override fun write(fileName: String, content: String) {
         val path = directory.resolve(fileName)
         val temporary = directory.resolve("$fileName.tmp")
         Files.writeString(temporary, content)
@@ -43,7 +43,7 @@ object DesktopStorage {
         )
     }
 
-    fun delete(fileName: String) {
+    override fun delete(fileName: String) {
         Files.deleteIfExists(directory.resolve(fileName))
     }
 
