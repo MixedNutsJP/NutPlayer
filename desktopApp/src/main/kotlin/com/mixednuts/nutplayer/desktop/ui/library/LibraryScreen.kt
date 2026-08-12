@@ -45,6 +45,7 @@ import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
@@ -61,6 +62,8 @@ fun LibraryScreen(
     presenter: LibraryPresenter,
     settingsPresenter: SettingsPresenter,
     controller: PlaybackController,
+    volumeControl: VolumeControl,
+    onVolumeSettled: () -> Unit,
     syncNotice: String? = null,
 ) {
     val state by presenter.uiState.collectAsState()
@@ -117,7 +120,11 @@ fun LibraryScreen(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-            PlayerBar(controller)
+            PlayerBar(
+                controller = controller,
+                volumeControl = volumeControl,
+                onVolumeSettled = onVolumeSettled,
+            )
         }
     }
 }

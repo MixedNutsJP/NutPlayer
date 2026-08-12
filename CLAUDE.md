@@ -49,7 +49,7 @@ NutPlayer/
 
 powershell native/build.ps1                # nutaudio.dll（音声を触る前に必要）
 ./gradlew :desktopApp:run -Pmusic=<dir>    # Windows 版を起動する
-./gradlew :desktopApp:probeAudio -Pfile=<path> [-Pmode=exclusive] [-Peffects=on]
+./gradlew :desktopApp:probeAudio -Pfile=<path> [-Pmode=exclusive] [-Peffects=on] [-Pvolume=0.2]
 ./gradlew :desktopApp:probePlayback -Pmusic=<dir> [-Palbum=<id>]
 ./gradlew :desktopApp:probeServer -Pserver=https://…   # 資格情報は環境変数で渡す
 ./gradlew :desktopApp:probeStreaming [-Palbum=<id>] [-Plimit=<MB>]  # Range・先読み・キャッシュ整理

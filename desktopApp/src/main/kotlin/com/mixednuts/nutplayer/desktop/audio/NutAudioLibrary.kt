@@ -65,6 +65,7 @@ object NutAudioLibrary {
     private val POINTER = ValueLayout.ADDRESS
     private val INT = ValueLayout.JAVA_INT
     private val LONG = ValueLayout.JAVA_LONG
+    private val FLOAT = ValueLayout.JAVA_FLOAT
 
     // ---- 出力デバイス ----
 
@@ -88,6 +89,12 @@ object NutAudioLibrary {
 
     val outputDeviceName: MethodHandle =
         handleOf("nut_output_device_name", FunctionDescriptor.of(INT, POINTER, POINTER, INT))
+
+    val outputSetVolume: MethodHandle =
+        handleOf("nut_output_set_volume", FunctionDescriptor.ofVoid(POINTER, FLOAT))
+
+    val outputVolume: MethodHandle =
+        handleOf("nut_output_volume", FunctionDescriptor.of(FLOAT, POINTER))
 
     val outputFramesPlayed: MethodHandle =
         handleOf("nut_output_frames_played", FunctionDescriptor.of(LONG, POINTER))

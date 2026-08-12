@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.desktop
 
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
+import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
 import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
 import com.mixednuts.nutplayer.desktop.data.DesktopSettingsStore
@@ -94,9 +95,23 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         cache = audioCache,
     )
 
-    private val player = DesktopPlayer(sources = audioSources)
+    private val player = DesktopPlayer(
+        sources = audioSources,
+        // 起動のたびに全開へ戻さない（docs/adr/0048）。
+        initialVolume = settings.playbackVolume,
+    )
 
     val controller: PlaybackController get() = player
+
+    val volumeControl: VolumeControl get() = player
+
+    /**
+     * 音量を覚える。**つまみを離したときに呼ぶ。**
+     * 動かしている最中に書くと、1回の操作でファイルを何十回も書くことになる。
+     */
+    fun rememberVolume() {
+        settings.setPlaybackVolume(player.volume.value)
+    }
 
     val savedServerUrl: String get() = settings.settings.value.serverBaseUrl
 

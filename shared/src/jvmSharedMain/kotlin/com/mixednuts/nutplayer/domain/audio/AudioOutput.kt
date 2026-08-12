@@ -38,6 +38,19 @@ interface AudioOutput : AutoCloseable {
      */
     val pendingFrames: Int
 
+    /** いま掛かっている音量。 */
+    val volume: PlaybackVolume
+
+    /**
+     * 音量を変える（docs/adr/0048）。
+     *
+     * **書き込んだ標本ではなく、出す直前に掛ける。** 書き込む側で掛けると、
+     * すでにバッファへ積んだぶんに効かず、変えてから音が変わるまで遅れる。
+     *
+     * `var` にしないのは規約（docs/06-coding-standards.md §1）。
+     */
+    fun setVolume(volume: PlaybackVolume)
+
     /** 再生済みフレーム数。進捗の目安であり、厳密な同期はしていない。 */
     val framesPlayed: Long
 

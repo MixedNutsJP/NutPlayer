@@ -71,6 +71,21 @@ NUT_API int nut_output_channels(nut_output* output);
 /* デバイス名を UTF-8 で書き込む。書いた長さ（終端を含まない）を返す。 */
 NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferSize);
 
+/*
+ * 音量を 0.0〜1.0 で指定する（docs/adr/0048）。
+ *
+ * **掛けるのはリングバッファから吸い出した直後**で、書き込む側では掛けない。
+ * 書き込む側で掛けると、すでに溜まっているぶん（最大 500ms）には効かず、
+ * つまみを動かしてから音が変わるまで遅れる。
+ *
+ * **1.0 のときは何も掛けない。** ビットパーフェクトはそれで成立する
+ * （docs/adr/0035 決定2。呼び出し側が BP のときは 1.0 を渡す責任を持つ）。
+ *
+ * 段差はクリックになるので、1コールバックかけて滑らかに移す。
+ */
+NUT_API void nut_output_set_volume(nut_output* output, float volume);
+NUT_API float nut_output_volume(nut_output* output);
+
 /* 再生済みフレーム数。進捗の目安であり、厳密な同期はしていない。 */
 NUT_API long long nut_output_frames_played(nut_output* output);
 

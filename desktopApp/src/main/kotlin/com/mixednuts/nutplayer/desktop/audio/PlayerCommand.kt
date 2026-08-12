@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.audio
 
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 
@@ -25,6 +26,9 @@ sealed interface PlayerCommand {
     data object SkipToPrevious : PlayerCommand
 
     data class SetMode(val mode: PlaybackMode) : PlayerCommand
+
+    /** 音量を変える（docs/adr/0048）。BP のときは 1.0 へ落として渡される。 */
+    data class SetVolume(val volume: PlaybackVolume) : PlayerCommand
 
     /** キューごと捨てる。ログアウトとアプリ終了で使う。 */
     data object StopAndClear : PlayerCommand

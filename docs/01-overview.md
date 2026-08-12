@@ -137,6 +137,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **音声キャッシュの上限** | **完了**（→ [ADR-0045](adr/0045-bound-the-audio-cache-and-switch-the-title-when-the-sound-does.md)）。既定 8GB |
 | **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限のみ。出力デバイス・効果は未着手 |
 | **アーティスト軸・フォルダ軸** | **完了**（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。`rel_path` は 1,967 件すべて揃っている |
+| **音量調整** | **完了**（→ [ADR-0048](adr/0048-adjust-volume-after-the-ring-buffer.md)）。**BP では原音そのまま**（[ADR-0035](adr/0035-output-modes-and-bit-perfect.md) 決定2） |
 | `data/local`（Room）・`data/preference` の共有 | 未着手 |
 | **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
 | 効果（EQ / VEFX）の設定画面 | 未着手。DSP は動くが設定は既定値のまま |

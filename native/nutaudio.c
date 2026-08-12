@@ -66,6 +66,14 @@ struct nut_output {
      */
     volatile int started;
     /*
+     * 音量（docs/adr/0048）。**目標と現在値を分けて持つ。**
+     *
+     * 目標は Kotlin 側が書き、現在値はコールバックスレッドだけが触る。
+     * いきなり目標へ飛ばすと段差がクリックになるので、1コールバックかけて寄せる。
+     */
+    volatile float targetVolume;
+    float currentVolume;
+    /*
      * 回し始める前に溜めておくフレーム数。
      *
      * **デバイスの内部バッファ1本分**を基準にする。これより少ない状態で始めると、
@@ -110,6 +118,45 @@ struct nut_decoder {
 /* ---- 出力デバイス ---------------------------------------------------- */
 
 /*
+ * 音量を掛ける（docs/adr/0048）。**リアルタイムスレッドから呼ばれる。**
+ *
+ * 掛け算だけで、割り当てもロックもしない。
+ * 1.0 のままなら1度も触らない ＝ ビットパーフェクトの経路は素通りする。
+ */
+static void nut_apply_volume(nut_output* output, float* frames, ma_uint32 frameCount)
+{
+    float target = output->targetVolume;
+    float current = output->currentVolume;
+    ma_uint32 channels = output->channels;
+    ma_uint32 i;
+
+    if (current == target) {
+        if (current == 1.0f) {
+            return; /* 素通り。標本に一切触らない */
+        }
+        for (i = 0; i < frameCount * channels; ++i) {
+            frames[i] *= current;
+        }
+        return;
+    }
+
+    /* 目標へ寄せる。**この1回ぶんかけて渡す**ので段差にならない。 */
+    if (frameCount > 0) {
+        float step = (target - current) / (float)frameCount;
+        ma_uint32 frame;
+        ma_uint32 channel;
+
+        for (frame = 0; frame < frameCount; ++frame) {
+            current += step;
+            for (channel = 0; channel < channels; ++channel) {
+                frames[frame * channels + channel] *= current;
+            }
+        }
+    }
+    output->currentVolume = target;
+}
+
+/*
  * リアルタイムスレッド。**ここで割り当て・ロック・JVM 呼び出しをしない。**
  * リングバッファから吸い出して埋めるだけ。足りなければ無音で埋める。
  */
@@ -145,6 +192,9 @@ static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pIn
         memset(dst, 0, (size_t)remaining * output->channels * sizeof(float));
         output->underruns += 1;
     }
+
+    /* 最後に音量。**無音で埋めたぶんも含めて**通す（掛けても無音のままなので害はない）。 */
+    nut_apply_volume(output, (float*)pOutput, frameCount);
 }
 
 NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode, int bufferFrames)
@@ -161,6 +211,8 @@ NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode,
         return NULL;
     }
     output->channels = (ma_uint32)channels;
+    output->targetVolume = 1.0f;
+    output->currentVolume = 1.0f;
 
     if (ma_pcm_rb_init(ma_format_f32, (ma_uint32)channels, (ma_uint32)bufferFrames,
                        NULL, NULL, &output->ring) != MA_SUCCESS) {
@@ -306,6 +358,26 @@ NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferS
     memcpy(buffer, output->device.playback.name, length);
     buffer[length] = '\0';
     return (int)length;
+}
+
+NUT_API void nut_output_set_volume(nut_output* output, float volume)
+{
+    if (output == NULL) {
+        return;
+    }
+    if (volume < 0.0f) {
+        volume = 0.0f;
+    }
+    if (volume > 1.0f) {
+        volume = 1.0f;
+    }
+    /* 目標を置くだけ。実際に寄せるのはコールバック側（nut_apply_volume）。 */
+    output->targetVolume = volume;
+}
+
+NUT_API float nut_output_volume(nut_output* output)
+{
+    return (output == NULL) ? 0.0f : output->targetVolume;
 }
 
 NUT_API long long nut_output_frames_played(nut_output* output)

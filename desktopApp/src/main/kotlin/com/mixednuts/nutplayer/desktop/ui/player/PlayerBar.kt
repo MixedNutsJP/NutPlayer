@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 
@@ -34,7 +36,12 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackState
  * 折りたたんで隠す理由が無い**（docs/adr/0023 でスワイプ退避を入れたのは携帯の事情）。
  */
 @Composable
-fun PlayerBar(controller: PlaybackController, modifier: Modifier = Modifier) {
+fun PlayerBar(
+    controller: PlaybackController,
+    volumeControl: VolumeControl,
+    onVolumeSettled: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by controller.state.collectAsState()
     val queue by controller.queue.collectAsState()
     val mode by controller.mode.collectAsState()
@@ -70,6 +77,8 @@ fun PlayerBar(controller: PlaybackController, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            VolumeSlider(control = volumeControl, onSettled = onVolumeSettled)
 
             // 再生モードは1ボタンの巡回。Android 版と同じ考え方（docs/adr/0019）。
             TransportButton(mode.label, enabled = true, onClick = { controller.setMode(mode.next()) })
@@ -117,6 +126,49 @@ private fun SeekBar(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp).width(48.dp),
+        )
+    }
+}
+
+/**
+ * 音量（docs/adr/0048）。
+ *
+ * **ビットパーフェクトのときは無効にして出したままにする。** 消すと
+ * 「なぜ無いのか」が分からない。押せない理由は文字で添える。
+ *
+ * 覚えるのは**つまみを離したとき**だけ。動かしている最中に保存すると、
+ * 1回の操作でファイルを何十回も書くことになる。
+ */
+@Composable
+private fun VolumeSlider(control: VolumeControl, onSettled: () -> Unit) {
+    val volume by control.volume.collectAsState()
+    val adjustable by control.isAdjustable.collectAsState()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 12.dp),
+    ) {
+        TransportButton(
+            label = if (volume.isMuted) "🔇" else "🔊",
+            enabled = adjustable,
+            // 押すたびに無音と全開を往復する。細かく戻すのはつまみの仕事。
+            onClick = {
+                control.setVolume(if (volume.isMuted) PlaybackVolume.Full else PlaybackVolume.Muted)
+                onSettled()
+            },
+        )
+        Slider(
+            value = volume.value,
+            onValueChange = { control.setVolume(PlaybackVolume.of(it)) },
+            onValueChangeFinished = onSettled,
+            enabled = adjustable,
+            modifier = Modifier.width(110.dp),
+        )
+        Text(
+            text = if (adjustable) "${volume.percent}%" else "BP",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp).width(40.dp),
         )
     }
 }

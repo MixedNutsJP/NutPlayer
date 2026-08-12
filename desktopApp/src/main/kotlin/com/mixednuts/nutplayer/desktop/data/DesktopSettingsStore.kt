@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.data
 
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.network.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,17 @@ class DesktopSettingsStore(
     /** 音声キャッシュの上限（docs/adr/0045）。 */
     override val audioCacheLimitBytes: Long get() = _settings.value.audioCacheLimitBytes
 
+    /** 前回の音量（docs/adr/0048）。**起動のたびに全開に戻さない。** */
+    val playbackVolume: PlaybackVolume get() = PlaybackVolume.of(_settings.value.playbackVolume)
+
+    /**
+     * 音量を覚える。**つまみを離したときだけ呼ぶ。**
+     * 動かしている最中に呼ぶと、1回の操作でファイルを何十回も書くことになる。
+     */
+    fun setPlaybackVolume(volume: PlaybackVolume) {
+        update(_settings.value.copy(playbackVolume = volume.value))
+    }
+
     fun setServerBaseUrl(url: String) {
         // 末尾のスラッシュはここで落とす。URL の組み立て側で毎回気にしたくない。
         update(_settings.value.copy(serverBaseUrl = url.trim().trimEnd('/')))
@@ -55,6 +67,8 @@ class DesktopSettingsStore(
         /** 未設定は空文字。**既定値を焼き込まない。** */
         val serverBaseUrl: String = "",
         val audioCacheLimitBytes: Long = DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
+        /** 0.0〜1.0。既定は原音そのまま。 */
+        val playbackVolume: Float = 1f,
     )
 
     companion object {

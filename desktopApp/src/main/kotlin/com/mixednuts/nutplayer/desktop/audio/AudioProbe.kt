@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.domain.audio.EffectAmount
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.GainDb
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.audio.Vefx
 import com.mixednuts.nutplayer.domain.audio.forOutputMode
 import com.mixednuts.nutplayer.dsp.EffectChain
@@ -14,8 +15,11 @@ import java.nio.file.Path
  * 音声経路の疎通確認。**アプリの機能ではなく検証用の入口**（docs/adr/0034）。
  *
  * ```
- * ./gradlew :desktopApp:probeAudio -Pfile=<path> [-Pmode=shared|shared-bp|exclusive] [-Peffects=on]
+ * ./gradlew :desktopApp:probeAudio -Pfile=<path> [-Pmode=shared|shared-bp|exclusive] [-Peffects=on] [-Pvolume=0.5]
  * ```
+ *
+ * `-Pvolume` は 0.0〜1.0。**BP では要求に関わらず原音そのまま**になる
+ * （docs/adr/0035 決定2）ので、落としたかどうかを出力に出す。
  *
  * `-Peffects=on` は **`shared` の EffectChain を実際に通す**（EQ を両端まで振り、
  * VEFX に CHORUS を噛ませる）。Android 版と同じ DSP が Windows でも実時間で
@@ -30,7 +34,7 @@ object AudioProbe {
     fun main(args: Array<String>) {
         println("nutaudio: ${NutAudioLibrary.version}")
 
-        val path = args.getOrNull(0)?.let(Path::of)
+        val path = args.getOrNull(0)?.takeIf { it.isNotBlank() }?.let(Path::of)
             ?: error("再生するファイルを引数で渡すこと")
 
         val mode = when (args.getOrNull(1)) {
@@ -40,6 +44,11 @@ object AudioProbe {
         }
 
         val settings = if (args.getOrNull(2) == "on") HEAVY_EFFECTS else EffectSettings.Default
+
+        // 音量（docs/adr/0048）。**耳で確かめるための入口**で、既定は原音そのまま。
+        val volume = args.getOrNull(3)?.takeIf { it.isNotBlank() }?.toFloatOrNull()
+            ?.let { PlaybackVolume.of(it) }
+            ?: PlaybackVolume.Full
 
         val source = MiniAudioFileSource.open(path)
             ?: error("開けない音源: $path")
@@ -64,6 +73,18 @@ object AudioProbe {
                     println("      !! レートが一致していない。共有モードのエンジンが変換している")
                 }
                 println("効果: ${describe(settings, mode)}")
+
+                /*
+                 * **BP では要求に関わらず原音そのまま**（docs/adr/0035 決定2）。
+                 * 落としたことを黙らせず、要求と実際の両方を出す。
+                 */
+                val applied = volume.forOutputMode(mode)
+                output.setVolume(applied)
+                println(
+                    "音量: 要求 $volume → 実際 ${output.volume}" +
+                        if (applied != volume) "（BP なので原音そのまま）" else "",
+                )
+
                 measure(source, settings, mode)
 
                 // runToEnd が最後に drain() するので、ここで待つ必要は無い。

@@ -100,6 +100,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── AudioPump                  デコード → EffectChain → 出力 を**1周ずつ**進める
 │   ├── DesktopPlayer              ★ PlaybackController の実装（ADR-0040）
 │   ├── PlayerCommand              UI → 再生スレッドへ渡す不変の要求
+│   ├── VolumeControl              アプリ内の音量。**desktop 固有**（ADR-0048）
 │   ├── AudioProbe                 1曲流してアンダーランを見る   ★ 検証用
 │   └── PlaybackProbe              再生・シーク・曲送りを通しで見る ★ 検証用
 ├── stream/                        **落としながら鳴らす**ための層（ADR-0043）

@@ -2,6 +2,7 @@ package com.mixednuts.nutplayer.desktop.audio
 
 import com.mixednuts.nutplayer.domain.audio.AudioOutput
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -33,6 +34,13 @@ class WasapiAudioOutput private constructor(
 
     override val pendingFrames: Int
         get() = NutAudioLibrary.outputPending.invokeExact(handle) as Int
+
+    override val volume: PlaybackVolume
+        get() = PlaybackVolume.of(NutAudioLibrary.outputVolume.invokeExact(handle) as Float)
+
+    override fun setVolume(volume: PlaybackVolume) {
+        NutAudioLibrary.outputSetVolume.invokeExact(handle, volume.value)
+    }
 
     override val framesPlayed: Long
         get() = NutAudioLibrary.outputFramesPlayed.invokeExact(handle) as Long

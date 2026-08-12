@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.AudioSource
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
+import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
@@ -44,7 +45,8 @@ class DesktopPlayer(
     private val effects: () -> EffectSettings = { EffectSettings.Default },
     private val outputMode: () -> AudioOutputMode = { AudioOutputMode.Shared },
     private val random: Random = Random.Default,
-) : PlaybackController, AutoCloseable {
+    initialVolume: PlaybackVolume = PlaybackVolume.Full,
+) : PlaybackController, VolumeControl, AutoCloseable {
 
     private val commands = LinkedBlockingQueue<PlayerCommand>()
 
@@ -56,6 +58,18 @@ class DesktopPlayer(
 
     private val _mode = MutableStateFlow(PlaybackMode.Default)
     override val mode: StateFlow<PlaybackMode> = _mode.asStateFlow()
+
+    /**
+     * 音量（docs/adr/0048）。**要求のキューを通さずに即座に見せる。**
+     *
+     * つまみを動かした結果が1周ぶん遅れて返ると、指の下で値が跳ねる。
+     * 実際に掛けるのは再生スレッド側（[PlayerCommand.SetVolume]）。
+     */
+    private val _volume = MutableStateFlow(initialVolume)
+    override val volume: StateFlow<PlaybackVolume> = _volume.asStateFlow()
+
+    private val _isAdjustable = MutableStateFlow(!outputMode().isBitPerfect)
+    override val isAdjustable: StateFlow<Boolean> = _isAdjustable.asStateFlow()
 
     /**
      * デーモンにしておく。ウィンドウを閉じたときに [close] が呼ばれなくても、
@@ -115,6 +129,18 @@ class DesktopPlayer(
 
     override fun setMode(mode: PlaybackMode) {
         commands.put(PlayerCommand.SetMode(mode))
+    }
+
+    /**
+     * 音量を変える。
+     *
+     * **ビットパーフェクトのときは受け取らない**（docs/adr/0035 決定2）。
+     * 黙って無視するのではなく、[isAdjustable] を見せて画面側で押させない。
+     */
+    override fun setVolume(volume: PlaybackVolume) {
+        if (!_isAdjustable.value) return
+        _volume.value = volume
+        commands.put(PlayerCommand.SetVolume(volume))
     }
 
     override suspend fun stopAndClear() {
@@ -271,6 +297,11 @@ class DesktopPlayer(
         PlayerCommand.SkipToNext -> moveTo(engine, engine.orderIndex + 1, wrap = true)
         PlayerCommand.SkipToPrevious -> moveTo(engine, engine.orderIndex - 1, wrap = true)
         is PlayerCommand.SetMode -> changeMode(engine, command.mode)
+        is PlayerCommand.SetVolume -> {
+            engine.output?.setVolume(command.volume.forOutputMode(outputMode()))
+            engine
+        }
+
         PlayerCommand.StopAndClear -> {
             release(engine)
             publishIdle()
@@ -487,7 +518,12 @@ class DesktopPlayer(
         // 閉じるだけだと、レートが変わるアルバムの継ぎ目で毎回末尾が切れる。
         if (keepTail) existing?.drain()
         existing?.close()
-        return WasapiAudioOutput.open(source.sampleRateHz, source.channelCount, outputMode())
+
+        val mode = outputMode()
+        return WasapiAudioOutput.open(source.sampleRateHz, source.channelCount, mode)?.apply {
+            // **開き直したら音量を掛け直す。** C 側は新しいデバイスなので 1.0 から始まる。
+            setVolume(_volume.value.forOutputMode(mode))
+        }
     }
 
     private fun seek(engine: Engine, positionMs: Long): Engine {

@@ -44,6 +44,8 @@ fun RootScreen(component: AppComponent) {
             presenter = component.libraryPresenter,
             settingsPresenter = component.settingsPresenter,
             controller = component.controller,
+            volumeControl = component.volumeControl,
+            onVolumeSettled = component::rememberVolume,
             syncNotice = current.syncError?.let { "同期に失敗しました: $it" },
         )
     }

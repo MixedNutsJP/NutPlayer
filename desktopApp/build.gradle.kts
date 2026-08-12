@@ -117,13 +117,15 @@ tasks.register<JavaExec>("probeAudio") {
     val probeFile = providers.gradleProperty("file")
     val probeMode = providers.gradleProperty("mode")
     val probeEffects = providers.gradleProperty("effects")
+    val probeVolume = providers.gradleProperty("volume")
     argumentProviders.add(
         CommandLineArgumentProvider {
-            // 位置引数なので、mode を飛ばして effects だけ渡すことはできない。
-            listOfNotNull(
-                probeFile.orNull,
-                probeMode.orNull ?: probeEffects.orNull?.let { "shared" },
-                probeEffects.orNull,
+            // 位置引数なので、後ろだけ渡すことはできない。空文字で埋める。
+            listOf(
+                probeFile.orNull.orEmpty(),
+                probeMode.orNull.orEmpty(),
+                probeEffects.orNull.orEmpty(),
+                probeVolume.orNull.orEmpty(),
             )
         },
     )
