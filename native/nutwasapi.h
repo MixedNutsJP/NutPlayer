@@ -26,9 +26,11 @@ typedef struct nut_wasapi nut_wasapi;
  * 開き方（docs/adr/0052）。
  *
  * 共有は Windows のエンジンを通るが、`AUDCLNT_STREAMOPTIONS_RAW` で
- * APO（音の効果）を迂回し、`AUDCLNT_STREAMOPTIONS_MATCH_FORMAT` で
- * **エンジンの混合形式そのものを音源へ合わせにいく**。
- * 両方が通り、かつ主音量が 1.0 なら共有のままビットパーフェクトになる。
+ * APO（音の効果）を迂回する。**エンジンの形式には触らない**ので、
+ * 他のアプリと同居できる。
+ *
+ * 音源のレートが Windows の「既定の形式」と一致し、かつ主音量が 1.0 なら、
+ * 共有のままビットパーフェクトになる。一致しなければエンジンが変換する。
  */
 #define NUT_WASAPI_SHARED    0
 #define NUT_WASAPI_EXCLUSIVE 1

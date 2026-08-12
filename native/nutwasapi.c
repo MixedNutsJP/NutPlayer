@@ -317,8 +317,10 @@ static void nut_read_name(nut_wasapi* wasapi)
  * 要求レートのまま扱える形式を探す。見つからなければ 0。
  *
  * **問い合わせ先は開くモードと同じでなければ意味が無い。** 排他で開くのに
- * 共有で聞いても通ってしまう。共有側は `MATCH_FORMAT` を立てた後に呼ぶこと
- * （立てる前は混合形式しか通らない）。
+ * 共有で聞いても通ってしまう。
+ *
+ * 共有モードで `S_OK` が返るのは**エンジンの混合形式と一致したときだけ**。
+ * つまりここが通れば、音源のレートが Windows の「既定の形式」と揃っている。
  */
 static int nut_choose_format(IAudioClient* client, int sampleRate, int channels, int shareMode,
                              WAVEFORMATEXTENSIBLE* chosen, nut_format_candidate* used)
@@ -354,24 +356,21 @@ static int nut_choose_format(IAudioClient* client, int sampleRate, int channels,
 }
 
 /*
- * 共有モードで**エンジンの加工を外す**（docs/adr/0052）。
+ * 共有モードで**エンジンの加工（APO）を外す**（docs/adr/0052 決定2）。
  *
- * `RAW` が APO（Windows の音の効果）の迂回、`MATCH_FORMAT` が
- * 「混合形式をこちらへ合わせてくれ」という要求。後者が通ると、
- * 音源のレートがそのまま機器へ届く。
+ * **`AUDCLNT_STREAMOPTIONS_MATCH_FORMAT` は使わない。**
+ * あれを立てるとエンジンの混合形式が音源のレートへ寄り、確かに機器へは
+ * 音源のレートが届く。**が、実測すると他のアプリが鳴らせなくなった。**
+ * 名前が共有でも中身が占有になる。占有したいなら排他モードがあるので、
+ * ここでそれをやる理由が無い（決定2 の却下理由）。
  *
- * **通らないことがある。** 機器が RAW に対応していない、他のアプリが
- * 先に掴んでいて形式を変えられない、など。通らなくても鳴らせるので、
- * 何が通ったかだけを返して開くのは続ける。
- *
- * matchFormat が 0 なら `RAW` だけを要求する。
- * **エンジンに変換させる経路では `MATCH_FORMAT` を外すこと。**
- * 「形式をこちらへ合わせろ」と「合わないので変換してくれ」は要求として矛盾しており、
- * 両方立てると `Initialize` が断られる（実測。逃げ道が働かない原因だった）。
+ * この関数がやるのは APO の迂回だけ。**エンジンの形式には触らない。**
+ * 音源のレートが混合形式と一致していればビットパーフェクトが成立し、
+ * していなければ変換が挟まる。どちらなのかは呼び出し側が申告する。
  *
  * 返すのは RAW が通ったかどうか。**Initialize より前に呼ぶこと。**
  */
-static int nut_request_raw(IAudioClient* client, int matchFormat)
+static int nut_request_raw(IAudioClient* client)
 {
     IAudioClient2* client2 = NULL;
     AudioClientProperties properties;
@@ -385,18 +384,10 @@ static int nut_request_raw(IAudioClient* client, int matchFormat)
     properties.cbSize = sizeof(properties);
     properties.bIsOffload = FALSE;
     properties.eCategory = AudioCategory_Media;
-    properties.Options = matchFormat
-                             ? (AUDCLNT_STREAMOPTIONS_RAW | AUDCLNT_STREAMOPTIONS_MATCH_FORMAT)
-                             : AUDCLNT_STREAMOPTIONS_RAW;
+    properties.Options = AUDCLNT_STREAMOPTIONS_RAW;
 
     if (SUCCEEDED(IAudioClient2_SetClientProperties(client2, &properties))) {
         granted = 1;
-    } else if (matchFormat) {
-        /* **両方を諦めない。** 形式を合わせられなくても APO は外せることがある。 */
-        properties.Options = AUDCLNT_STREAMOPTIONS_RAW;
-        if (SUCCEEDED(IAudioClient2_SetClientProperties(client2, &properties))) {
-            granted = 1;
-        }
     }
 
     IAudioClient2_Release(client2);
@@ -482,7 +473,7 @@ static HRESULT nut_initialize_converted(nut_wasapi* wasapi,
  * ここを忘れると**再試行の経路だけ APO が乗る**という、鳴りはするが
  * 気づきにくい不具合になる。
  */
-static int nut_reactivate(nut_wasapi* wasapi, int matchFormat)
+static int nut_reactivate(nut_wasapi* wasapi)
 {
     if (wasapi->client != NULL) {
         IAudioClient_Release(wasapi->client);
@@ -493,7 +484,7 @@ static int nut_reactivate(nut_wasapi* wasapi, int matchFormat)
         return 0;
     }
     if (wasapi->shareMode == NUT_WASAPI_SHARED) {
-        wasapi->format.isRaw = nut_request_raw(wasapi->client, matchFormat);
+        wasapi->format.isRaw = nut_request_raw(wasapi->client);
     }
     return 1;
 }
@@ -591,14 +582,10 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
         return NULL;
     }
 
-    /*
-     * **共有モードは Initialize より前に RAW を要求する**（docs/adr/0052）。
-     * `MATCH_FORMAT` が通っていないと、この後の `IsFormatSupported` は
-     * 混合形式しか S_OK を返さない。順番が意味を持つ。
-     */
+    /* **共有モードは Initialize より前に RAW を要求する**（docs/adr/0052）。 */
     wasapi->format.isRaw = (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE)
                                ? 1
-                               : nut_request_raw(wasapi->client, 1);
+                               : nut_request_raw(wasapi->client);
 
     /*
      * **要求レートのまま扱える形式を探す。**
@@ -610,11 +597,6 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
     if (!nut_choose_format(wasapi->client, sampleRate, channels, wasapi->shareMode,
                            &format, &candidate)) {
         if (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE) {
-            nut_wasapi_close(wasapi);
-            return NULL;
-        }
-        /* **`MATCH_FORMAT` を外してから変換させる。** 立てたままだと断られる。 */
-        if (!nut_reactivate(wasapi, 0)) {
             nut_wasapi_close(wasapi);
             return NULL;
         }
@@ -657,7 +639,7 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
              * 一度 Initialize を呼んだ client を使い回すのは筋が悪く、
              * 断られた理由によっては次も同じ結果になる。
              */
-            if (!nut_reactivate(wasapi, !converted)) {
+            if (!nut_reactivate(wasapi)) {
                 nut_wasapi_close(wasapi);
                 return NULL;
             }
@@ -671,8 +653,7 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
          * 排他はここで諦める（黙って別の形式で開かない）。
          */
         if (FAILED(init) && !converted && wasapi->shareMode == NUT_WASAPI_SHARED) {
-            /* **`MATCH_FORMAT` を外す。** 変換の要求と両立しない。 */
-            if (!nut_reactivate(wasapi, 0)) {
+            if (!nut_reactivate(wasapi)) {
                 nut_wasapi_close(wasapi);
                 return NULL;
             }
