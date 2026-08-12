@@ -1,0 +1,148 @@
+package com.mixednuts.nutplayer.desktop
+
+import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
+import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
+import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
+import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
+import com.mixednuts.nutplayer.desktop.data.DesktopSettingsStore
+import com.mixednuts.nutplayer.desktop.data.DesktopStorage
+import com.mixednuts.nutplayer.desktop.stream.AudioCache
+import com.mixednuts.nutplayer.desktop.ui.library.LibraryPresenter
+import com.mixednuts.nutplayer.desktop.ui.login.LoginPresenter
+import com.mixednuts.nutplayer.desktop.ui.root.RootPresenter
+import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
+import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
+import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.QueueStarter
+import com.mixednuts.nutplayer.domain.repository.AuthRepository
+import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
+import com.mixednuts.nutplayer.remote.authenticator.SessionLostNotifier
+import com.mixednuts.nutplayer.remote.mapper.TrackDomainMapper
+import com.mixednuts.nutplayer.remote.mapper.UserDtoMapper
+import com.mixednuts.nutplayer.repository.AuthRepositoryImpl
+import com.mixednuts.nutplayer.repository.ServerLibraryRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlin.random.Random
+
+/**
+ * 依存を組み立てる唯一の場所（コンポジションルート）。
+ *
+ * Hilt は Android 専用なので desktop では使わない（docs/adr/0033 決定4）。
+ * 実行時に解決するサービスロケータも置かず、**コンストラクタを手で繋ぐ**。
+ * 依存の取り違えはコンパイル時に落ちる。
+ *
+ * `shared` 側のクラスに付いている `@Inject` はここでは何もしない。
+ * Android 側で Hilt が読む注釈がそのまま残っているだけで、害はない。
+ *
+ * ## 何を差してあるか
+ *
+ * | | 実装 |
+ * |---|---|
+ * | [AuthRepository] | `shared` の `AuthRepositoryImpl`（Android 版と同一） |
+ * | [LibraryRepository] | `shared` の `ServerLibraryRepository`（メモリ保持。Room を持たない） |
+ * | [AudioSourceFactory] | [HttpAudioSourceFactory]（HTTP Range で食わせる。→ ADR-0043） |
+ * | [PlaybackController] | [DesktopPlayer]（miniaudio + FFM） |
+ */
+class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
+
+    private val settings = DesktopSettingsStore()
+    private val sessionStore = DesktopSessionStore()
+
+    private val network = DesktopNetwork(
+        serverUrls = settings,
+        sessionStore = sessionStore,
+        // リフレッシュに失敗したときの通知。**握り潰さない。**
+        // RootPresenter が session を購読しているので、画面はそちらで戻る。
+        onSessionLost = object : SessionLostNotifier {
+            override fun notifySessionLost() = Unit
+        },
+        verbose = System.getenv(VERBOSE_ENV) != null,
+    )
+
+    private val auth: AuthRepository = AuthRepositoryImpl(
+        authApi = network.authApi,
+        sessionStore = sessionStore,
+        userMapper = UserDtoMapper(),
+        errorMapper = network.errorMapper,
+    )
+
+    private val library: LibraryRepository = ServerLibraryRepository(
+        api = network.api,
+        mapper = TrackDomainMapper(),
+        errorMapper = network.errorMapper,
+    )
+
+    /**
+     * 落とした音源の置き場（docs/adr/0045）。
+     *
+     * 上限は**設定を毎回読み直す。** 変えたその場で効かせるため
+     * （docs/adr/0046。Android 版は Media3 の都合で次回起動から）。
+     */
+    private val audioCache = AudioCache(
+        directory = DesktopStorage.directory.resolve(AUDIO_CACHE_DIRECTORY),
+        limit = settings::audioCacheLimitBytes,
+    )
+
+    private val audioSources: AudioSourceFactory = HttpAudioSourceFactory(
+        client = network.streamingClient,
+        serverUrls = settings,
+        cache = audioCache,
+    )
+
+    private val player = DesktopPlayer(sources = audioSources)
+
+    val controller: PlaybackController get() = player
+
+    val savedServerUrl: String get() = settings.settings.value.serverBaseUrl
+
+    val rootPresenter = RootPresenter(
+        auth = auth,
+        library = library,
+        sessionStore = sessionStore,
+        readServerUrl = settings::readServerBaseUrl,
+        scope = scope,
+    )
+
+    val loginPresenter = LoginPresenter(
+        auth = auth,
+        saveServerUrl = settings::setServerBaseUrl,
+        scope = scope,
+        onSignedIn = rootPresenter::onSignedIn,
+    )
+
+    val settingsPresenter = SettingsPresenter(
+        settings = settings,
+        cache = audioCache,
+        scope = scope,
+    )
+
+    /** 再生の起点。**アルバムからもフォルダからも同じものを通す**（docs/adr/0047）。 */
+    private val queueStarter = QueueStarter(controller, Random.Default)
+
+    val libraryPresenter = LibraryPresenter(
+        observeArtists = ObserveArtistsUseCase(library),
+        observeAlbums = ObserveAlbumsUseCase(library),
+        observeFolder = ObserveFolderUseCase(library),
+        library = library,
+        playAlbum = PlayAlbumUseCase(library, queueStarter),
+        playFolderUseCase = PlayFolderUseCase(library, queueStarter),
+        scope = scope,
+    )
+
+    override fun close() {
+        player.close()
+    }
+
+    private companion object {
+
+        /** 落とした音源の置き場。`%LOCALAPPDATA%\NutPlayer\audio`。 */
+        const val AUDIO_CACHE_DIRECTORY = "audio"
+
+        const val VERBOSE_ENV = "NUTPLAYER_VERBOSE"
+    }
+}

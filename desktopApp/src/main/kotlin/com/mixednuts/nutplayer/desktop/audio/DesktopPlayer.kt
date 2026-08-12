@@ -1,0 +1,653 @@
+package com.mixednuts.nutplayer.desktop.audio
+
+import com.mixednuts.nutplayer.domain.audio.AudioOutput
+import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
+import com.mixednuts.nutplayer.domain.audio.AudioSource
+import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
+import com.mixednuts.nutplayer.domain.audio.EffectSettings
+import com.mixednuts.nutplayer.domain.model.PlaybackQueue
+import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
+import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.domain.playback.RepeatMode
+import com.mixednuts.nutplayer.domain.result.AppError
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
+
+/**
+ * Windows 版の再生エンジン（docs/adr/0040）。
+ *
+ * **[PlaybackController] を実装する**ので、`shared` の UseCase
+ * （`PlayAlbumUseCase` など）がそのまま使える。Android 版の `PlaybackConnection`
+ * と同じ口を持ち、中身が Media3 か miniaudio かだけが違う。
+ *
+ * ## スレッド
+ *
+ * ```
+ * UI スレッド ──[PlayerCommand]──▶ 再生スレッド ──▶ AudioPump ──▶ C のリング ──▶ WASAPI
+ *            ◀──[StateFlow]────                                        （RT スレッド）
+ * ```
+ *
+ * 要求は不変値のキューで渡し、状態は `StateFlow` で返す。**共有可変状態を持たない。**
+ * 再生スレッドの中の状態は [Engine] に畳んで引数で持ち回るので、`var` が1つも出ない
+ * （docs/06 §1.2）。
+ */
+class DesktopPlayer(
+    private val sources: AudioSourceFactory,
+    private val effects: () -> EffectSettings = { EffectSettings.Default },
+    private val outputMode: () -> AudioOutputMode = { AudioOutputMode.Shared },
+    private val random: Random = Random.Default,
+) : PlaybackController, AutoCloseable {
+
+    private val commands = LinkedBlockingQueue<PlayerCommand>()
+
+    private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
+    override val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    private val _queue = MutableStateFlow(PlaybackQueue.Empty)
+    override val queue: StateFlow<PlaybackQueue> = _queue.asStateFlow()
+
+    private val _mode = MutableStateFlow(PlaybackMode.Default)
+    override val mode: StateFlow<PlaybackMode> = _mode.asStateFlow()
+
+    /**
+     * デーモンにしておく。ウィンドウを閉じたときに [close] が呼ばれなくても、
+     * プロセスの終了を妨げない。
+     */
+    private val thread: Thread = Thread({ loop(Engine.Idle) }, "nutplayer-audio").apply {
+        isDaemon = true
+        start()
+    }
+
+    /**
+     * 音源を開く仕事を投げる先。
+     *
+     * **再生スレッドで開かない。** サーバから落とす実装では1曲に数十秒かかり、
+     * その間ずっと停止も曲送りも受け付けなくなる（2026-08-12 に実測。26 秒固まった）。
+     * 開くのは別スレッドに任せ、再生スレッドは待っている間も要求を捌く。
+     */
+    private val loader = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "nutplayer-loader").apply { isDaemon = true }
+    }
+
+    /**
+     * いま使っている出力のアンダーラン回数。**0 でないなら音が途切れている。**
+     *
+     * ストリーミングでは供給が追いつかない可能性があるので、検証で見られるようにする
+     * （docs/adr/0043）。出力を開き直すまで積み上がる。
+     */
+    private val underruns = AtomicLong(0L)
+
+    val underrunCount: Long get() = underruns.get()
+
+    // ---- PlaybackController ----
+
+    override suspend fun setQueue(tracks: List<Track>, startIndex: Int) {
+        commands.put(PlayerCommand.SetQueue(tracks, startIndex))
+    }
+
+    override fun play() {
+        commands.put(PlayerCommand.Play)
+    }
+
+    override fun pause() {
+        commands.put(PlayerCommand.Pause)
+    }
+
+    override fun seekTo(positionMs: Long) {
+        commands.put(PlayerCommand.SeekTo(positionMs))
+    }
+
+    override fun skipToNext() {
+        commands.put(PlayerCommand.SkipToNext)
+    }
+
+    override fun skipToPrevious() {
+        commands.put(PlayerCommand.SkipToPrevious)
+    }
+
+    override fun setMode(mode: PlaybackMode) {
+        commands.put(PlayerCommand.SetMode(mode))
+    }
+
+    override suspend fun stopAndClear() {
+        commands.put(PlayerCommand.StopAndClear)
+    }
+
+    override fun close() {
+        commands.put(PlayerCommand.Shutdown)
+        thread.join(SHUTDOWN_TIMEOUT_MS)
+    }
+
+    // ---- 再生スレッド ----
+
+    /**
+     * 再生スレッドの状態。**不変**で、変化は新しいインスタンスの生成で表す。
+     *
+     * `tailrec` のループで引数として持ち回るため、このスレッドの外からは見えない。
+     */
+    private data class Engine(
+        val source: AudioSource?,
+        val output: AudioOutput?,
+        val pump: AudioPump?,
+        val tracks: List<Track>,
+        /** 再生順。シャッフル時は並べ替えたもの。中身は [tracks] の添字。 */
+        val order: List<Int>,
+        /** [order] の中での位置。 */
+        val orderIndex: Int,
+        val playing: Boolean,
+        /**
+         * 現在の曲の先頭に対応する `output.framesPlayed`。
+         *
+         * デバイスは曲を跨いでも開いたままなので、`framesPlayed` は単調に増え続ける。
+         * 曲の中での位置はこの差で出す。
+         */
+        val baseFrames: Long,
+        val lastPublishNanos: Long,
+        /** 開いている最中の音源。**待っている間も要求を捌く**ための入れ物。 */
+        val opening: Opening?,
+        /** 先に開いておいた次の曲（docs/adr/0044）。 */
+        val prefetch: Prefetch?,
+        /**
+         * 次の曲へ移ったが、**まだ鳴っている前の曲**（docs/adr/0045）。
+         *
+         * 溜まりを残して繋ぐ間は、聴こえているのはこちら。
+         * 境目は [baseFrames]（新しい曲が鳴り始めるフレーム）。
+         */
+        val tail: Tail?,
+    ) {
+        val trackIndex: Int get() = order.getOrElse(orderIndex) { -1 }
+        val track: Track? get() = tracks.getOrNull(trackIndex)
+
+        companion object {
+            val Idle = Engine(
+                source = null,
+                output = null,
+                pump = null,
+                tracks = emptyList(),
+                order = emptyList(),
+                orderIndex = 0,
+                playing = false,
+                baseFrames = 0L,
+                lastPublishNanos = 0L,
+                opening = null,
+                prefetch = null,
+                tail = null,
+            )
+        }
+    }
+
+    /**
+     * 繋いでいる間、**まだ鳴っている前の曲**（docs/adr/0045）。
+     *
+     * 曲名も再生位置もこちらを出す。切り替えるのは音が実際に変わったとき。
+     */
+    private data class Tail(
+        val track: Track,
+        val trackIndex: Int,
+        /** 前の曲の起点。位置の表示に使う。 */
+        val baseFrames: Long,
+    )
+
+    /** 別スレッドで開いている最中の音源。 */
+    private data class Opening(
+        val track: Track,
+        val future: Future<AudioSource?>,
+        /** 開き終わったら鳴らし始めるか。待っている間に一時停止されたら false になる。 */
+        val playWhenReady: Boolean,
+        /**
+         * 繋ぐ相手。**非 null なら溜まりを残す**（docs/adr/0044 決定3）。
+         *
+         * 曲が最後まで流れて次へ移るときだけ入る。捨てると
+         * **前の曲の末尾（リングバッファぶん、最大 500ms）が切れる。**
+         * 曲送りや別のアルバムの再生では null ＝ すぐ切り替える方が操作に見合う。
+         */
+        val tail: Tail?,
+    ) {
+        val keepTail: Boolean get() = tail != null
+    }
+
+    /**
+     * 先に開いておいた次の曲（docs/adr/0044）。
+     *
+     * [orderIndex] で照合する。順序が作り直されたり別の曲へ飛んだりしたら捨てる。
+     */
+    private data class Prefetch(
+        val orderIndex: Int,
+        val track: Track,
+        val future: Future<AudioSource?>,
+    )
+
+    private tailrec fun loop(engine: Engine) {
+        val command = commands.poll()
+        if (command == PlayerCommand.Shutdown) {
+            release(engine)
+            loader.shutdownNow()
+            publishIdle()
+            return
+        }
+
+        val afterCommand = if (command == null) engine else handle(engine, command)
+        val afterOpen = completeOpeningIfDone(afterCommand)
+
+        val advanced = when {
+            afterOpen.opening != null -> {
+                // 開き終わるのを待つ。**ここで要求を捌き続ける**のが要点。
+                Thread.sleep(PARK_MS)
+                afterOpen
+            }
+
+            afterOpen.playing -> advance(afterOpen)
+            else -> {
+                // 止まっているときは要求を待つ。回し続けても得るものが無い。
+                Thread.sleep(PARK_MS)
+                afterOpen
+            }
+        }
+
+        loop(publish(startPrefetchIfIdle(advanced)))
+    }
+
+    private fun handle(engine: Engine, command: PlayerCommand): Engine = when (command) {
+        is PlayerCommand.SetQueue -> startQueue(engine, command.tracks, command.startIndex)
+        PlayerCommand.Play -> when {
+            engine.opening != null -> engine.copy(opening = engine.opening.copy(playWhenReady = true))
+            engine.track == null -> engine
+            else -> engine.copy(playing = true)
+        }
+
+        PlayerCommand.Pause -> when {
+            engine.opening != null -> engine.copy(opening = engine.opening.copy(playWhenReady = false))
+            else -> engine.copy(playing = false)
+        }
+        is PlayerCommand.SeekTo -> seek(engine, command.positionMs)
+        PlayerCommand.SkipToNext -> moveTo(engine, engine.orderIndex + 1, wrap = true)
+        PlayerCommand.SkipToPrevious -> moveTo(engine, engine.orderIndex - 1, wrap = true)
+        is PlayerCommand.SetMode -> changeMode(engine, command.mode)
+        PlayerCommand.StopAndClear -> {
+            release(engine)
+            publishIdle()
+            Engine.Idle
+        }
+
+        PlayerCommand.Shutdown -> engine // loop 側で処理済み
+    }
+
+    private fun startQueue(engine: Engine, tracks: List<Track>, startIndex: Int): Engine {
+        // 並びごと変わる。先読みは当てにならないので捨てる。
+        discardPrefetch(engine.prefetch)
+        val released = releaseSource(engine).copy(prefetch = null)
+        if (tracks.isEmpty()) {
+            release(released)
+            publishIdle()
+            return Engine.Idle
+        }
+
+        val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        val order = buildOrder(tracks.size, safeIndex, _mode.value.shuffleEnabled)
+
+        _queue.value = PlaybackQueue(tracks = tracks, currentIndex = safeIndex)
+
+        return openTrack(
+            engine = released.copy(tracks = tracks, order = order, orderIndex = 0),
+            playAfterOpen = true,
+        )
+    }
+
+    /**
+     * 再生順を作る。
+     *
+     * シャッフルでも**開始曲は先頭に固定する**。選んだ曲以外から鳴り出すと、
+     * 「この曲を選んだ」という操作の結果に見えない。
+     */
+    private fun buildOrder(size: Int, startIndex: Int, shuffle: Boolean): List<Int> =
+        if (!shuffle) {
+            List(size) { it }.let { it.drop(startIndex) + it.take(startIndex) }
+        } else {
+            listOf(startIndex) + (0 until size).filter { it != startIndex }.shuffled(random)
+        }
+
+    private fun changeMode(engine: Engine, mode: PlaybackMode): Engine {
+        val previous = _mode.value
+        _mode.value = mode
+        if (previous.shuffleEnabled == mode.shuffleEnabled || engine.tracks.isEmpty()) {
+            return engine
+        }
+        // シャッフルの入り切りで順序を作り直す。**いま鳴っている曲は動かさない。**
+        // 次に来る曲は変わるので、先読みは捨てる。
+        discardPrefetch(engine.prefetch)
+        val order = buildOrder(engine.tracks.size, engine.trackIndex, mode.shuffleEnabled)
+        return engine.copy(order = order, orderIndex = 0, prefetch = null)
+    }
+
+    /**
+     * 指定位置の曲を**開き始める**。開き終わるのは後のループ。
+     *
+     * 先に開いてあれば（[Prefetch]）それを使う。**ここが曲間の待ちを消している。**
+     *
+     * 開けなければ [PlaybackState.Failed] を出して止まる。
+     */
+    private fun openTrack(engine: Engine, playAfterOpen: Boolean, tail: Tail? = null): Engine {
+        val track = engine.track ?: return engine
+
+        /*
+         * **繋ぐときは何も知らせない。** 音は途切れておらず、聴こえているのは前の曲。
+         * ここで曲名を変えると、聴こえるより最大 500ms 早く変わる（docs/adr/0045）。
+         */
+        if (tail == null) {
+            _queue.value = PlaybackQueue(tracks = engine.tracks, currentIndex = engine.trackIndex)
+            _state.value = PlaybackState.Buffering(track, positionMs = 0L)
+        }
+
+        // 前の読み込みが残っていれば捨てる。曲送りを連打しても溜まらない。
+        engine.opening?.future?.cancel(true)
+
+        val ready = engine.prefetch?.takeIf { it.orderIndex == engine.orderIndex }
+        if (ready == null) discardPrefetch(engine.prefetch)
+
+        return engine.copy(
+            playing = false,
+            prefetch = null,
+            opening = Opening(
+                track = track,
+                future = ready?.future ?: loader.submit<AudioSource?> { sources.open(track) },
+                playWhenReady = playAfterOpen,
+                tail = tail,
+            ),
+        )
+    }
+
+    /**
+     * 次の曲を先に開いておく（docs/adr/0044）。
+     *
+     * **鳴っている間だけ**始める。止まっているときに始めると、聴くか分からない曲の
+     * ために回線と接続を掴み続けることになる。
+     *
+     * いま開いている最中なら見送る。読み込み用スレッドは1本なので、
+     * **先読みが割り込むと本命の曲が待たされる。**
+     */
+    private fun startPrefetchIfIdle(engine: Engine): Engine {
+        if (!engine.playing || engine.opening != null || engine.prefetch != null) return engine
+        if (_mode.value.repeat == RepeatMode.ONE) return engine // 次も同じ曲
+
+        val nextOrderIndex = nextOrderIndexOf(engine) ?: return engine
+        val track = engine.tracks.getOrNull(engine.order.getOrElse(nextOrderIndex) { -1 }) ?: return engine
+
+        return engine.copy(
+            prefetch = Prefetch(
+                orderIndex = nextOrderIndex,
+                track = track,
+                future = loader.submit<AudioSource?> { sources.open(track) },
+            ),
+        )
+    }
+
+    /**
+     * 次に鳴る曲の位置。無ければ null。
+     *
+     * **末尾では先頭へ回り込む。** 自動で送るのは [RepeatMode.ALL] のときだけだが、
+     * `skipToNext` は繰り返しの設定に関わらず回り込むため（[moveTo] の `wrap`）。
+     */
+    private fun nextOrderIndexOf(engine: Engine): Int? {
+        if (engine.order.size <= 1) return null
+        return (engine.orderIndex + 1) % engine.order.size
+    }
+
+    /**
+     * 使わない先読みを片付ける。
+     *
+     * **再生スレッドで待たない。** すでに走り始めていたら取り消せないので、
+     * 開き終わったものを閉じる仕事も読み込み用スレッドへ回す。
+     */
+    private fun discardPrefetch(prefetch: Prefetch?) {
+        if (prefetch == null) return
+        if (prefetch.future.cancel(false)) return // まだ始まっていなかった
+
+        runCatching {
+            loader.execute { runCatching { prefetch.future.get() }.getOrNull()?.close() }
+        }
+    }
+
+    /** 開き終わっていれば取り込む。まだなら何もしない。 */
+    private fun completeOpeningIfDone(engine: Engine): Engine {
+        val opening = engine.opening ?: return engine
+        if (!opening.future.isDone) return engine
+
+        val source = runCatching { opening.future.get() }.getOrNull()
+        if (source == null) {
+            _state.value = PlaybackState.Failed(
+                track = opening.track,
+                error = AppError.NotFound(opening.track.relativePath ?: opening.track.title),
+            )
+            return engine.copy(opening = null, playing = false)
+        }
+
+        val output = reuseOrOpenOutput(engine.output, source, keepTail = opening.keepTail)
+        if (output == null) {
+            source.close()
+            _state.value = PlaybackState.Failed(
+                track = opening.track,
+                error = AppError.Unexpected("音声デバイスを開けない"),
+            )
+            return engine.copy(opening = null, playing = false)
+        }
+
+        val pump = AudioPump(source, output).apply { configure(effects(), outputMode()) }
+
+        /*
+         * 末尾を残したときは、**まだ鳴っていないぶんだけ起点を後ろへずらす。**
+         * ずらさないと、前の曲の残りが鳴っている間じゅう新しい曲の位置が進んで見える。
+         */
+        val pending = if (opening.keepTail && engine.output === output) output.pendingFrames else 0
+
+        return engine.copy(
+            source = source,
+            output = output,
+            pump = pump,
+            playing = opening.playWhenReady,
+            baseFrames = output.framesPlayed + pending,
+            lastPublishNanos = 0L,
+            opening = null,
+            // 溜まりが無ければ繋ぎ目は無い。すぐ新しい曲として出す。
+            tail = opening.tail?.takeIf { pending > 0 },
+        )
+    }
+
+    /**
+     * デバイスを使い回せるなら使い回す。
+     *
+     * **形式が変われば開き直す。** 実ライブラリは 44.1 / 48 / 88.2 / 96 kHz が混在し、
+     * アルバムを跨ぐとレートは実際に変わる（docs/07-audio-dsp.md §8）。
+     * 開き直すと曲間に僅かな間が空くが、勝手に変換されるよりよい。
+     *
+     * [keepTail] が true なら**溜まっているものを捨てない**。曲が最後まで流れて
+     * 次へ移る場合で、捨てると前の曲の末尾が切れる（docs/adr/0044）。
+     */
+    private fun reuseOrOpenOutput(
+        existing: AudioOutput?,
+        source: AudioSource,
+        keepTail: Boolean,
+    ): AudioOutput? {
+        if (existing != null &&
+            existing.sampleRateHz == source.sampleRateHz &&
+            existing.channelCount == source.channelCount
+        ) {
+            if (!keepTail) existing.flush()
+            return existing
+        }
+
+        // 形式が変わって開き直す。**末尾を残すなら鳴らし切ってから閉じる。**
+        // 閉じるだけだと、レートが変わるアルバムの継ぎ目で毎回末尾が切れる。
+        if (keepTail) existing?.drain()
+        existing?.close()
+        return WasapiAudioOutput.open(source.sampleRateHz, source.channelCount, outputMode())
+    }
+
+    private fun seek(engine: Engine, positionMs: Long): Engine {
+        val source = engine.source ?: return engine
+        val output = engine.output ?: return engine
+
+        val target = (positionMs.coerceAtLeast(0L) * source.sampleRateHz / 1000L)
+            .coerceAtMost(maxOf(source.totalFrames - 1, 0L))
+
+        if (!source.seekToFrame(target)) return engine
+
+        // **溜まっているものを捨てる。** 捨てないとシーク前の音がバッファぶん流れる。
+        output.flush()
+        engine.pump?.reset()
+
+        // 前の曲の末尾もここで消えた。繋ぎ目は無くなる。
+        return engine.copy(baseFrames = output.framesPlayed - target, lastPublishNanos = 0L, tail = null)
+    }
+
+    private fun moveTo(engine: Engine, orderIndex: Int, wrap: Boolean, keepTail: Boolean = false): Engine {
+        if (engine.order.isEmpty()) return engine
+
+        val resolved = when {
+            orderIndex in engine.order.indices -> orderIndex
+            !wrap -> return stopAtEnd(engine)
+            else -> (orderIndex + engine.order.size) % engine.order.size
+        }
+
+        // 位置を動かす前に、いま鳴っている曲を控えておく。
+        val tail = if (keepTail) {
+            engine.track?.let { Tail(it, engine.trackIndex, engine.baseFrames) }
+        } else {
+            null
+        }
+
+        val released = releaseSource(engine)
+        return openTrack(
+            engine = released.copy(orderIndex = resolved),
+            playAfterOpen = true,
+            tail = tail,
+        )
+    }
+
+    private fun stopAtEnd(engine: Engine): Engine {
+        engine.output?.drain()
+        discardPrefetch(engine.prefetch)
+        val released = releaseSource(engine).copy(prefetch = null)
+        _state.value = PlaybackState.Paused(
+            track = engine.track ?: return released.copy(playing = false),
+            positionMs = (engine.track?.durationSeconds?.times(1000))?.toLong() ?: 0L,
+        )
+        return released.copy(playing = false)
+    }
+
+    private fun advance(engine: Engine): Engine {
+        val pump = engine.pump ?: return engine.copy(playing = false)
+
+        return when (pump.step()) {
+            is AudioPump.Step.Wrote -> engine
+            AudioPump.Step.OutputFull -> {
+                Thread.sleep(AudioPump.IDLE_WAIT_MS)
+                engine
+            }
+
+            AudioPump.Step.EndOfSource -> onSourceFinished(engine)
+        }
+    }
+
+    /** 1曲流し終えたときの遷移。モードによって次が変わる（docs/adr/0019）。 */
+    private fun onSourceFinished(engine: Engine): Engine = when (_mode.value.repeat) {
+        RepeatMode.ONE -> {
+            engine.output?.flush()
+            engine.source?.seekToFrame(0L)
+            engine.pump?.reset()
+            engine.copy(baseFrames = engine.output?.framesPlayed ?: 0L)
+        }
+
+        // **溜まっている末尾を残して繋ぐ。** 捨てると曲の終わりが切れる（docs/adr/0044）。
+        RepeatMode.ALL -> moveTo(engine, engine.orderIndex + 1, wrap = true, keepTail = true)
+        RepeatMode.OFF -> moveTo(engine, engine.orderIndex + 1, wrap = false, keepTail = true)
+    }
+
+    private fun releaseSource(engine: Engine): Engine {
+        engine.opening?.future?.cancel(true)
+        engine.source?.close()
+        return engine.copy(source = null, pump = null, opening = null, tail = null)
+    }
+
+    /**
+     * 音源とデバイスを手放す。**読み込み用スレッドは畳まない。**
+     *
+     * `stopAndClear` からも呼ばれるので、ここで畳むと次の再生で
+     * `RejectedExecutionException` になる（2026-08-12 に踏んだ）。
+     * 畳むのはプロセスを終えるときだけ。
+     */
+    private fun release(engine: Engine) {
+        engine.opening?.future?.cancel(true)
+        discardPrefetch(engine.prefetch)
+        engine.source?.close()
+        engine.output?.close()
+    }
+
+    /**
+     * 状態を流す。**位置は間引く。**
+     *
+     * 1周は約 23ms なので、そのまま流すと毎秒 40 回以上の再コンポーズになる。
+     * 秒より細かい表示はしないので [POSITION_INTERVAL_NANOS] で足りる
+     * （docs/adr/0029 と同じ考え方）。
+     */
+    private fun publish(engine: Engine): Engine {
+        // 読み込み中は Buffering を出したままにする。位置で上書きしない。
+        if (engine.opening != null) return engine
+
+        val track = engine.track ?: return engine
+        val output = engine.output ?: return engine
+
+        /*
+         * **音が実際に変わったときに、初めて曲が変わったことにする**（docs/adr/0045）。
+         *
+         * 繋いでいる間は前の曲がまだ鳴っている。ここは間引きの前に見る。
+         * 後ろに置くと、切り替えが最大 200ms 遅れる。
+         */
+        val crossed = engine.tail != null && output.framesPlayed >= engine.baseFrames
+        if (crossed) {
+            _queue.value = PlaybackQueue(tracks = engine.tracks, currentIndex = engine.trackIndex)
+        }
+        val current = if (crossed) engine.copy(tail = null) else engine
+
+        val now = System.nanoTime()
+        if (now - current.lastPublishNanos < POSITION_INTERVAL_NANOS) return current
+
+        // 繋いでいる間は前の曲の名前と位置を出す。
+        val shownTrack = current.tail?.track ?: track
+        val shownBase = current.tail?.baseFrames ?: current.baseFrames
+
+        val played = (output.framesPlayed - shownBase).coerceAtLeast(0L)
+        val positionMs = played * 1000L / output.sampleRateHz
+        underruns.set(output.underrunCount)
+
+        _state.value = if (current.playing) {
+            PlaybackState.Playing(shownTrack, positionMs)
+        } else {
+            PlaybackState.Paused(shownTrack, positionMs)
+        }
+        return current.copy(lastPublishNanos = now)
+    }
+
+    private fun publishIdle() {
+        _state.value = PlaybackState.Idle
+        _queue.value = PlaybackQueue.Empty
+    }
+
+    private companion object {
+
+        /** 停止中に要求を待つ間隔。 */
+        const val PARK_MS = 10L
+
+        /** 位置を流す間隔。200ms なら秒表示は滑らかに見える。 */
+        const val POSITION_INTERVAL_NANOS = 200_000_000L
+
+        const val SHUTDOWN_TIMEOUT_MS = 2_000L
+    }
+}

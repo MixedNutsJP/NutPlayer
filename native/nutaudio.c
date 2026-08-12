@@ -1,0 +1,707 @@
+/*
+ * nutaudio の実装。設計の意図は nutaudio.h を参照。
+ */
+
+/* 使わないものは畳んでビルド時間と DLL の大きさを抑える。デコーダは残す。 */
+#define MA_NO_ENCODING
+#define MA_NO_GENERATION
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_ENGINE
+
+#define MINIAUDIO_IMPLEMENTATION
+#include "miniaudio.h"
+
+#include "nutaudio.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+
+/*
+ * UTF-8 のパスを UTF-16 へ写す。**Windows では必須。**
+ *
+ * `ma_decoder_init_file` は最終的に `fopen` を呼ぶが、Windows の CRT は
+ * char のパスを**現在のコードページ（日本語環境では CP932）**として解釈する。
+ * UTF-8 のバイト列を渡すと日本語のファイル名がまず開けない。
+ * 本ライブラリはパスの大半が日本語なので、ここは避けて通れない。
+ */
+static wchar_t* nut_widen(const char* utf8)
+{
+    int count;
+    wchar_t* wide;
+
+    count = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
+    if (count <= 0) {
+        return NULL;
+    }
+    wide = (wchar_t*)malloc((size_t)count * sizeof(wchar_t));
+    if (wide == NULL) {
+        return NULL;
+    }
+    if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, count) <= 0) {
+        free(wide);
+        return NULL;
+    }
+    return wide;
+}
+#endif
+
+struct nut_output {
+    ma_device device;
+    ma_pcm_rb ring;
+    ma_uint32 channels;
+    /*
+     * コールバックスレッドだけが書き、Kotlin 側は読むだけ。
+     * 進捗の目安なので厳密な同期はしない（1フレームずれても意味が変わらない）。
+     */
+    volatile long long framesPlayed;
+    volatile long long underruns;
+    /*
+     * デバイスを回し始めたか。**最初のデータが入るまで回さない。**
+     * 開いた直後から回すと、供給が始まる前の無音がアンダーランとして数えられ、
+     * 「供給が追いついているか」という肝心の指標が使い物にならなくなる。
+     */
+    volatile int started;
+    /*
+     * 回し始める前に溜めておくフレーム数。
+     *
+     * **デバイスの内部バッファ1本分**を基準にする。これより少ない状態で始めると、
+     * 最初のコールバックが要求する量に届かず、いきなりアンダーランになる。
+     */
+    ma_uint32 prerollFrames;
+};
+
+/*
+ * miniaudio に「ファイル」として見せるための器（docs/adr/0043）。
+ * 実体は Kotlin 側の関数2つだけで、ここには何も溜め込まない。
+ *
+ * **ma_vfs_callbacks を先頭に置くのは約束事。** miniaudio は `ma_vfs*` を
+ * そのまま `ma_vfs_callbacks*` として読む。
+ */
+struct nut_stream {
+    ma_vfs_callbacks cb;
+    nut_read_proc onRead;
+    nut_seek_proc onSeek;
+    long long totalBytes;
+    /* 読み位置は C 側で数える。Kotlin には絶対位置しか見せない。 */
+    long long cursor;
+};
+
+struct nut_decoder {
+    ma_decoder decoder;
+    /* ストリームから開いた場合だけ非 NULL。ファイルから開いたなら NULL。 */
+    struct nut_stream* stream;
+};
+
+/*
+ * 回し始める前に溜める時間。**フレーム数ではなく時間で決める**（レート非依存）。
+ * 150ms は再生開始の体感を損なわない範囲で、起動時のアンダーランを消せる値。
+ */
+#define NUT_PREROLL_MS      150
+
+/* drain の待ち。10ms × 500 = 5 秒あれば、現実的なリング長は必ず捌ける。 */
+#define NUT_DRAIN_WAIT_MS   10
+#define NUT_DRAIN_MAX_WAITS 500
+#define NUT_DRAIN_TAIL_MS   80
+
+/* ---- 出力デバイス ---------------------------------------------------- */
+
+/*
+ * リアルタイムスレッド。**ここで割り当て・ロック・JVM 呼び出しをしない。**
+ * リングバッファから吸い出して埋めるだけ。足りなければ無音で埋める。
+ */
+static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
+{
+    nut_output* output = (nut_output*)pDevice->pUserData;
+    float* dst = (float*)pOutput;
+    ma_uint32 remaining = frameCount;
+
+    (void)pInput;
+
+    while (remaining > 0) {
+        ma_uint32 acquired = remaining;
+        void* pReadBuffer;
+
+        if (ma_pcm_rb_acquire_read(&output->ring, &acquired, &pReadBuffer) != MA_SUCCESS) {
+            break;
+        }
+        if (acquired == 0) {
+            break;
+        }
+
+        memcpy(dst, pReadBuffer, (size_t)acquired * output->channels * sizeof(float));
+        ma_pcm_rb_commit_read(&output->ring, acquired);
+
+        dst += (size_t)acquired * output->channels;
+        remaining -= acquired;
+        output->framesPlayed += acquired;
+    }
+
+    if (remaining > 0) {
+        /* アンダーラン。無音で埋める。前の内容を残すとノイズになる。 */
+        memset(dst, 0, (size_t)remaining * output->channels * sizeof(float));
+        output->underruns += 1;
+    }
+}
+
+NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode, int bufferFrames)
+{
+    nut_output* output;
+    ma_device_config config;
+
+    if (sampleRate <= 0 || channels <= 0 || bufferFrames <= 0) {
+        return NULL;
+    }
+
+    output = (nut_output*)calloc(1, sizeof(nut_output));
+    if (output == NULL) {
+        return NULL;
+    }
+    output->channels = (ma_uint32)channels;
+
+    if (ma_pcm_rb_init(ma_format_f32, (ma_uint32)channels, (ma_uint32)bufferFrames,
+                       NULL, NULL, &output->ring) != MA_SUCCESS) {
+        free(output);
+        return NULL;
+    }
+
+    config = ma_device_config_init(ma_device_type_playback);
+    config.playback.format    = ma_format_f32;
+    config.playback.channels  = (ma_uint32)channels;
+    config.playback.shareMode = (shareMode == NUT_SHARE_EXCLUSIVE)
+                                    ? ma_share_mode_exclusive
+                                    : ma_share_mode_shared;
+    config.sampleRate         = (ma_uint32)sampleRate;
+    config.dataCallback       = nut_data_callback;
+    config.pUserData          = output;
+
+    if (ma_device_init(NULL, &config, &output->device) != MA_SUCCESS) {
+        ma_pcm_rb_uninit(&output->ring);
+        free(output);
+        return NULL;
+    }
+
+    /*
+     * 先詰めの量は**時間で決める**（フレーム数で決めない）。
+     *
+     * 同じ 4096 フレームでも 44.1kHz では 93ms、96kHz では 43ms にしかならない。
+     * ハイレゾとの混在が前提のライブラリなので、レートで挙動が変わる決め方をしない。
+     *
+     * **周期から計算した値をそのまま使うと足りない。** 共有モードの低遅延経路
+     * （IAudioClient3）では internalPeriodSizeInFrames が WASAPI の実バッファ長と
+     * 一致せず（miniaudio.h の actualBufferSizeInFramesPlayback のコメント）、
+     * 最初のコールバックが計算値より多くを要求する。共有・排他とも
+     * 起動時にちょうど1回アンダーランが出ることを実測で確かめた。
+     *
+     * 鳴り始めが NUT_PREROLL_MS ぶん遅れるが、頭が欠けるよりはよい。
+     */
+    output->prerollFrames = (output->device.sampleRate * NUT_PREROLL_MS) / 1000;
+
+    {
+        ma_uint32 devicePeriod = output->device.playback.internalPeriodSizeInFrames *
+                                 output->device.playback.internalPeriods;
+        if (output->prerollFrames < devicePeriod) {
+            output->prerollFrames = devicePeriod;
+        }
+    }
+
+    /* リングの半分を超えると、供給が追いついても永遠に始まらなくなる。 */
+    if (output->prerollFrames > (ma_uint32)bufferFrames / 2) {
+        output->prerollFrames = (ma_uint32)bufferFrames / 2;
+    }
+    if (output->prerollFrames == 0) {
+        output->prerollFrames = 1;
+    }
+
+    /* ここでは回し始めない。先詰めが溜まってから nut_output_write が始める。 */
+    return output;
+}
+
+/* 回っていなければ回す。すでに回っていれば何もしない。 */
+static void nut_start_if_needed(nut_output* output)
+{
+    if (output->started) {
+        return;
+    }
+    if (ma_device_start(&output->device) == MA_SUCCESS) {
+        output->started = 1;
+    }
+}
+
+NUT_API int nut_output_write(nut_output* output, const float* interleaved, int frameCount)
+{
+    int written = 0;
+
+    if (output == NULL || interleaved == NULL || frameCount <= 0) {
+        return 0;
+    }
+
+    while (written < frameCount) {
+        ma_uint32 acquired = (ma_uint32)(frameCount - written);
+        void* pWriteBuffer;
+
+        if (ma_pcm_rb_acquire_write(&output->ring, &acquired, &pWriteBuffer) != MA_SUCCESS) {
+            break;
+        }
+        if (acquired == 0) {
+            break;
+        }
+
+        memcpy(pWriteBuffer,
+               interleaved + (size_t)written * output->channels,
+               (size_t)acquired * output->channels * sizeof(float));
+        ma_pcm_rb_commit_write(&output->ring, acquired);
+
+        written += (int)acquired;
+    }
+
+    if (!output->started && ma_pcm_rb_available_read(&output->ring) >= output->prerollFrames) {
+        nut_start_if_needed(output);
+    }
+
+    return written;
+}
+
+NUT_API int nut_output_writable(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    return (int)ma_pcm_rb_available_write(&output->ring);
+}
+
+NUT_API int nut_output_pending(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    return (int)ma_pcm_rb_available_read(&output->ring);
+}
+
+NUT_API int nut_output_sample_rate(nut_output* output)
+{
+    return (output == NULL) ? 0 : (int)output->device.sampleRate;
+}
+
+NUT_API int nut_output_channels(nut_output* output)
+{
+    return (output == NULL) ? 0 : (int)output->device.playback.channels;
+}
+
+NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferSize)
+{
+    size_t length;
+
+    if (output == NULL || buffer == NULL || bufferSize <= 0) {
+        return 0;
+    }
+
+    length = strlen(output->device.playback.name);
+    if (length >= (size_t)bufferSize) {
+        length = (size_t)bufferSize - 1;
+    }
+    memcpy(buffer, output->device.playback.name, length);
+    buffer[length] = '\0';
+    return (int)length;
+}
+
+NUT_API long long nut_output_frames_played(nut_output* output)
+{
+    return (output == NULL) ? 0 : output->framesPlayed;
+}
+
+NUT_API long long nut_output_underruns(nut_output* output)
+{
+    return (output == NULL) ? 0 : output->underruns;
+}
+
+NUT_API void nut_output_drain(nut_output* output)
+{
+    int guard;
+
+    if (output == NULL) {
+        return;
+    }
+
+    /*
+     * **終端の端数を無音で埋める。**
+     *
+     * 最後のコールバックが要求より少ない量しか受け取れないと、それがアンダーランとして
+     * 数えられる。音源の総フレーム数がデバイスの周期の倍数になる保証は無いので、
+     * 埋めないと「供給が追いついていたか」の指標に必ず 1 が乗る。
+     * 半端なバッファはそれ自体プチッと鳴る元でもある。
+     */
+    {
+        ma_uint32 period = output->device.playback.internalPeriodSizeInFrames;
+        ma_uint32 available = ma_pcm_rb_available_read(&output->ring);
+
+        if (period > 0 && (available % period) != 0) {
+            ma_uint32 padding = period - (available % period);
+
+            while (padding > 0) {
+                ma_uint32 acquired = padding;
+                void* pWriteBuffer;
+
+                if (ma_pcm_rb_acquire_write(&output->ring, &acquired, &pWriteBuffer) != MA_SUCCESS) {
+                    break;
+                }
+                if (acquired == 0) {
+                    break;
+                }
+                memset(pWriteBuffer, 0, (size_t)acquired * output->channels * sizeof(float));
+                ma_pcm_rb_commit_write(&output->ring, acquired);
+                padding -= acquired;
+            }
+        }
+    }
+
+    /* 先詰めに届かないまま終わった音源のために、ここで必ず回す。 */
+    nut_start_if_needed(output);
+
+    /*
+     * 空になるまで待つ。**上限を置く**のは、デバイスが止まっている状況で
+     * 永久に待たないため（機器の切断・排他モードの取り合いなど）。
+     */
+    for (guard = 0; guard < NUT_DRAIN_MAX_WAITS; ++guard) {
+        if (ma_pcm_rb_available_read(&output->ring) == 0) {
+            break;
+        }
+        ma_sleep(NUT_DRAIN_WAIT_MS);
+    }
+
+    /* リングが空でも、デバイス内部のバッファにはまだ残っている。 */
+    ma_sleep(NUT_DRAIN_TAIL_MS);
+}
+
+NUT_API void nut_output_flush(nut_output* output)
+{
+    if (output == NULL) {
+        return;
+    }
+    /*
+     * ma_pcm_rb_reset は読み書き位置を戻すだけで、デバイスは触らない。
+     * **回したままにするのが要点。** 止めて回し直すと先詰めからやり直しになり、
+     * シークのたびに 150ms 無音になる。
+     */
+    ma_pcm_rb_reset(&output->ring);
+}
+
+NUT_API void nut_output_close(nut_output* output)
+{
+    if (output == NULL) {
+        return;
+    }
+    /* uninit がコールバックの終了を待つので、先にリングを壊さないこと。 */
+    ma_device_uninit(&output->device);
+    ma_pcm_rb_uninit(&output->ring);
+    free(output);
+}
+
+/* ---- デコーダ -------------------------------------------------------- */
+
+NUT_API nut_decoder* nut_decoder_open(const char* utf8Path)
+{
+    nut_decoder* decoder;
+    ma_decoder_config config;
+
+    if (utf8Path == NULL) {
+        return NULL;
+    }
+
+    decoder = (nut_decoder*)calloc(1, sizeof(nut_decoder));
+    if (decoder == NULL) {
+        return NULL;
+    }
+
+    /*
+     * 出力は f32 に固定する。レートとチャンネル数は 0 を渡して**元のまま**にする。
+     * ここで勝手にリサンプルすると、ハイレゾをそのまま出すという狙い
+     * （docs/adr/0035）が入口で崩れる。
+     */
+    config = ma_decoder_config_init(ma_format_f32, 0, 0);
+
+#if defined(_WIN32)
+    {
+        wchar_t* wide = nut_widen(utf8Path);
+        ma_result result;
+
+        if (wide == NULL) {
+            free(decoder);
+            return NULL;
+        }
+        result = ma_decoder_init_file_w(wide, &config, &decoder->decoder);
+        free(wide);
+
+        if (result != MA_SUCCESS) {
+            free(decoder);
+            return NULL;
+        }
+    }
+#else
+    if (ma_decoder_init_file(utf8Path, &config, &decoder->decoder) != MA_SUCCESS) {
+        free(decoder);
+        return NULL;
+    }
+#endif
+
+    return decoder;
+}
+
+/* ---- ストリーム（Kotlin 側から食わせる） ------------------------------ */
+
+/* 1回の読み出しの上限。int に収めるためだけの制限。 */
+#define NUT_STREAM_MAX_READ 0x40000000
+
+static ma_result nut_stream_on_open(ma_vfs* pVFS, const char* pFilePath, ma_uint32 openMode, ma_vfs_file* pFile)
+{
+    (void)pFilePath;
+    if ((openMode & MA_OPEN_MODE_WRITE) != 0) {
+        return MA_INVALID_OPERATION;
+    }
+    /* 器そのものを「開いたファイル」として返す。1器＝1音源。 */
+    *pFile = (ma_vfs_file)pVFS;
+    return MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_open_w(ma_vfs* pVFS, const wchar_t* pFilePath, ma_uint32 openMode, ma_vfs_file* pFile)
+{
+    (void)pFilePath;
+    if ((openMode & MA_OPEN_MODE_WRITE) != 0) {
+        return MA_INVALID_OPERATION;
+    }
+    *pFile = (ma_vfs_file)pVFS;
+    return MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_close(ma_vfs* pVFS, ma_vfs_file file)
+{
+    (void)pVFS;
+    (void)file;
+    /* 器の解放は nut_decoder_close が持つ。ここで free すると二重解放になる。 */
+    return MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_read(ma_vfs* pVFS, ma_vfs_file file, void* pDst, size_t sizeInBytes, size_t* pBytesRead)
+{
+    struct nut_stream* stream = (struct nut_stream*)file;
+    int read;
+
+    (void)pVFS;
+
+    if (pBytesRead != NULL) {
+        *pBytesRead = 0;
+    }
+    if (stream == NULL || pDst == NULL) {
+        return MA_INVALID_ARGS;
+    }
+    if (sizeInBytes == 0) {
+        return MA_SUCCESS;
+    }
+    if (sizeInBytes > (size_t)NUT_STREAM_MAX_READ) {
+        sizeInBytes = (size_t)NUT_STREAM_MAX_READ;
+    }
+
+    read = stream->onRead(pDst, (int)sizeInBytes);
+    if (read < 0) {
+        return MA_IO_ERROR;
+    }
+
+    stream->cursor += read;
+    if (pBytesRead != NULL) {
+        *pBytesRead = (size_t)read;
+    }
+    return (read == 0) ? MA_AT_END : MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_write(ma_vfs* pVFS, ma_vfs_file file, const void* pSrc, size_t sizeInBytes, size_t* pBytesWritten)
+{
+    (void)pVFS;
+    (void)file;
+    (void)pSrc;
+    (void)sizeInBytes;
+    if (pBytesWritten != NULL) {
+        *pBytesWritten = 0;
+    }
+    return MA_NOT_IMPLEMENTED; /* 読み出し専用 */
+}
+
+static ma_result nut_stream_on_seek(ma_vfs* pVFS, ma_vfs_file file, ma_int64 offset, ma_seek_origin origin)
+{
+    struct nut_stream* stream = (struct nut_stream*)file;
+    long long target;
+
+    (void)pVFS;
+
+    if (stream == NULL) {
+        return MA_INVALID_ARGS;
+    }
+
+    /* **相対と末尾基準はここで絶対位置へ畳む。** Kotlin 側には絶対位置しか渡さない。 */
+    if (origin == ma_seek_origin_current) {
+        target = stream->cursor + offset;
+    } else if (origin == ma_seek_origin_end) {
+        target = stream->totalBytes + offset;
+    } else {
+        target = offset;
+    }
+
+    if (target < 0) {
+        return MA_INVALID_ARGS;
+    }
+    if (!stream->onSeek(target)) {
+        return MA_IO_ERROR;
+    }
+
+    stream->cursor = target;
+    return MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_tell(ma_vfs* pVFS, ma_vfs_file file, ma_int64* pCursor)
+{
+    struct nut_stream* stream = (struct nut_stream*)file;
+
+    (void)pVFS;
+
+    if (stream == NULL || pCursor == NULL) {
+        return MA_INVALID_ARGS;
+    }
+    *pCursor = stream->cursor;
+    return MA_SUCCESS;
+}
+
+static ma_result nut_stream_on_info(ma_vfs* pVFS, ma_vfs_file file, ma_file_info* pInfo)
+{
+    struct nut_stream* stream = (struct nut_stream*)file;
+
+    (void)pVFS;
+
+    if (stream == NULL || pInfo == NULL) {
+        return MA_INVALID_ARGS;
+    }
+    pInfo->sizeInBytes = (ma_uint64)stream->totalBytes;
+    return MA_SUCCESS;
+}
+
+NUT_API nut_decoder* nut_decoder_open_stream(nut_read_proc onRead,
+                                             nut_seek_proc onSeek,
+                                             long long totalBytes,
+                                             const char* utf8Hint)
+{
+    nut_decoder* decoder;
+    struct nut_stream* stream;
+    ma_decoder_config config;
+    const char* hint;
+
+    if (onRead == NULL || onSeek == NULL || totalBytes <= 0) {
+        return NULL;
+    }
+
+    /*
+     * **空のパスは受け付けられない**（ma_decoder__preinit_vfs が MA_INVALID_ARGS を返す）。
+     * 拡張子が分からないときは総当たりに任せる。
+     */
+    hint = (utf8Hint == NULL || utf8Hint[0] == '\0') ? "stream" : utf8Hint;
+
+    decoder = (nut_decoder*)calloc(1, sizeof(nut_decoder));
+    if (decoder == NULL) {
+        return NULL;
+    }
+
+    stream = (struct nut_stream*)calloc(1, sizeof(struct nut_stream));
+    if (stream == NULL) {
+        free(decoder);
+        return NULL;
+    }
+
+    stream->cb.onOpen  = nut_stream_on_open;
+    stream->cb.onOpenW = nut_stream_on_open_w;
+    stream->cb.onClose = nut_stream_on_close;
+    stream->cb.onRead  = nut_stream_on_read;
+    stream->cb.onWrite = nut_stream_on_write;
+    stream->cb.onSeek  = nut_stream_on_seek;
+    stream->cb.onTell  = nut_stream_on_tell;
+    stream->cb.onInfo  = nut_stream_on_info;
+    stream->onRead     = onRead;
+    stream->onSeek     = onSeek;
+    stream->totalBytes = totalBytes;
+    stream->cursor     = 0;
+
+    /* ファイルから開くときと同じ。f32 固定・レートとチャンネル数は元のまま。 */
+    config = ma_decoder_config_init(ma_format_f32, 0, 0);
+
+    if (ma_decoder_init_vfs((ma_vfs*)stream, hint, &config, &decoder->decoder) != MA_SUCCESS) {
+        free(stream);
+        free(decoder);
+        return NULL;
+    }
+
+    decoder->stream = stream;
+    return decoder;
+}
+
+NUT_API int nut_decoder_sample_rate(nut_decoder* decoder)
+{
+    return (decoder == NULL) ? 0 : (int)decoder->decoder.outputSampleRate;
+}
+
+NUT_API int nut_decoder_channels(nut_decoder* decoder)
+{
+    return (decoder == NULL) ? 0 : (int)decoder->decoder.outputChannels;
+}
+
+NUT_API long long nut_decoder_total_frames(nut_decoder* decoder)
+{
+    ma_uint64 length = 0;
+
+    if (decoder == NULL) {
+        return 0;
+    }
+    if (ma_decoder_get_length_in_pcm_frames(&decoder->decoder, &length) != MA_SUCCESS) {
+        return 0; /* 長さの分からない音源はある。致命的ではない。 */
+    }
+    return (long long)length;
+}
+
+NUT_API int nut_decoder_read(nut_decoder* decoder, float* interleaved, int frameCount)
+{
+    ma_uint64 read = 0;
+
+    if (decoder == NULL || interleaved == NULL || frameCount <= 0) {
+        return 0;
+    }
+
+    if (ma_decoder_read_pcm_frames(&decoder->decoder, interleaved,
+                                   (ma_uint64)frameCount, &read) != MA_SUCCESS) {
+        return (int)read; /* 途中まで読めていることがある */
+    }
+    return (int)read;
+}
+
+NUT_API int nut_decoder_seek(nut_decoder* decoder, long long frame)
+{
+    if (decoder == NULL || frame < 0) {
+        return 0;
+    }
+    return ma_decoder_seek_to_pcm_frame(&decoder->decoder, (ma_uint64)frame) == MA_SUCCESS;
+}
+
+NUT_API void nut_decoder_close(nut_decoder* decoder)
+{
+    if (decoder == NULL) {
+        return;
+    }
+    /* uninit の中から onClose / onSeek が呼ばれる。器を先に free しないこと。 */
+    ma_decoder_uninit(&decoder->decoder);
+    free(decoder->stream);
+    free(decoder);
+}
+
+/* ---- 版 -------------------------------------------------------------- */
+
+NUT_API const char* nut_version(void)
+{
+    return "nutaudio/1 miniaudio/" MA_VERSION_STRING;
+}

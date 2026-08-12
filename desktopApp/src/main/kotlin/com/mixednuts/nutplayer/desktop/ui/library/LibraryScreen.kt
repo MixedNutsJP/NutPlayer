@@ -1,0 +1,559 @@
+package com.mixednuts.nutplayer.desktop.ui.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.domain.folder.FolderNode
+import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.model.TrackId
+import com.mixednuts.nutplayer.domain.playback.PlaybackController
+import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
+import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
+import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
+
+/**
+ * ライブラリ画面。
+ *
+ * **Android 版の画面は移植しない**（docs/adr/0033 決定1）。
+ * 縦長の携帯向けレイアウトを横長のウィンドウへ出すと引き伸ばしたスマホアプリになる。
+ * デスクトップは常時表示のサイドバーと、**アルバムと曲を並べて見せる2ペイン**にする。
+ */
+@Composable
+fun LibraryScreen(
+    presenter: LibraryPresenter,
+    settingsPresenter: SettingsPresenter,
+    controller: PlaybackController,
+    syncNotice: String? = null,
+) {
+    val state by presenter.uiState.collectAsState()
+
+    // 選んでいる軸は、この画面の中で完結する値なので Composable に閉じる（docs/06 §1.2）。
+    var axis by remember { mutableStateOf(LibraryAxis.ARTISTS) }
+
+    // 設定を出しているか。**画面を分けない**ので、ここも同じ扱いにする（docs/adr/0046）。
+    var showingSettings by remember { mutableStateOf(false) }
+
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 同期が失敗していても一覧は出す。**理由を黙って隠さない**（docs/adr/0042）。
+            syncNotice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+            Row(modifier = Modifier.weight(1f)) {
+                Sidebar(
+                    selected = axis,
+                    onSelect = {
+                        axis = it
+                        showingSettings = false
+                        presenter.resetSelection()
+                    },
+                    isSettingsSelected = showingSettings,
+                    onSettings = { showingSettings = true },
+                    modifier = Modifier.width(200.dp).fillMaxHeight(),
+                )
+                VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                if (showingSettings) {
+                    SettingsPane(
+                        presenter = settingsPresenter,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                } else {
+                    when (val current = state) {
+                        LibraryUiState.Loading -> Box(modifier = Modifier.fillMaxSize()) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+
+                        is LibraryUiState.Ready -> BrowsePanes(
+                            axis = axis,
+                            state = current,
+                            presenter = presenter,
+                            playingId = controller.state.collectAsState().value.currentTrack?.id,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            PlayerBar(controller)
+        }
+    }
+}
+
+/**
+ * 軸ごとのペインの並べ方（docs/adr/0047）。
+ *
+ * ```
+ * アーティスト   アーティスト｜アルバム｜曲    ← 選ぶと右へ絞り込みが伝わる
+ * アルバム      アルバム｜曲
+ * フォルダ      フォルダ｜曲
+ * ```
+ *
+ * **左が「入れ物」、右が「曲」。** 3つの軸で同じ形にしてある（docs/adr/0047 決定1）。
+ * アーティストだけ面が1つ多いのは、入れ物（アルバム）に辿り着くまでに1段あるため。
+ *
+ * Android 版は画面を積んで潜るが、横に広い窓では**並べた方が戻る操作が要らない。**
+ */
+@Composable
+private fun RowScope.BrowsePanes(
+    axis: LibraryAxis,
+    state: LibraryUiState.Ready,
+    presenter: LibraryPresenter,
+    playingId: TrackId?,
+) {
+    if (axis == LibraryAxis.FOLDERS) {
+        FolderColumns(
+            browse = state.folder,
+            playingId = playingId,
+            onOpen = presenter::openFolder,
+            onPlayFolder = { presenter.playFolder(it) },
+            onPlayTrack = { path, trackId -> presenter.playFolder(path, trackId) },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        return
+    }
+
+    if (axis == LibraryAxis.ARTISTS) {
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            ArtistList(
+                artists = state.artists,
+                selectedName = state.selectedArtist,
+                onSelect = presenter::selectArtist,
+            )
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+
+    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        AlbumList(
+            albums = state.albums,
+            selectedId = state.selected?.id,
+            // アーティストを選ぶまでは全件が並ぶ。何を見ているかを黙らせない。
+            header = state.selectedArtist?.value,
+            onSelect = presenter::selectAlbum,
+        )
+    }
+    VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        TrackPane(
+            selected = state.selected,
+            playingId = playingId,
+            onPlay = { albumId, trackId -> presenter.play(albumId, trackId) },
+        )
+    }
+}
+
+@Composable
+private fun Sidebar(
+    selected: LibraryAxis,
+    onSelect: (LibraryAxis) -> Unit,
+    isSettingsSelected: Boolean,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "NutPlayer",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 12.dp),
+        )
+        LibraryAxis.entries.forEach { entry ->
+            SidebarItem(
+                label = entry.label,
+                isSelected = entry == selected && !isSettingsSelected,
+                onClick = { onSelect(entry) },
+            )
+        }
+
+        // 設定は常に見える場所に置く（docs/adr/0026 と同じ考え方）。
+        // **一覧の軸とは別物**なので、間を空けて下に置く。
+        Spacer(Modifier.weight(1f))
+        SidebarItem(label = "設定", isSelected = isSettingsSelected, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun SidebarItem(label: String, isSelected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+/** アーティスト。選ぶと右のアルバム一覧が絞られる（docs/adr/0047）。 */
+@Composable
+private fun ArtistList(
+    artists: List<Artist>,
+    selectedName: ArtistName?,
+    onSelect: (Artist) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        items(artists, key = { it.name.value }) { artist ->
+            ListRow(
+                primary = artist.name.value,
+                secondary = artist.series,
+                trailing = "${artist.albumCount} アルバム ・ ${artist.trackCount} 曲",
+                isSelected = artist.name == selectedName,
+                onClick = { onSelect(artist) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AlbumList(
+    albums: List<Album>,
+    selectedId: AlbumId?,
+    header: String?,
+    onSelect: (Album) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        header?.let {
+            PaneHeader(title = it, subtitle = "${albums.size} アルバム")
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(albums, key = { it.id.value }) { album ->
+                ListRow(
+                    primary = album.title,
+                    secondary = buildString {
+                        append(album.albumArtist.value)
+                        album.year?.let { append(" ・ $it") }
+                        if (album.isHighResolution) append(" ・ HR")
+                    },
+                    trailing = "${album.trackCount} 曲",
+                    isSelected = album.id == selectedId,
+                    onClick = { onSelect(album) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * 左のフォルダ一覧（docs/adr/0018・
+ * [ADR-0047](../../../../../../../docs/adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。
+ *
+ * **アルバム一覧と同じ役割**の面。並ぶのはフォルダだけで、曲は右へ回す。
+ * 見出しがパンくずになっていて、**押した段へ直接戻れる。**
+ */
+@Composable
+private fun FolderColumns(
+    browse: FolderBrowse,
+    playingId: TrackId?,
+    onOpen: (String) -> Unit,
+    onPlayFolder: (String) -> Unit,
+    onPlayTrack: (String, TrackId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (browse.columns.all { it.entries.isEmpty() }) {
+        // 木が空なのは、サーバが rel_path を返していない版のとき（docs/adr/0018）。
+        Box(modifier = modifier) {
+            EmptyNote("フォルダの情報がありません（サーバが階層を返していない可能性があります）")
+        }
+        return
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        // 等分しても読める幅が残るか。残らなければ最低幅で並べて横に流す。
+        val fits = COLUMN_MIN_WIDTH * browse.columns.size <= maxWidth
+        val scrollState = rememberScrollState()
+
+        // **潜ったら右端を見せる。** 増えた列が画面の外だと、開いたことに気づけない。
+        LaunchedEffect(browse.path, fits) {
+            if (!fits) scrollState.animateScrollTo(scrollState.maxValue)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .let { if (fits) it else it.horizontalScroll(scrollState) },
+        ) {
+            browse.columns.forEachIndexed { index, column ->
+                if (index > 0) VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                FolderColumnPane(
+                    column = column,
+                    playingId = playingId,
+                    onOpen = onOpen,
+                    onPlayFolder = onPlayFolder,
+                    onPlayTrack = onPlayTrack,
+                    modifier = if (fits) {
+                        Modifier.weight(1f).fillMaxHeight()
+                    } else {
+                        Modifier.width(COLUMN_MIN_WIDTH).fillMaxHeight()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 列1つ。**同じ階層のフォルダと曲を並べる**（混在する。docs/adr/0018）。 */
+@Composable
+private fun FolderColumnPane(
+    column: FolderColumn,
+    playingId: TrackId?,
+    onOpen: (String) -> Unit,
+    onPlayFolder: (String) -> Unit,
+    onPlayTrack: (String, TrackId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val songCount = column.entries.count { it is FolderNode.Song }
+
+    Column(modifier = modifier) {
+        PaneHeader(
+            title = column.title,
+            subtitle = "${column.entries.size} 件",
+            // ルートで押すと全曲になる。数が数なので出さない。
+            actionLabel = "再生".takeIf { column.path.isNotEmpty() && songCount > 0 },
+            onAction = { onPlayFolder(column.path) },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(column.entries, key = { entryKeyOf(it) }) { entry ->
+                when (entry) {
+                    is FolderNode.Directory -> ListRow(
+                        primary = entry.name,
+                        secondary = "フォルダ",
+                        trailing = "${entry.trackCount} 曲",
+                        // 開いている先を光らせる。**どこから潜ったかが列を跨いで分かる。**
+                        isSelected = entry.path == column.selectedChildPath,
+                        onClick = { onOpen(entry.path) },
+                    )
+
+                    is FolderNode.Song -> ListRow(
+                        primary = entry.name,
+                        secondary = entry.track.artist,
+                        trailing = formatDuration(entry.track.durationSeconds),
+                        isSelected = entry.track.id == playingId,
+                        onClick = { onPlayTrack(column.path, entry.track.id) },
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * 一覧の鍵。**フォルダと曲で名前がぶつかりうる**ので種別を混ぜる
+ * （`Pile` というフォルダと `Pile.flac` は別物）。
+ */
+private fun entryKeyOf(entry: FolderNode): String = when (entry) {
+    is FolderNode.Directory -> "d:${entry.path}"
+    is FolderNode.Song -> "s:${entry.track.id.value}"
+}
+
+/** 列1つに要る最低幅。これを割ると曲名が読めなくなる。 */
+private val COLUMN_MIN_WIDTH = 280.dp
+
+@Composable
+private fun EmptyNote(text: String) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
+        )
+    }
+}
+
+/** 面の見出し。**3つの軸で同じ形**にする（docs/adr/0047 決定1）。 */
+@Composable
+private fun PaneHeader(
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel == null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** 右のペイン。アルバムを選ぶまでは案内だけを出す。 */
+@Composable
+private fun TrackPane(
+    selected: SelectedAlbum?,
+    playingId: TrackId?,
+    onPlay: (AlbumId, TrackId) -> Unit,
+) {
+    if (selected == null) {
+        EmptyNote("アルバムを選ぶと曲が並びます")
+        return
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PaneHeader(title = selected.title, subtitle = "${selected.tracks.size} 曲")
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(selected.tracks, key = { it.id.value }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlaying = track.id == playingId,
+                    onClick = { onPlay(selected.id, track.id) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
+    ListRow(
+        primary = "${track.trackNumber?.toString().orEmpty().padStart(2)}  ${track.title}",
+        secondary = track.artist,
+        trailing = formatDuration(track.durationSeconds),
+        isSelected = isPlaying,
+        onClick = onClick,
+    )
+}
+
+/** 一覧の1行。高密度に詰めるので、行の高さはテキストと余白だけで決める。 */
+@Composable
+private fun ListRow(
+    primary: String,
+    secondary: String,
+    trailing: String,
+    isSelected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
+            )
+            .let { if (onClick == null) it else it.clickable(onClick = onClick) }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = primary,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = trailing,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun formatDuration(seconds: Double): String {
+    val total = seconds.toLong()
+    return "%d:%02d".format(total / 60, total % 60)
+}

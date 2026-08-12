@@ -1,0 +1,157 @@
+/*
+ * nutaudio — NutPlayer の Windows 版が使う音声の薄い層。
+ *
+ * miniaudio の API をそのまま FFM で束縛すると量が多く、構造体のレイアウトにも
+ * 依存することになる。ここで **必要な操作だけを平たい関数に畳んで**、
+ * Kotlin 側からはポインタ1つと数個の関数だけを見れば済むようにする
+ * （docs/adr/0034）。
+ *
+ * ## スレッドの約束
+ *
+ *   Kotlin のデコードスレッド        C のリアルタイムスレッド
+ *     nut_output_write() ──▶ リングバッファ ──▶ data_callback ──▶ WASAPI
+ *
+ * **コールバックから JVM を呼び戻さない。** GC のポーズがそのまま音飛びになるため
+ * （docs/07-audio-dsp.md §9 の「オーディオスレッドで割り当てをしない」を
+ * プロセス境界の外まで延ばした形）。
+ *
+ * 標本は常に **32bit float のインターリーブ**。EffectChain がその形で扱うため。
+ */
+#ifndef NUTAUDIO_H
+#define NUTAUDIO_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(_WIN32)
+#define NUT_API __declspec(dllexport)
+#else
+#define NUT_API
+#endif
+
+/* nut_output_open の共有方式。docs/adr/0035 の出力モードに対応する。 */
+#define NUT_SHARE_SHARED    0
+#define NUT_SHARE_EXCLUSIVE 1
+
+typedef struct nut_output  nut_output;
+typedef struct nut_decoder nut_decoder;
+
+/* ---- 出力デバイス ---------------------------------------------------- */
+
+/*
+ * 再生デバイスを開いて回し始める。失敗したら NULL。
+ *
+ * bufferFrames はリングバッファの大きさ。デコード側が書き込める余裕であって、
+ * WASAPI の周期とは別物。
+ *
+ * **排他モードは要求どおりの形式を機器が扱えなければ失敗する**（docs/adr/0035 決定4）。
+ * 呼び出し側はその場合に共有モードへ落とすかどうかを自分で決める。
+ */
+NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode, int bufferFrames);
+
+/* 書けたフレーム数を返す。空きが足りなければ frameCount より少なくなる。 */
+NUT_API int nut_output_write(nut_output* output, const float* interleaved, int frameCount);
+
+/* いま書き込めるフレーム数。 */
+NUT_API int nut_output_writable(nut_output* output);
+
+/*
+ * まだ鳴っていないフレーム数（リングバッファに溜まっているぶん）。
+ *
+ * **曲を繋ぐときに要る。** 溜まりを捨てずに次の曲を書き足すと、
+ * 新しい曲が実際に鳴り出すのはこのフレーム数だけ後になる（docs/adr/0044）。
+ */
+NUT_API int nut_output_pending(nut_output* output);
+
+/* 実際に開かれた形式。要求と一致するとは限らない（共有モードでは特に）。 */
+NUT_API int nut_output_sample_rate(nut_output* output);
+NUT_API int nut_output_channels(nut_output* output);
+
+/* デバイス名を UTF-8 で書き込む。書いた長さ（終端を含まない）を返す。 */
+NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferSize);
+
+/* 再生済みフレーム数。進捗の目安であり、厳密な同期はしていない。 */
+NUT_API long long nut_output_frames_played(nut_output* output);
+
+/*
+ * アンダーラン（コールバックが要求した量をリングバッファが返せなかった）回数。
+ * **0 でないなら音が途切れている。** 検証の要になるので数えておく。
+ */
+NUT_API long long nut_output_underruns(nut_output* output);
+
+/*
+ * 書き込みを終えたことを伝え、**溜まっているぶんを鳴らし切る**まで待つ。
+ *
+ * 先詰め（プリロール）に届かないまま音源が尽きた場合、これを呼ばないと
+ * デバイスが回り始めないまま終わる。短い音源で実際に起きる。
+ */
+NUT_API void nut_output_drain(nut_output* output);
+
+/*
+ * 溜まっているものを捨てる。**シークと停止で使う。**
+ *
+ * 捨てないと、シーク直後にシーク前の音が数百 ms 流れる。
+ * デバイスは回したままにする（止めて回し直すと先詰めからやり直しになる）。
+ */
+NUT_API void nut_output_flush(nut_output* output);
+
+NUT_API void nut_output_close(nut_output* output);
+
+/* ---- デコーダ -------------------------------------------------------- */
+
+/*
+ * ファイルを開く。FLAC / MP3 / WAV に対応する（miniaudio 同梱の dr_* による）。
+ * 出力は常に f32。元がどうであれ Kotlin 側の DSP は f32 だけを見る。
+ *
+ * パスは **UTF-8**。日本語のファイル名が普通にあるため、呼び出し側は
+ * プラットフォームの既定エンコーディングに頼らないこと。
+ */
+NUT_API nut_decoder* nut_decoder_open(const char* utf8Path);
+
+/*
+ * 読み出しを Kotlin 側に任せて開く。**サーバから少しずつ食わせるため**（docs/adr/0043）。
+ *
+ * 渡す2つの関数は **Kotlin のデコードスレッドから呼び戻される。**
+ * リアルタイムスレッドからは呼ばれないので、中で待っても音は途切れない
+ * （すでにリングバッファへ書いたぶんが鳴っている）。
+ * nutaudio.h 冒頭の「コールバックから JVM を呼び戻さない」は
+ * **リアルタイムのコールバック**についての約束であり、ここには掛からない。
+ *
+ * onRead  … buffer へ最大 bytesToRead バイト読む。読めた数を返す。0 は終端、負は異常
+ * onSeek  … 先頭からの絶対位置へ移る。成功なら 1
+ *
+ * totalBytes は音源全体の大きさ。miniaudio が末尾を見に行くために要る。
+ * utf8Hint は形式の当たりを付けるためのファイル名（**拡張子しか見ない**）。
+ * NULL なら総当たりになるだけで、開けなくなるわけではない。
+ */
+typedef int (*nut_read_proc)(void* buffer, int bytesToRead);
+typedef int (*nut_seek_proc)(long long absoluteOffset);
+
+NUT_API nut_decoder* nut_decoder_open_stream(nut_read_proc onRead,
+                                             nut_seek_proc onSeek,
+                                             long long totalBytes,
+                                             const char* utf8Hint);
+
+NUT_API int nut_decoder_sample_rate(nut_decoder* decoder);
+NUT_API int nut_decoder_channels(nut_decoder* decoder);
+NUT_API long long nut_decoder_total_frames(nut_decoder* decoder);
+
+/* 読めたフレーム数を返す。0 なら終端。 */
+NUT_API int nut_decoder_read(nut_decoder* decoder, float* interleaved, int frameCount);
+
+/* 指定フレームへ移動する。成功なら 1。長さの分からない音源では失敗しうる。 */
+NUT_API int nut_decoder_seek(nut_decoder* decoder, long long frame);
+
+NUT_API void nut_decoder_close(nut_decoder* decoder);
+
+/* ---- 版 -------------------------------------------------------------- */
+
+/* 束縛している miniaudio の版。DLL と Kotlin 側の食い違いを早期に見つける。 */
+NUT_API const char* nut_version(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NUTAUDIO_H */

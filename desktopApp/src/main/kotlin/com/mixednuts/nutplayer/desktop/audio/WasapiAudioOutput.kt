@@ -1,0 +1,148 @@
+package com.mixednuts.nutplayer.desktop.audio
+
+import com.mixednuts.nutplayer.domain.audio.AudioOutput
+import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+
+/**
+ * WASAPI へ出す [AudioOutput]（docs/adr/0034）。
+ *
+ * 実体は `nutaudio.dll`。Kotlin 側はリングバッファへ書くだけで、
+ * **リアルタイムスレッドは C 側に閉じている**。JVM への呼び戻しが無いので、
+ * GC のポーズが音飛びにならない。
+ */
+class WasapiAudioOutput private constructor(
+    private val handle: MemorySegment,
+    private val arena: Arena,
+    override val sampleRateHz: Int,
+    override val channelCount: Int,
+    override val deviceName: String,
+) : AudioOutput {
+
+    /**
+     * ネイティブへ渡す作業領域。**書き込みのたびに確保しない。**
+     * 呼び出し元は1スレッドなので使い回して問題ない。
+     */
+    private val scratch: MemorySegment =
+        arena.allocate(ValueLayout.JAVA_FLOAT, (SCRATCH_FRAMES.toLong() * channelCount))
+
+    override val writableFrames: Int
+        get() = NutAudioLibrary.outputWritable.invokeExact(handle) as Int
+
+    override val pendingFrames: Int
+        get() = NutAudioLibrary.outputPending.invokeExact(handle) as Int
+
+    override val framesPlayed: Long
+        get() = NutAudioLibrary.outputFramesPlayed.invokeExact(handle) as Long
+
+    override val underrunCount: Long
+        get() = NutAudioLibrary.outputUnderruns.invokeExact(handle) as Long
+
+    override fun write(samples: FloatArray, offsetFrames: Int, frameCount: Int): Int {
+        require(samples.size >= (offsetFrames + frameCount) * channelCount) {
+            "samples が短い: ${samples.size} < ${(offsetFrames + frameCount) * channelCount}"
+        }
+
+        // 作業領域より多い要求は分けて渡す。ここで大きな確保をしたくない。
+        val chunk = minOf(frameCount, SCRATCH_FRAMES)
+        if (chunk <= 0) return 0
+
+        MemorySegment.copy(
+            samples,
+            offsetFrames * channelCount,
+            scratch,
+            ValueLayout.JAVA_FLOAT,
+            0L,
+            chunk * channelCount,
+        )
+        return NutAudioLibrary.outputWrite.invokeExact(handle, scratch, chunk) as Int
+    }
+
+    override fun drain() {
+        NutAudioLibrary.outputDrain.invokeExact(handle)
+    }
+
+    override fun flush() {
+        NutAudioLibrary.outputFlush.invokeExact(handle)
+    }
+
+    override fun close() {
+        NutAudioLibrary.outputClose.invokeExact(handle)
+        arena.close()
+    }
+
+    companion object {
+
+        /** 1回の [write] で渡せるフレーム数の上限。4096 は 44.1kHz で約 93ms。 */
+        private const val SCRATCH_FRAMES = 4096
+
+        /**
+         * リングバッファの長さ。**時間で決める**（フレーム数で決めない）。
+         *
+         * 固定フレーム数にすると 96kHz でだけ余裕が半分以下になる。
+         * ハイレゾとの混在が前提のライブラリなので、レートで挙動を変えない。
+         */
+        private const val RING_MILLIS = 500
+
+        private const val SHARE_SHARED = 0
+        private const val SHARE_EXCLUSIVE = 1
+
+        private const val DEVICE_NAME_BYTES = 256
+
+        /**
+         * デバイスを開く。開けなければ null。
+         *
+         * **排他モードは要求した形式を機器が扱えなければ失敗する**（docs/adr/0035 決定4）。
+         * 落とすかどうかは呼び出し側が決める。ここで黙って共有へ落とすと、
+         * 「ビットパーフェクトのつもりが実は違った」を作ってしまう。
+         */
+        fun open(
+            sampleRateHz: Int,
+            channelCount: Int,
+            mode: AudioOutputMode,
+        ): WasapiAudioOutput? {
+            val shareMode = if (mode == AudioOutputMode.ExclusiveBitPerfect) {
+                SHARE_EXCLUSIVE
+            } else {
+                SHARE_SHARED
+            }
+
+            val ringFrames = sampleRateHz * RING_MILLIS / 1000
+
+            val handle = NutAudioLibrary.outputOpen
+                .invokeExact(sampleRateHz, channelCount, shareMode, ringFrames) as MemorySegment
+            if (handle.address() == 0L) return null
+
+            val arena = Arena.ofShared()
+            val actualRate = NutAudioLibrary.outputSampleRate.invokeExact(handle) as Int
+            val actualChannels = NutAudioLibrary.outputChannels.invokeExact(handle) as Int
+
+            val nameBuffer = arena.allocate(DEVICE_NAME_BYTES.toLong())
+            NutAudioLibrary.outputDeviceName.invokeExact(handle, nameBuffer, DEVICE_NAME_BYTES) as Int
+
+            val deviceName = nameBuffer.getString(0)
+
+            /*
+             * **どの機器を開いたかは必ず残す。**
+             *
+             * 音が出ないときに最初に知りたいのがこれ。既定の出力が思っているものと
+             * 違うのはよくあることで、アプリが黙っていると切り分けが始められない。
+             * 画面へ出すのは設定画面を作るときに回す。
+             */
+            println(
+                "[audio] $deviceName / $actualRate Hz / $actualChannels ch / mode=$mode" +
+                    if (actualRate != sampleRateHz) "  !! 要求 $sampleRateHz Hz と違う" else "",
+            )
+
+            return WasapiAudioOutput(
+                handle = handle,
+                arena = arena,
+                sampleRateHz = actualRate,
+                channelCount = actualChannels,
+                deviceName = deviceName,
+            )
+        }
+    }
+}

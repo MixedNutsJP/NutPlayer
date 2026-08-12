@@ -1,0 +1,34 @@
+package com.mixednuts.nutplayer.desktop.audio
+
+import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
+
+/**
+ * 再生エンジンへの要求（docs/adr/0040）。
+ *
+ * UI スレッドから再生スレッドへ渡す唯一の手段。**全フィールド `val` の不変値**なので、
+ * 部分構築されたオブジェクトが再生側から見える危険がない
+ * （docs/07-audio-dsp.md §9 の `EffectSettings` と同じ考え方）。
+ */
+sealed interface PlayerCommand {
+
+    data class SetQueue(val tracks: List<Track>, val startIndex: Int) : PlayerCommand
+
+    data object Play : PlayerCommand
+
+    data object Pause : PlayerCommand
+
+    data class SeekTo(val positionMs: Long) : PlayerCommand
+
+    data object SkipToNext : PlayerCommand
+
+    data object SkipToPrevious : PlayerCommand
+
+    data class SetMode(val mode: PlaybackMode) : PlayerCommand
+
+    /** キューごと捨てる。ログアウトとアプリ終了で使う。 */
+    data object StopAndClear : PlayerCommand
+
+    /** スレッドを畳む。 */
+    data object Shutdown : PlayerCommand
+}

@@ -1,0 +1,152 @@
+package com.mixednuts.nutplayer.desktop.ui.library
+
+import com.mixednuts.nutplayer.domain.model.Album
+import com.mixednuts.nutplayer.domain.model.AlbumFilter
+import com.mixednuts.nutplayer.domain.model.AlbumId
+import com.mixednuts.nutplayer.domain.model.Artist
+import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.TrackId
+import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
+import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * ライブラリ画面の状態を持つ。
+ *
+ * **`ViewModel` と名乗らない。** `androidx.lifecycle.ViewModel` を継承しておらず、
+ * 生存期間はウィンドウに紐づく [CoroutineScope] が決める。
+ * 名前を借りると「`onCleared()` が呼ばれる」等の期待が付いてくるので避ける。
+ *
+ * 責務は Android 版の ViewModel と同じで、**UiState の保持と UseCase の呼び出しだけ**
+ * （docs/06 §2.1）。Repository の生の口を触るのは曲一覧の購読だけに留めている。
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class LibraryPresenter(
+    observeArtists: ObserveArtistsUseCase,
+    observeAlbums: ObserveAlbumsUseCase,
+    observeFolder: ObserveFolderUseCase,
+    private val library: LibraryRepository,
+    private val playAlbum: PlayAlbumUseCase,
+    private val playFolderUseCase: PlayFolderUseCase,
+    private val scope: CoroutineScope,
+) {
+    private val selectedAlbum = MutableStateFlow<Album?>(null)
+
+    /** 一覧を絞っているアーティスト。null なら全件（docs/adr/0047）。 */
+    private val artistFilter = MutableStateFlow<ArtistName?>(null)
+
+    /** いま開いているフォルダ。ルートは空文字。 */
+    private val folderPath = MutableStateFlow("")
+
+    /**
+     * 絞り込みを変えるたびに購読し直す。
+     *
+     * **アルバム一覧を全件持って画面側で絞らない。** 絞り込みの規則が
+     * `InMemoryLibrary` と画面の2箇所に散る（docs/adr/0042 決定1 と同じ考え方）。
+     */
+    private val albums: StateFlow<List<Album>> = artistFilter
+        .flatMapLatest { artist ->
+            observeAlbums(artist?.let(AlbumFilter::ByArtist) ?: AlbumFilter.All)
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val selection: StateFlow<SelectedAlbum?> = selectedAlbum
+        .flatMapLatest { album ->
+            if (album == null) {
+                flowOf(null)
+            } else {
+                // 曲一覧はアルバムを選んだときだけ購読する。
+                // 全件を持ち歩くと、アルバムが増えたときにそのまま効いてくる。
+                library.observeTracks(album.id).map { tracks ->
+                    SelectedAlbum(id = album.id, title = album.title, tracks = tracks)
+                }
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
+     * いま開いているフォルダの中身。
+     *
+     * **木は1度組めば全階層に使える**ので、潜るたびに購読し直さない
+     * （[ObserveFolderUseCase] の但し書き）。パスだけを掛け合わせる。
+     */
+    private val folder: StateFlow<FolderBrowse> =
+        combine(observeFolder(), folderPath) { tree, path ->
+            FolderBrowse.of(path, tree::childrenOf)
+        }.stateIn(scope, SharingStarted.Eagerly, FolderBrowse.Root)
+
+    val uiState: StateFlow<LibraryUiState> =
+        combine(observeArtists(), albums, selection, artistFilter, folder) { artists, albums, selected, artist, folder ->
+            LibraryUiState.Ready(
+                artists = artists,
+                selectedArtist = artist,
+                albums = albums,
+                selected = selected,
+                folder = folder,
+            )
+        }.stateIn(
+            scope = scope,
+            // ウィンドウが開いている間だけ生きるので、購読者を待たずに始めてよい。
+            started = SharingStarted.Eagerly,
+            initialValue = LibraryUiState.Loading,
+        )
+
+    fun selectAlbum(album: Album) {
+        selectedAlbum.value = album
+    }
+
+    /**
+     * アーティストで一覧を絞る。**同じ人をもう一度選ぶと絞り込みを外す。**
+     *
+     * 「すべて」の行を先頭に置くやり方は採らない。
+     * **アルバム軸がまさに全アルバムの一覧**なので、同じものが2箇所にできる（docs/adr/0047）。
+     */
+    fun selectArtist(artist: Artist) {
+        artistFilter.value = artist.name.takeIf { it != artistFilter.value }
+        selectedAlbum.value = null
+    }
+
+    /** 軸を切り替えたときに呼ぶ。**絞り込みも選択も持ち越さない。** */
+    fun resetSelection() {
+        selectedAlbum.value = null
+        artistFilter.value = null
+    }
+
+    /** フォルダを開く。ルートは空文字。 */
+    fun openFolder(path: String) {
+        folderPath.value = path
+    }
+
+    /**
+     * 選択中のアルバムを、その曲から再生する。
+     *
+     * `shared` の [PlayAlbumUseCase] をそのまま使う。**Android 版と同じ経路**で、
+     * 違うのは注入されている `PlaybackController` の実装だけ。
+     */
+    fun play(albumId: AlbumId, startAt: TrackId) {
+        scope.launch { playAlbum(albumId, startAt = startAt) }
+    }
+
+    /**
+     * フォルダの曲を再生する。[startAt] を渡すとその曲から。
+     *
+     * **1曲だけ鳴らして終わりにしない。** そのフォルダ以下が続けて鳴る
+     * （[PlayFolderUseCase]）。ファイルブラウザとしての期待に合わせる。
+     */
+    fun playFolder(path: String, startAt: TrackId? = null) {
+        scope.launch { playFolderUseCase(path, startAt = startAt) }
+    }
+}

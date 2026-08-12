@@ -1,0 +1,71 @@
+package com.mixednuts.nutplayer.desktop.ui.root
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.desktop.AppComponent
+import com.mixednuts.nutplayer.desktop.ui.library.LibraryScreen
+import com.mixednuts.nutplayer.desktop.ui.login.LoginScreen
+
+/**
+ * 出す画面を選ぶ（docs/adr/0042）。
+ *
+ * ここが `NavHost` の代わり。**画面が2つしかない**ので、ナビゲーションの仕組みを
+ * 入れるより `when` 1つの方が読める。増えたら考える。
+ */
+@Composable
+fun RootScreen(component: AppComponent) {
+    val state by component.rootPresenter.uiState.collectAsState()
+
+    when (val current = state) {
+        RootUiState.Starting -> Splash("起動しています…")
+        RootUiState.Restoring -> Splash("前回のセッションを確かめています…")
+        RootUiState.Syncing -> Splash("ライブラリを同期しています…")
+
+        is RootUiState.SignedOut -> LoginScreen(
+            presenter = component.loginPresenter,
+            initialServerUrl = component.savedServerUrl,
+            restoreError = current.error,
+        )
+
+        is RootUiState.Ready -> LibraryScreen(
+            presenter = component.libraryPresenter,
+            settingsPresenter = component.settingsPresenter,
+            controller = component.controller,
+            syncNotice = current.syncError?.let { "同期に失敗しました: $it" },
+        )
+    }
+}
+
+@Composable
+private fun Splash(message: String) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CircularProgressIndicator()
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}

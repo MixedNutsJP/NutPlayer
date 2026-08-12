@@ -44,3 +44,4 @@ rootProject.name = "NutPlayer"
  */
 include(":shared")
 include(":androidApp")
+include(":desktopApp")
