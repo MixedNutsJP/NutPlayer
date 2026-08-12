@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Artist
 import com.mixednuts.nutplayer.domain.model.ArtistName
+import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -149,4 +151,13 @@ class LibraryPresenter(
     fun playFolder(path: String, startAt: TrackId? = null) {
         scope.launch { playFolderUseCase(path, startAt = startAt) }
     }
+
+    /**
+     * フォルダ配下の曲（docs/adr/0055 の追記）。プレイリストへ入れるために使う。
+     *
+     * **[playFolder] と同じ集合を返す。** 直下の曲だけを返すと
+     * 「再生した曲数と入った曲数が違う」ことになり、どちらが正しいのか分からなくなる。
+     */
+    suspend fun tracksUnder(path: String): List<Track> =
+        library.observeFolderTree().first().tracksUnder(path)
 }

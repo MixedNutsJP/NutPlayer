@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
+import com.mixednuts.nutplayer.desktop.ui.playlist.AddToPlaylistButton
+import kotlinx.coroutines.launch
 import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPanes
 import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
@@ -184,6 +187,8 @@ private fun RowScope.BrowsePanes(
     if (axis == LibraryAxis.FOLDERS) {
         FolderColumns(
             browse = state.folder,
+            playlistPresenter = playlistPresenter,
+            tracksUnder = presenter::tracksUnder,
             playingId = playingId,
             onOpen = presenter::openFolder,
             onPlayFolder = { presenter.playFolder(it) },
@@ -218,6 +223,7 @@ private fun RowScope.BrowsePanes(
     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
         TrackPane(
             selected = state.selected,
+            playlistPresenter = playlistPresenter,
             playingId = playingId,
             onPlay = { albumId, trackId -> presenter.play(albumId, trackId) },
         )
@@ -352,6 +358,8 @@ private fun AlbumList(
 @Composable
 private fun FolderColumns(
     browse: FolderBrowse,
+    playlistPresenter: PlaylistPresenter,
+    tracksUnder: suspend (String) -> List<Track>,
     playingId: TrackId?,
     onOpen: (String) -> Unit,
     onPlayFolder: (String) -> Unit,
@@ -385,6 +393,8 @@ private fun FolderColumns(
                 if (index > 0) VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 FolderColumnPane(
                     column = column,
+                    playlistPresenter = playlistPresenter,
+                    tracksUnder = tracksUnder,
                     playingId = playingId,
                     onOpen = onOpen,
                     onPlayFolder = onPlayFolder,
@@ -404,6 +414,8 @@ private fun FolderColumns(
 @Composable
 private fun FolderColumnPane(
     column: FolderColumn,
+    playlistPresenter: PlaylistPresenter,
+    tracksUnder: suspend (String) -> List<Track>,
     playingId: TrackId?,
     onOpen: (String) -> Unit,
     onPlayFolder: (String) -> Unit,
@@ -411,6 +423,8 @@ private fun FolderColumnPane(
     modifier: Modifier = Modifier,
 ) {
     val songCount = column.entries.count { it is FolderNode.Song }
+    val playlists by playlistPresenter.playlists.collectAsState()
+    val scope = rememberCoroutineScope()
 
     Column(modifier = modifier) {
         PaneHeader(
@@ -419,6 +433,25 @@ private fun FolderColumnPane(
             // ルートで押すと全曲になる。数が数なので出さない。
             actionLabel = "再生".takeIf { column.path.isNotEmpty() && songCount > 0 },
             onAction = { onPlayFolder(column.path) },
+            trailing = {
+                if (column.path.isNotEmpty()) {
+                    /*
+                     * **「再生」と同じ集合を入れる**（docs/adr/0055 の追記）。
+                     * 直下の曲だけにすると、再生した曲数と入った曲数が食い違う。
+                     */
+                    AddToPlaylistButton(
+                        playlists = playlists,
+                        newPlaylistName = column.title,
+                        onAddTo = { id ->
+                            scope.launch { playlistPresenter.addTracks(id, tracksUnder(column.path)) }
+                        },
+                        onAddToNew = { name ->
+                            scope.launch { playlistPresenter.addToNew(name, tracksUnder(column.path)) }
+                        },
+                        label = "＋ 配下",
+                    )
+                }
+            },
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
@@ -440,6 +473,18 @@ private fun FolderColumnPane(
                         trailing = formatDuration(entry.track.durationSeconds),
                         isSelected = entry.track.id == playingId,
                         onClick = { onPlayTrack(column.path, entry.track.id) },
+                        trailingContent = {
+                            AddToPlaylistButton(
+                                playlists = playlists,
+                                newPlaylistName = entry.track.title,
+                                onAddTo = {
+                                    playlistPresenter.addTracks(it, listOf(entry.track))
+                                },
+                                onAddToNew = {
+                                    playlistPresenter.addToNew(it, listOf(entry.track))
+                                },
+                            )
+                        },
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -479,10 +524,13 @@ private fun PaneHeader(
     subtitle: String,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
+    /** 見出しの右端に足すもの。プレイリストへの導線を差すのに使う。 */
+    trailing: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = title,
@@ -491,6 +539,7 @@ private fun PaneHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
+
         if (actionLabel == null) {
             Text(
                 text = subtitle,
@@ -508,6 +557,8 @@ private fun PaneHeader(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
+
+        trailing()
     }
 }
 
@@ -515,6 +566,7 @@ private fun PaneHeader(
 @Composable
 private fun TrackPane(
     selected: SelectedAlbum?,
+    playlistPresenter: PlaylistPresenter,
     playingId: TrackId?,
     onPlay: (AlbumId, TrackId) -> Unit,
 ) {
@@ -523,8 +575,24 @@ private fun TrackPane(
         return
     }
 
+    // **プレイリストへの導線をここに出す**（docs/adr/0055 の追記）。
+    val playlists by playlistPresenter.playlists.collectAsState()
+
     Column(modifier = Modifier.fillMaxSize()) {
-        PaneHeader(title = selected.title, subtitle = "${selected.tracks.size} 曲")
+        PaneHeader(
+            title = selected.title,
+            subtitle = "${selected.tracks.size} 曲",
+            trailing = {
+                // アルバムまるごと。**曲を1つずつ入れさせない。**
+                AddToPlaylistButton(
+                    playlists = playlists,
+                    newPlaylistName = selected.title,
+                    onAddTo = { playlistPresenter.addTracks(it, selected.tracks) },
+                    onAddToNew = { playlistPresenter.addToNew(it, selected.tracks) },
+                    label = "＋ 全曲",
+                )
+            },
+        )
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(selected.tracks, key = { it.id.value }) { track ->
@@ -532,6 +600,14 @@ private fun TrackPane(
                     track = track,
                     isPlaying = track.id == playingId,
                     onClick = { onPlay(selected.id, track.id) },
+                    trailingContent = {
+                        AddToPlaylistButton(
+                            playlists = playlists,
+                            newPlaylistName = track.title,
+                            onAddTo = { playlistPresenter.addTracks(it, listOf(track)) },
+                            onAddToNew = { playlistPresenter.addToNew(it, listOf(track)) },
+                        )
+                    },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
@@ -540,13 +616,19 @@ private fun TrackPane(
 }
 
 @Composable
-private fun TrackRow(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    track: Track,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    trailingContent: @Composable () -> Unit = {},
+) {
     ListRow(
         primary = "${track.trackNumber?.toString().orEmpty().padStart(2)}  ${track.title}",
         secondary = track.artist,
         trailing = formatDuration(track.durationSeconds),
         isSelected = isPlaying,
         onClick = onClick,
+        trailingContent = trailingContent,
     )
 }
 
@@ -558,6 +640,8 @@ private fun ListRow(
     trailing: String,
     isSelected: Boolean = false,
     onClick: (() -> Unit)? = null,
+    /** 行の右端に足すもの。プレイリストへの導線を差すのに使う。 */
+    trailingContent: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -594,6 +678,7 @@ private fun ListRow(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        trailingContent()
     }
 }
 

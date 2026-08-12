@@ -1,6 +1,12 @@
 package com.mixednuts.nutplayer.desktop.ui.playlist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -218,15 +224,42 @@ private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
 
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
+        /*
+         * **掴んで並べ替える**（docs/adr/0055 の追記）。
+         *
+         * 掴むのは右端の取っ手だけにする。行そのものを掴めるようにすると、
+         * 「押して再生」と競合して**押したつもりが少し動く**が起きる。
+         *
+         * 行の高さは測らず固定する。`LazyColumn` は画面外の行を持たないので、
+         * 測った高さを当てにすると**長い一覧で行き先がずれる**。
+         */
+        var dragging by remember(playlist.id) { mutableStateOf<Int?>(null) }
+        var dragOffset by remember(playlist.id) { mutableStateOf(0f) }
+
+        val rowHeight = ROW_HEIGHT
+        val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
+
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             itemsIndexed(playlist.entries) { index, entry ->
+                val isDragging = dragging == index
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(rowHeight)
+                        // 掴んでいる行だけ前へ出し、指に追従させる。
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
+                        .background(
+                            if (isDragging) {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
                         .clickable(enabled = entry.isPlayable) {
                             presenter.play(playlist.id, startAt = entry.position)
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -248,21 +281,52 @@ private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Action("↑") { presenter.move(playlist.id, index, (index - 1).coerceAtLeast(0)) }
-                    Action("↓") {
-                        presenter.move(
-                            playlist.id,
-                            index,
-                            (index + 1).coerceAtMost(playlist.entries.lastIndex),
-                        )
-                    }
                     Action("×") { presenter.removeEntry(playlist.id, index) }
+
+                    // 取っ手。ここだけが掴める。
+                    Text(
+                        text = "≡",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .pointerInput(playlist.id, index, playlist.entries.size) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragging = index
+                                        dragOffset = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                    },
+                                    onDragEnd = {
+                                        val to = DragReorder.targetIndex(
+                                            from = index,
+                                            offsetPx = dragOffset,
+                                            rowHeightPx = rowHeightPx,
+                                            count = playlist.entries.size,
+                                        )
+                                        if (to != index) presenter.move(playlist.id, index, to)
+                                        dragging = null
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = {
+                                        dragging = null
+                                        dragOffset = 0f
+                                    },
+                                )
+                            },
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
         }
     }
 }
+
+/** 並べ替えの計算に使うので**固定する**（測ると長い一覧でずれる）。 */
+private val ROW_HEIGHT = 40.dp
 
 @Composable
 private fun Action(label: String, onClick: () -> Unit) {

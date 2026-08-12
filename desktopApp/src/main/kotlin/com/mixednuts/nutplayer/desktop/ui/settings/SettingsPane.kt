@@ -107,7 +107,7 @@ private fun UpdateSection(presenter: UpdatePresenter) {
 
     SectionTitle("更新")
     Text(
-        text = "いまの版: ${presenter.installedVersionName ?: "分からない"}",
+        text = "現在のバージョン: ${presenter.installedVersionName ?: "分からない"}",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
     )

@@ -4,6 +4,7 @@ import com.mixednuts.nutplayer.domain.file.DocumentRef
 import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.PlaylistSummary
+import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playlist.ImportReport
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -81,6 +83,32 @@ class PlaylistPresenter(
 
     fun removeEntry(id: PlaylistId, position: Int) {
         scope.launch { repository.removeEntry(id, position) }
+    }
+
+    /**
+     * 一覧から曲を入れる（docs/adr/0055 の追記）。
+     *
+     * **結果を必ず出す。** プレイリストの面を開いていないところから入れるので、
+     * 何も言わないと入ったのかどうか分からない。
+     */
+    fun addTracks(id: PlaylistId, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        scope.launch {
+            repository.addTracks(id, tracks)
+            val name = repository.observePlaylist(id).first()?.name.orEmpty()
+            _notice.value = "「$name」に ${tracks.size} 曲を入れた"
+        }
+    }
+
+    /** 新しいプレイリストを作って入れる。名前が重なれば `(2)` が付く。 */
+    fun addToNew(name: String, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        scope.launch {
+            val id = repository.create(name.trim().ifEmpty { "新しいプレイリスト" })
+            repository.addTracks(id, tracks)
+            val created = repository.observePlaylist(id).first()?.name.orEmpty()
+            _notice.value = "「$created」を作って ${tracks.size} 曲を入れた"
+        }
     }
 
     fun move(id: PlaylistId, from: Int, to: Int) {
