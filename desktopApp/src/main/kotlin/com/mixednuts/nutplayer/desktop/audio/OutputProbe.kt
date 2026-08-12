@@ -41,10 +41,94 @@ object OutputProbe {
             return
         }
 
+        /*
+         * **同居の確認を先にやる。** 共有 BP の `MATCH_FORMAT` は
+         * 「他に誰も鳴らしていない」ときしか通らない。形式を開き直す試験を
+         * 先に走らせると、閉じた直後の余韻でここが変換へ落ち、
+         * **測りたかった条件を測れない**（実際に踏んだ）。
+         */
+        coexistence(devices.first { it.id.isNotEmpty() })
+
         devices.forEach { device ->
             println("--- ${device.name} ---")
             RATES.forEach { rate ->
                 AudioOutputMode.entries.forEach { mode -> report(device, rate, mode) }
+            }
+        }
+    }
+
+    /**
+     * **他の音と同居できるか**（docs/adr/0052）。
+     *
+     * 共有と名乗る以上、鳴らしている最中でも他のアプリが同じ機器を開けなければ
+     * 嘘になる。「共有 BP で鳴らしていると YouTube が鳴らない」という報告を
+     * 切り分けるために、**両方向**を試す。
+     *
+     * - 先に開いた側が後から来た側を締め出していないか
+     * - 先に他の音が鳴っているときに開けるか
+     *
+     * 排他は締め出すのが**正しい**（機器を占有するのが目的）。見たいのは共有 BP。
+     */
+    private fun coexistence(device: AudioDevice) {
+        println("--- 同居（${device.name}） ---")
+
+        // **共有 BP を先頭で測る。** 前の試験の余韻で変換へ落ちるのを避ける。
+        val order = listOf(
+            AudioOutputMode.SharedBitPerfect,
+            AudioOutputMode.Shared,
+            AudioOutputMode.ExclusiveBitPerfect,
+        )
+        order.forEach { mode ->
+            val first = WasapiAudioOutput.open(RATES.first(), CHANNELS, mode, device.id)
+            if (first == null) {
+                println("  ${label(mode)} → そもそも開けない")
+                return@forEach
+            }
+            /*
+             * **どう開けたのかも出す。** 共有 BP は開けても
+             * 「変換に落ちた」ことがあり、そのときは同居できて当たり前になる。
+             * 開けた／開けないだけ見ていると、条件の違う2つを比べてしまう。
+             */
+            val how = "RAW=${first.isRaw} 変換=${first.isEngineConverting}" +
+                " 機器=${first.nativeSampleRateHz}Hz"
+
+            val second = first.use {
+                // 後から来る「別のアプリ」に見立てる。**素の共有で開く。**
+                WasapiAudioOutput.open(48_000, CHANNELS, AudioOutputMode.Shared, device.id)
+            }
+            second?.close()
+
+            println(
+                "  ${label(mode)}（$how）を開いた後に素の共有を開く → " +
+                    if (second != null) "開けた（同居できる）" else "**開けない（締め出している）**",
+            )
+
+            /*
+             * **測れなかったことを黙らない。**
+             * 変換に落ちた共有 BP は形式を握っていないので、同居できて当たり前。
+             * 「合わせた状態でも同居できる」の根拠にはならない。
+             */
+            if (mode == AudioOutputMode.SharedBitPerfect && first.isEngineConverting) {
+                println(
+                    "    !! 変換に落ちているので、**形式を合わせた状態での同居は測れていない**。" +
+                        "他のアプリ（TuneBrowser・ブラウザなど）を閉じてから測り直すこと",
+                )
+            }
+        }
+
+        val other = WasapiAudioOutput.open(48_000, CHANNELS, AudioOutputMode.Shared, device.id)
+        if (other == null) {
+            println("  !! 素の共有が開けない。この先の判定は当てにならない")
+            return
+        }
+        other.use {
+            AudioOutputMode.entries.forEach { mode ->
+                val late = WasapiAudioOutput.open(RATES.first(), CHANNELS, mode, device.id)
+                late?.close()
+                println(
+                    "  素の共有が鳴っている状態で ${label(mode)} を開く → " +
+                        if (late != null) "開けた" else "**開けない**",
+                )
             }
         }
     }

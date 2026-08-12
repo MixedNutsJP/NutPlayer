@@ -14,27 +14,44 @@ import org.junit.Test
 class OutputTransportTest {
 
     @Test
-    fun `経路を切り替えてもBPの入切は持ち越す`() {
+    fun `経路を選び直してもBPの入切は持ち越す`() {
+        // **経路を選び直しただけで音が変わらない**こと。画面は二択を並べて出す。
         assertEquals(
             AudioOutputMode.ExclusiveBitPerfect,
-            OutputTransport.toggleTransport(AudioOutputMode.SharedBitPerfect),
+            OutputTransport.EXCLUSIVE.modeFor(AudioOutputMode.SharedBitPerfect.isBitPerfect),
         )
         assertEquals(
             AudioOutputMode.SharedBitPerfect,
-            OutputTransport.toggleTransport(AudioOutputMode.ExclusiveBitPerfect),
+            OutputTransport.SHARED.modeFor(AudioOutputMode.ExclusiveBitPerfect.isBitPerfect),
+        )
+        assertEquals(
+            AudioOutputMode.Shared,
+            OutputTransport.SHARED.modeFor(AudioOutputMode.Shared.isBitPerfect),
         )
     }
 
     @Test
-    fun `BPを切ったまま排他へ移ると排他BPになる`() {
+    fun `BPを切ったまま排他を選ぶと排他BPになる`() {
         /*
          * **排他に「BP 切」は無い。** 機器を占有して要求どおりの形式でしか
          * 開かない以上、そこへ加工を挟む意味が無い。
          */
         assertEquals(
             AudioOutputMode.ExclusiveBitPerfect,
-            OutputTransport.toggleTransport(AudioOutputMode.Shared),
+            OutputTransport.EXCLUSIVE.modeFor(AudioOutputMode.Shared.isBitPerfect),
         )
+    }
+
+    @Test
+    fun `どの出力モードでも経路の点灯は必ず片方だけ`() {
+        /*
+         * **二択なのに両方消灯（あるいは両方点灯）にしない。**
+         * 実際に「共有を選んでいるのに共有が消灯」という状態を作ってしまった。
+         */
+        AudioOutputMode.entries.forEach { mode ->
+            val lit = OutputTransport.entries.filter { it == OutputTransport.of(mode) }
+            assertEquals(1, lit.size)
+        }
     }
 
     @Test

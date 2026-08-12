@@ -162,24 +162,33 @@ private fun OutputCluster(
         )
 
         /*
-         * **経路と BP を別のつまみにする**（docs/adr/0052）。
+         * **経路は二択なので、両方を並べて選ばれている方を点ける**（docs/adr/0052）。
          *
-         * 共有のまま BP を点けられる。点けても機器は占有せず、共有モードで動く。
-         * 排他は常に BP なので、そちらでは BP のつまみが効かない。
+         * 当初は「いまの経路」を1つ出して押すと切り替わる形にしていたが、
+         * **二択なのに片方が必ず消灯している**状態になり、
+         * 「共有を選ぶボタン」に見えて押すと排他になった。選択肢は選択肢として並べる。
          */
-        Badge(
-            label = transport.label,
-            active = transport == OutputTransport.EXCLUSIVE,
-            onClick = { onSelect(settings.copy(mode = OutputTransport.toggleTransport(settings.mode))) },
-        )
+        OutputTransport.entries.forEach { option ->
+            Badge(
+                label = option.label,
+                active = option == transport,
+                onClick = {
+                    // BP の入切は持ち越す。**経路を選び直しただけで音が変わらない。**
+                    onSelect(settings.copy(mode = option.modeFor(settings.mode.isBitPerfect)))
+                },
+            )
+        }
 
+        /*
+         * 共有のまま BP を点けられる。点けても機器は占有せず、共有モードで動く。
+         * **排他は常に BP** なので、そちらでは押せないように見せる。
+         */
         Badge(
             label = if (requested && !achieved && status != null) "Bit P?" else "Bit P",
             active = achieved,
+            enabled = transport.canToggleBitPerfect,
             onClick = {
-                if (transport.canToggleBitPerfect) {
-                    onSelect(settings.copy(mode = OutputTransport.toggleBitPerfect(settings.mode)))
-                }
+                onSelect(settings.copy(mode = OutputTransport.toggleBitPerfect(settings.mode)))
             },
         )
 
@@ -273,20 +282,27 @@ private fun FormatReadout(
     )
 }
 
+/**
+ * 再生バーの小さなつまみ。
+ *
+ * [enabled] が false のときは**押せず、押せないように見せる。**
+ * 押しても何も起きないだけだと、壊れているのか仕様なのかが分からない。
+ */
 @Composable
 private fun Badge(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     maxWidth: Dp = Dp.Unspecified,
+    enabled: Boolean = true,
 ) {
     Text(
         text = label,
         style = MaterialTheme.typography.bodySmall,
-        color = if (active) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+        color = when {
+            active -> MaterialTheme.colorScheme.onPrimary
+            enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
         },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -297,7 +313,7 @@ private fun Badge(
             .background(
                 if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }

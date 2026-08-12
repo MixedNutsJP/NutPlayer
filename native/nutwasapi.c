@@ -364,9 +364,14 @@ static int nut_choose_format(IAudioClient* client, int sampleRate, int channels,
  * 先に掴んでいて形式を変えられない、など。通らなくても鳴らせるので、
  * 何が通ったかだけを返して開くのは続ける。
  *
+ * matchFormat が 0 なら `RAW` だけを要求する。
+ * **エンジンに変換させる経路では `MATCH_FORMAT` を外すこと。**
+ * 「形式をこちらへ合わせろ」と「合わないので変換してくれ」は要求として矛盾しており、
+ * 両方立てると `Initialize` が断られる（実測。逃げ道が働かない原因だった）。
+ *
  * 返すのは RAW が通ったかどうか。**Initialize より前に呼ぶこと。**
  */
-static int nut_request_raw(IAudioClient* client)
+static int nut_request_raw(IAudioClient* client, int matchFormat)
 {
     IAudioClient2* client2 = NULL;
     AudioClientProperties properties;
@@ -380,11 +385,13 @@ static int nut_request_raw(IAudioClient* client)
     properties.cbSize = sizeof(properties);
     properties.bIsOffload = FALSE;
     properties.eCategory = AudioCategory_Media;
-    properties.Options = AUDCLNT_STREAMOPTIONS_RAW | AUDCLNT_STREAMOPTIONS_MATCH_FORMAT;
+    properties.Options = matchFormat
+                             ? (AUDCLNT_STREAMOPTIONS_RAW | AUDCLNT_STREAMOPTIONS_MATCH_FORMAT)
+                             : AUDCLNT_STREAMOPTIONS_RAW;
 
     if (SUCCEEDED(IAudioClient2_SetClientProperties(client2, &properties))) {
         granted = 1;
-    } else {
+    } else if (matchFormat) {
         /* **両方を諦めない。** 形式を合わせられなくても APO は外せることがある。 */
         properties.Options = AUDCLNT_STREAMOPTIONS_RAW;
         if (SUCCEEDED(IAudioClient2_SetClientProperties(client2, &properties))) {
@@ -475,7 +482,7 @@ static HRESULT nut_initialize_converted(nut_wasapi* wasapi,
  * ここを忘れると**再試行の経路だけ APO が乗る**という、鳴りはするが
  * 気づきにくい不具合になる。
  */
-static int nut_reactivate(nut_wasapi* wasapi)
+static int nut_reactivate(nut_wasapi* wasapi, int matchFormat)
 {
     if (wasapi->client != NULL) {
         IAudioClient_Release(wasapi->client);
@@ -486,7 +493,7 @@ static int nut_reactivate(nut_wasapi* wasapi)
         return 0;
     }
     if (wasapi->shareMode == NUT_WASAPI_SHARED) {
-        wasapi->format.isRaw = nut_request_raw(wasapi->client);
+        wasapi->format.isRaw = nut_request_raw(wasapi->client, matchFormat);
     }
     return 1;
 }
@@ -591,7 +598,7 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
      */
     wasapi->format.isRaw = (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE)
                                ? 1
-                               : nut_request_raw(wasapi->client);
+                               : nut_request_raw(wasapi->client, 1);
 
     /*
      * **要求レートのまま扱える形式を探す。**
@@ -603,6 +610,11 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
     if (!nut_choose_format(wasapi->client, sampleRate, channels, wasapi->shareMode,
                            &format, &candidate)) {
         if (wasapi->shareMode == NUT_WASAPI_EXCLUSIVE) {
+            nut_wasapi_close(wasapi);
+            return NULL;
+        }
+        /* **`MATCH_FORMAT` を外してから変換させる。** 立てたままだと断られる。 */
+        if (!nut_reactivate(wasapi, 0)) {
             nut_wasapi_close(wasapi);
             return NULL;
         }
@@ -645,7 +657,7 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
              * 一度 Initialize を呼んだ client を使い回すのは筋が悪く、
              * 断られた理由によっては次も同じ結果になる。
              */
-            if (!nut_reactivate(wasapi)) {
+            if (!nut_reactivate(wasapi, !converted)) {
                 nut_wasapi_close(wasapi);
                 return NULL;
             }
@@ -659,7 +671,8 @@ nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
          * 排他はここで諦める（黙って別の形式で開かない）。
          */
         if (FAILED(init) && !converted && wasapi->shareMode == NUT_WASAPI_SHARED) {
-            if (!nut_reactivate(wasapi)) {
+            /* **`MATCH_FORMAT` を外す。** 変換の要求と両立しない。 */
+            if (!nut_reactivate(wasapi, 0)) {
                 nut_wasapi_close(wasapi);
                 return NULL;
             }

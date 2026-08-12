@@ -39,13 +39,6 @@ enum class OutputTransport(val label: String) {
             AudioOutputMode.ExclusiveBitPerfect -> EXCLUSIVE
         }
 
-        /** 経路だけを入れ替える。**BP の入切は持ち越す。** */
-        fun toggleTransport(mode: AudioOutputMode): AudioOutputMode =
-            when (of(mode)) {
-                SHARED -> EXCLUSIVE.modeFor(mode.isBitPerfect)
-                EXCLUSIVE -> SHARED.modeFor(mode.isBitPerfect)
-            }
-
         /** BP だけを入れ替える。**経路は持ち越す。** 排他では何も変わらない。 */
         fun toggleBitPerfect(mode: AudioOutputMode): AudioOutputMode =
             of(mode).modeFor(!mode.isBitPerfect)
