@@ -438,9 +438,20 @@ Get-NetTCPConnection -OwningProcess (Get-Process NutPlayer).Id | Where-Object Re
 
 | | |
 |---|---|
-| アイコン | `.ico` が無く、既定の Java アイコンのまま |
 | 署名 | 未署名。初回起動で SmartScreen の警告が出る |
 | オンライン更新 | 未着手。`app/latest` / `app/download` は `shared` にある |
+
+### アイコン
+
+`desktopApp/installer/NutPlayer.ico`。**Android 版と同じもの**を
+`androidApp/src/main/res/` の実体から起こしてある。
+
+```bash
+java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ico
+```
+
+**Android のアイコンを変えたときだけ**走らせる。手で描き直さないこと
+（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md) 決定6）。
 
 ### 履歴
 

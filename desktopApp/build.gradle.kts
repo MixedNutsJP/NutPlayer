@@ -156,6 +156,17 @@ compose.desktop {
              * 開発中は完全な JDK で動くので気づけない。
              */
             modules("java.instrument", "jdk.unsupported", "jdk.crypto.ec")
+
+            windows {
+                /*
+                 * **Android 版と同じアイコン**（docs/adr/0053 の追記）。
+                 *
+                 * 手で似せたものではなく、`androidApp` のベクタと色から起こしてある
+                 * （`installer/IconFromAndroid.java`）。Android 側を変えたときは
+                 * あれを走らせ直すこと。
+                 */
+                iconFile.set(project.file("installer/NutPlayer.ico"))
+            }
         }
     }
 }

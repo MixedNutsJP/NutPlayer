@@ -59,6 +59,10 @@ WizardStyle=modern
 UninstallDisplayName=NutPlayer {#AppVersion}
 UninstallDisplayIcon={app}\NutPlayer.exe
 
+; **Android 版と同じアイコン**（`IconFromAndroid.java` で起こしたもの）。
+; インストーラ自身の見た目にも使う。
+SetupIconFile=NutPlayer.ico
+
 [Languages]
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
