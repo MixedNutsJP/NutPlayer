@@ -490,3 +490,4 @@ java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ic
 | 版 | 日付 | 中身 |
 |---|---|---|
 | 1.0.0 | 2026-08-12 | 最初の配布物。インストーラ 50.3 MB / 展開後 128 MB |
+| 1.1.0 | 2026-08-13 | EQ/VFX の面（ADR-0051）・共有 BP（ADR-0052）・オンライン更新（ADR-0054）。50.4 MB。**更新テストの土台**。1.0.0 とは中身が違うので、同じ番号で出さずに minor を上げた |
