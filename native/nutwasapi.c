@@ -1,0 +1,466 @@
+/*
+ * nutwasapi の実装。設計の意図は nutwasapi.h を参照（docs/adr/0050）。
+ *
+ * **miniaudio.h を include しない。** miniaudio は COM の宣言を自前で持っており、
+ * 本物の mmdeviceapi.h / audioclient.h と衝突する。
+ */
+
+/*
+ * **C から COM を呼ぶには COBJMACROS が要る。**
+ * これが無いと `IAudioClient_Initialize(...)` が関数呼び出しとして扱われ、
+ * リンク時にしか分からない形で落ちる（実際に踏んだ）。
+ */
+#define COBJMACROS
+
+#include <windows.h>
+#include <mmreg.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <avrt.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "nutwasapi.h"
+
+/*
+ * GUID は自前で持つ。`initguid.h` は include の順序に敏感で、
+ * 取り違えるとリンク時にしか分からない。**値を直接書く方が読みやすい。**
+ */
+static const CLSID NUT_CLSID_MMDeviceEnumerator =
+    {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
+static const IID NUT_IID_IMMDeviceEnumerator =
+    {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
+static const IID NUT_IID_IAudioClient =
+    {0x1CB9AD4C, 0xDBFA, 0x4C32, {0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2}};
+static const IID NUT_IID_IAudioRenderClient =
+    {0xF294ACFC, 0x3146, 0x4483, {0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2}};
+
+static const GUID NUT_SUBTYPE_PCM =
+    {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71}};
+static const GUID NUT_SUBTYPE_IEEE_FLOAT =
+    {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71}};
+
+static const PROPERTYKEY NUT_PKEY_Device_FriendlyName =
+    {{0xA45C254E, 0xDF1C, 0x4EFD, {0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0}}, 14};
+
+struct nut_wasapi {
+    IMMDevice* device;
+    IAudioClient* client;
+    IAudioRenderClient* render;
+    HANDLE event;
+    HANDLE thread;
+
+    nut_wasapi_fill fill;
+    void* userData;
+
+    nut_wasapi_format format;
+    /* 機器へ渡す入れ物の幅。24bit 詰めなら 24、24-in-32 なら 32。 */
+    int containerBits;
+
+    /* f32 で受け取ってから機器の形式へ写すための作業領域。 */
+    float* scratch;
+
+    volatile LONG running;
+    char name[256];
+};
+
+/* ---- 形式の候補 ------------------------------------------------------- */
+
+/*
+ * 要求レートのまま、**情報が落ちない順**に試す。
+ *
+ * 32bit float と 32bit 整数が最優先。24bit 音源はどちらでも完全に収まる。
+ * 24bit（3バイト詰め）、24-in-32 と続き、**16bit は最後**。
+ * 16bit へ落とすとハイレゾの下位 8bit が消えるので、これが選ばれた時点で
+ * ビットパーフェクトではない（呼び出し側が bits を見て判断できる）。
+ */
+static void nut_fill_format(WAVEFORMATEXTENSIBLE* wf, int sampleRate, int channels,
+                            int containerBits, int validBits, int isFloat)
+{
+    memset(wf, 0, sizeof(*wf));
+    wf->Format.wFormatTag      = WAVE_FORMAT_EXTENSIBLE;
+    wf->Format.nChannels       = (WORD)channels;
+    wf->Format.nSamplesPerSec  = (DWORD)sampleRate;
+    wf->Format.wBitsPerSample  = (WORD)containerBits;
+    wf->Format.nBlockAlign     = (WORD)(channels * containerBits / 8);
+    wf->Format.nAvgBytesPerSec = (DWORD)sampleRate * wf->Format.nBlockAlign;
+    wf->Format.cbSize          = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+
+    wf->Samples.wValidBitsPerSample = (WORD)validBits;
+    wf->dwChannelMask = (channels == 1) ? SPEAKER_FRONT_CENTER
+                                        : (SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT);
+    wf->SubFormat = isFloat ? NUT_SUBTYPE_IEEE_FLOAT : NUT_SUBTYPE_PCM;
+}
+
+typedef struct {
+    int containerBits;
+    int validBits;
+    int isFloat;
+} nut_format_candidate;
+
+static const nut_format_candidate NUT_CANDIDATES[] = {
+    {32, 32, 1}, /* float32。DSP がそのまま渡せる */
+    {32, 32, 0}, /* 32bit 整数 */
+    {32, 24, 0}, /* 24-in-32 */
+    {24, 24, 0}, /* 24bit 詰め */
+    {16, 16, 0}, /* ここが選ばれたら BP ではない */
+};
+
+#define NUT_CANDIDATE_COUNT (sizeof(NUT_CANDIDATES) / sizeof(NUT_CANDIDATES[0]))
+
+/* ---- f32 から機器の形式へ --------------------------------------------- */
+
+/*
+ * **2^(n-1) 倍して丸めずに切り出す。**
+ *
+ * デコーダは整数標本を `x / 2^(n-1)` で f32 にしている（miniaudio の
+ * `ma_pcm_s24_to_f32` 等）。同じ係数を掛け戻せば元の整数がそのまま戻る。
+ * 別の係数（2^(n-1) - 1）を使うと1未満の誤差が乗り、ビットパーフェクトが崩れる。
+ */
+static LONG nut_scale(float sample, double scale, LONG minimum, LONG maximum)
+{
+    double scaled = (double)sample * scale;
+    if (scaled >= (double)maximum) {
+        return maximum;
+    }
+    if (scaled <= (double)minimum) {
+        return minimum;
+    }
+    return (LONG)scaled;
+}
+
+static void nut_convert(const float* source, BYTE* destination, UINT32 sampleCount,
+                        int containerBits, int isFloat)
+{
+    UINT32 i;
+
+    if (isFloat) {
+        memcpy(destination, source, (size_t)sampleCount * sizeof(float));
+        return;
+    }
+
+    if (containerBits == 32) {
+        LONG* out = (LONG*)destination;
+        for (i = 0; i < sampleCount; ++i) {
+            out[i] = nut_scale(source[i], 2147483648.0, -2147483647L - 1, 2147483647L);
+        }
+        return;
+    }
+
+    if (containerBits == 24) {
+        for (i = 0; i < sampleCount; ++i) {
+            LONG value = nut_scale(source[i], 8388608.0, -8388608L, 8388607L);
+            destination[i * 3 + 0] = (BYTE)(value & 0xFF);
+            destination[i * 3 + 1] = (BYTE)((value >> 8) & 0xFF);
+            destination[i * 3 + 2] = (BYTE)((value >> 16) & 0xFF);
+        }
+        return;
+    }
+
+    {
+        short* out = (short*)destination;
+        for (i = 0; i < sampleCount; ++i) {
+            out[i] = (short)nut_scale(source[i], 32768.0, -32768L, 32767L);
+        }
+    }
+}
+
+/* ---- 再生スレッド ----------------------------------------------------- */
+
+/*
+ * **ここがリアルタイムスレッド。** 割り当てもロックも JVM 呼び出しもしない。
+ * 取りに行くのは呼び出し側のリングバッファだけ（nutaudio.c）。
+ */
+static DWORD WINAPI nut_render_thread(LPVOID parameter)
+{
+    nut_wasapi* wasapi = (nut_wasapi*)parameter;
+    DWORD taskIndex = 0;
+    HANDLE task;
+
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+
+    /* 音声用の優先度をもらう。無くても鳴るが、取れるなら取る。 */
+    task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+
+    while (InterlockedCompareExchange(&wasapi->running, 1, 1) == 1) {
+        BYTE* buffer = NULL;
+        UINT32 frames = (UINT32)wasapi->format.bufferFrames;
+
+        if (WaitForSingleObject(wasapi->event, 2000) != WAIT_OBJECT_0) {
+            continue;
+        }
+        if (InterlockedCompareExchange(&wasapi->running, 1, 1) != 1) {
+            break;
+        }
+        if (FAILED(IAudioRenderClient_GetBuffer(wasapi->render, frames, &buffer))) {
+            continue;
+        }
+
+        wasapi->fill(wasapi->userData, wasapi->scratch, (int)frames);
+        nut_convert(wasapi->scratch, buffer,
+                    frames * (UINT32)wasapi->format.channels,
+                    wasapi->containerBits, wasapi->format.isFloat);
+
+        IAudioRenderClient_ReleaseBuffer(wasapi->render, frames, 0);
+    }
+
+    if (task != NULL) {
+        AvRevertMmThreadCharacteristics(task);
+    }
+    CoUninitialize();
+    return 0;
+}
+
+/* ---- 開く ------------------------------------------------------------- */
+
+static void nut_read_name(nut_wasapi* wasapi)
+{
+    IPropertyStore* store = NULL;
+    PROPVARIANT value;
+
+    wasapi->name[0] = '\0';
+    if (FAILED(IMMDevice_OpenPropertyStore(wasapi->device, STGM_READ, &store))) {
+        return;
+    }
+
+    PropVariantInit(&value);
+    if (SUCCEEDED(IPropertyStore_GetValue(store, &NUT_PKEY_Device_FriendlyName, &value)) &&
+        value.vt == VT_LPWSTR) {
+        WideCharToMultiByte(CP_UTF8, 0, value.pwszVal, -1,
+                            wasapi->name, (int)sizeof(wasapi->name), NULL, NULL);
+    }
+    PropVariantClear(&value);
+    IPropertyStore_Release(store);
+}
+
+/* 要求レートのまま扱える形式を探す。見つからなければ 0。 */
+static int nut_choose_format(IAudioClient* client, int sampleRate, int channels,
+                             WAVEFORMATEXTENSIBLE* chosen, nut_format_candidate* used)
+{
+    size_t i;
+
+    for (i = 0; i < NUT_CANDIDATE_COUNT; ++i) {
+        WAVEFORMATEXTENSIBLE wf;
+        nut_fill_format(&wf, sampleRate, channels,
+                        NUT_CANDIDATES[i].containerBits,
+                        NUT_CANDIDATES[i].validBits,
+                        NUT_CANDIDATES[i].isFloat);
+
+        /* **排他モードで聞く。** 共有モードで通っても意味が無い。 */
+        if (IAudioClient_IsFormatSupported(client, AUDCLNT_SHAREMODE_EXCLUSIVE,
+                                           (const WAVEFORMATEX*)&wf, NULL) == S_OK) {
+            *chosen = wf;
+            *used = NUT_CANDIDATES[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/*
+ * 初期化する。**バッファ長が合わないと言われたら、言われた長さで開き直す。**
+ * `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` は排他モードでよく出る。
+ */
+static HRESULT nut_initialize(nut_wasapi* wasapi, IMMDevice* device,
+                              const WAVEFORMATEXTENSIBLE* format,
+                              REFERENCE_TIME period)
+{
+    HRESULT hr = IAudioClient_Initialize(wasapi->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
+                                         AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                         period, period,
+                                         (const WAVEFORMATEX*)format, NULL);
+    if (hr != AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
+        return hr;
+    }
+
+    {
+        UINT32 aligned = 0;
+        REFERENCE_TIME adjusted;
+
+        if (FAILED(IAudioClient_GetBufferSize(wasapi->client, &aligned)) || aligned == 0) {
+            return hr;
+        }
+        adjusted = (REFERENCE_TIME)((10000.0 * 1000 / format->Format.nSamplesPerSec * aligned) + 0.5);
+
+        /* 一度捨てて作り直す。同じ client は初期化し直せない。 */
+        IAudioClient_Release(wasapi->client);
+        wasapi->client = NULL;
+        if (FAILED(IMMDevice_Activate(device, &NUT_IID_IAudioClient, CLSCTX_ALL, NULL,
+                                      (void**)&wasapi->client))) {
+            return hr;
+        }
+        return IAudioClient_Initialize(wasapi->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
+                                       AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                       adjusted, adjusted,
+                                       (const WAVEFORMATEX*)format, NULL);
+    }
+}
+
+nut_wasapi* nut_wasapi_open(const wchar_t* utf16DeviceId,
+                            int sampleRate, int channels,
+                            nut_wasapi_fill fill, void* userData,
+                            nut_wasapi_format* outFormat)
+{
+    nut_wasapi* wasapi;
+    IMMDeviceEnumerator* enumerator = NULL;
+    WAVEFORMATEXTENSIBLE format;
+    nut_format_candidate candidate;
+    REFERENCE_TIME defaultPeriod = 0;
+    REFERENCE_TIME minimumPeriod = 0;
+    UINT32 bufferFrames = 0;
+    HRESULT hr;
+
+    if (fill == NULL || sampleRate <= 0 || channels <= 0) {
+        return NULL;
+    }
+
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+
+    wasapi = (nut_wasapi*)calloc(1, sizeof(nut_wasapi));
+    if (wasapi == NULL) {
+        return NULL;
+    }
+    wasapi->fill = fill;
+    wasapi->userData = userData;
+
+    if (FAILED(CoCreateInstance(&NUT_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
+                                &NUT_IID_IMMDeviceEnumerator, (void**)&enumerator))) {
+        free(wasapi);
+        return NULL;
+    }
+
+    hr = (utf16DeviceId != NULL && utf16DeviceId[0] != L'\0')
+             ? IMMDeviceEnumerator_GetDevice(enumerator, utf16DeviceId, &wasapi->device)
+             : IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole,
+                                                           &wasapi->device);
+    IMMDeviceEnumerator_Release(enumerator);
+    if (FAILED(hr)) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    if (FAILED(IMMDevice_Activate(wasapi->device, &NUT_IID_IAudioClient, CLSCTX_ALL, NULL,
+                                  (void**)&wasapi->client))) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    /* **要求レートのまま扱える形式が無ければ、ここで諦める。** */
+    if (!nut_choose_format(wasapi->client, sampleRate, channels, &format, &candidate)) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    IAudioClient_GetDevicePeriod(wasapi->client, &defaultPeriod, &minimumPeriod);
+    if (FAILED(nut_initialize(wasapi, wasapi->device, &format, defaultPeriod))) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    if (FAILED(IAudioClient_GetBufferSize(wasapi->client, &bufferFrames)) || bufferFrames == 0) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    wasapi->event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (wasapi->event == NULL ||
+        FAILED(IAudioClient_SetEventHandle(wasapi->client, wasapi->event)) ||
+        FAILED(IAudioClient_GetService(wasapi->client, &NUT_IID_IAudioRenderClient,
+                                       (void**)&wasapi->render))) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    wasapi->format.sampleRate   = sampleRate;
+    wasapi->format.channels     = channels;
+    wasapi->format.bits         = candidate.validBits;
+    wasapi->format.isFloat      = candidate.isFloat;
+    wasapi->format.bufferFrames = (int)bufferFrames;
+    wasapi->containerBits       = candidate.containerBits;
+
+    wasapi->scratch = (float*)malloc((size_t)bufferFrames * channels * sizeof(float));
+    if (wasapi->scratch == NULL) {
+        nut_wasapi_close(wasapi);
+        return NULL;
+    }
+
+    nut_read_name(wasapi);
+
+    if (outFormat != NULL) {
+        *outFormat = wasapi->format;
+    }
+    return wasapi;
+}
+
+int nut_wasapi_start(nut_wasapi* wasapi)
+{
+    if (wasapi == NULL || wasapi->thread != NULL) {
+        return 0;
+    }
+
+    InterlockedExchange(&wasapi->running, 1);
+    wasapi->thread = CreateThread(NULL, 0, nut_render_thread, wasapi, 0, NULL);
+    if (wasapi->thread == NULL) {
+        InterlockedExchange(&wasapi->running, 0);
+        return 0;
+    }
+
+    if (FAILED(IAudioClient_Start(wasapi->client))) {
+        InterlockedExchange(&wasapi->running, 0);
+        SetEvent(wasapi->event);
+        WaitForSingleObject(wasapi->thread, 2000);
+        CloseHandle(wasapi->thread);
+        wasapi->thread = NULL;
+        return 0;
+    }
+    return 1;
+}
+
+int nut_wasapi_device_name(nut_wasapi* wasapi, char* buffer, int bufferSize)
+{
+    size_t length;
+
+    if (wasapi == NULL || buffer == NULL || bufferSize <= 0) {
+        return 0;
+    }
+    length = strlen(wasapi->name);
+    if (length >= (size_t)bufferSize) {
+        length = (size_t)bufferSize - 1;
+    }
+    memcpy(buffer, wasapi->name, length);
+    buffer[length] = '\0';
+    return (int)length;
+}
+
+void nut_wasapi_close(nut_wasapi* wasapi)
+{
+    if (wasapi == NULL) {
+        return;
+    }
+
+    if (wasapi->thread != NULL) {
+        /* **先にスレッドを畳む。** 回っているうちに解放すると触りに行く。 */
+        InterlockedExchange(&wasapi->running, 0);
+        SetEvent(wasapi->event);
+        WaitForSingleObject(wasapi->thread, 2000);
+        CloseHandle(wasapi->thread);
+        wasapi->thread = NULL;
+    }
+    if (wasapi->client != NULL) {
+        IAudioClient_Stop(wasapi->client);
+    }
+    if (wasapi->render != NULL) {
+        IAudioRenderClient_Release(wasapi->render);
+    }
+    if (wasapi->client != NULL) {
+        IAudioClient_Release(wasapi->client);
+    }
+    if (wasapi->device != NULL) {
+        IMMDevice_Release(wasapi->device);
+    }
+    if (wasapi->event != NULL) {
+        CloseHandle(wasapi->event);
+    }
+    free(wasapi->scratch);
+    free(wasapi);
+}

@@ -3,12 +3,16 @@ package com.mixednuts.nutplayer.desktop.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -22,9 +26,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.desktop.audio.AudioDevice
+import com.mixednuts.nutplayer.desktop.audio.OutputControl
+import com.mixednuts.nutplayer.desktop.audio.OutputSettings
+import com.mixednuts.nutplayer.desktop.audio.OutputStatus
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
+import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
 
@@ -39,7 +51,9 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackState
 fun PlayerBar(
     controller: PlaybackController,
     volumeControl: VolumeControl,
+    outputControl: OutputControl,
     onVolumeSettled: () -> Unit,
+    onSelectOutput: (OutputSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsState()
@@ -84,15 +98,191 @@ fun PlayerBar(
             TransportButton(mode.label, enabled = true, onClick = { controller.setMode(mode.next()) })
         }
 
-        SeekBar(state = state, durationSeconds = track?.durationSeconds ?: 0.0, controller = controller)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SeekBar(
+                state = state,
+                durationSeconds = track?.durationSeconds ?: 0.0,
+                controller = controller,
+                modifier = Modifier.weight(1f),
+            )
+            // **出力まわりは右端にまとめる**（docs/adr/0049 決定5）。
+            OutputCluster(control = outputControl, onSelect = onSelectOutput, track = track)
+        }
     }
 }
+
+/**
+ * 出力まわり（docs/adr/0049）。**機器・方式・実際の形式を右端にまとめる。**
+ *
+ * TuneBrowser が右下に出しているのと同じ並び。散らすと、
+ * 「いま何で出ているか」を知るのに目が何度も往復する。
+ */
+@Composable
+private fun OutputCluster(
+    control: OutputControl,
+    onSelect: (OutputSettings) -> Unit,
+    track: Track?,
+) {
+    val settings by control.outputSettings.collectAsState()
+    val status by control.outputStatus.collectAsState()
+    val devices by control.devices.collectAsState()
+    val error by control.outputError.collectAsState()
+
+    // 開いている間だけ持てばよい値なので Composable に閉じる（docs/06 §1.2）。
+    var showingDevices by remember { mutableStateOf(false) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 260.dp).padding(end = 8.dp),
+            )
+        }
+
+        FormatReadout(status = status, track = track)
+
+        /*
+         * 共有 ⇄ 排他。共有 BP は未実装（docs/adr/0035）。
+         *
+         * **点けるのは「本当にビットパーフェクトのとき」だけ**（docs/adr/0049）。
+         * 排他で開けたことは根拠にならない。要求と違うレートで開かれることがある。
+         */
+        val requested = settings.mode.isBitPerfect
+        val achieved = track?.quality?.let {
+            status?.isBitPerfectFor(it.sampleRateHz, it.bitDepth)
+        } ?: false
+
+        Badge(
+            label = if (requested && !achieved && status != null) "Bit P?" else "Bit P",
+            active = achieved,
+            onClick = {
+                onSelect(
+                    settings.copy(
+                        mode = if (requested) AudioOutputMode.Shared else AudioOutputMode.ExclusiveBitPerfect,
+                    ),
+                )
+            },
+        )
+
+        Box {
+            Badge(
+                label = status?.deviceName ?: currentDeviceLabel(settings, devices),
+                active = false,
+                maxWidth = 220.dp,
+                onClick = {
+                    // 抜き差しで変わる。**開くたびに数え直す。**
+                    control.refreshDevices()
+                    showingDevices = true
+                },
+            )
+            DropdownMenu(expanded = showingDevices, onDismissRequest = { showingDevices = false }) {
+                devices.forEach { device ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (device.isDefault && device.id.isNotEmpty()) {
+                                    "${device.name}（既定）"
+                                } else {
+                                    device.name
+                                },
+                            )
+                        },
+                        onClick = {
+                            onSelect(settings.copy(deviceId = device.id))
+                            showingDevices = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 音源と機器の形式（docs/adr/0049 決定4）。
+ *
+ * **要求と結果を並べる。** 共有モードでは Windows のミキサーが形式を決めるので、
+ * 音源のレートがそのまま出ているとは限らない。一致していれば `=`、違えば `→`。
+ */
+@Composable
+private fun FormatReadout(status: OutputStatus?, track: Track?) {
+    if (status == null) {
+        Text(
+            text = "—",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        return
+    }
+
+    val source = track?.quality
+    val sourceText = source?.let {
+        "${formatKhz(it.sampleRateHz)}/${it.bitDepth?.let { bits -> "${bits}bit" } ?: "-"}"
+    }
+    val deviceText = "${formatKhz(status.nativeSampleRateHz)}/${status.nativeBitDepth}bit"
+
+    Text(
+        text = listOfNotNull(sourceText, deviceText).joinToString(if (status.isPassthrough) " = " else " → "),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (status.isPassthrough) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            // 変換が挟まっている。**ビットパーフェクトではない**ことを黙らせない。
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1,
+        modifier = Modifier.padding(horizontal = 8.dp),
+    )
+}
+
+@Composable
+private fun Badge(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    maxWidth: Dp = Dp.Unspecified,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (active) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .let { if (maxWidth == Dp.Unspecified) it else it.widthIn(max = maxWidth) }
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/** まだ何も開いていないときに出す名前。 */
+private fun currentDeviceLabel(settings: OutputSettings, devices: List<AudioDevice>): String =
+    devices.firstOrNull { it.id == settings.deviceId }?.name
+        ?: if (settings.deviceId.isEmpty()) AudioDevice.FollowSystem.name else "選択中の機器"
+
+private fun formatKhz(hz: Int): String =
+    if (hz % 1000 == 0) "${hz / 1000}kHz" else "%.1fkHz".format(hz / 1000.0)
 
 @Composable
 private fun SeekBar(
     state: PlaybackState,
     durationSeconds: Double,
     controller: PlaybackController,
+    modifier: Modifier = Modifier,
 ) {
     val durationMs = (durationSeconds * 1000).toLong().coerceAtLeast(1L)
     val positionMs = state.positionMsOrZero()
@@ -104,7 +294,7 @@ private fun SeekBar(
      */
     var dragging by remember { mutableStateOf<Float?>(null) }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = formatTime(dragging?.let { (it * durationMs).toLong() } ?: positionMs),
             style = MaterialTheme.typography.bodySmall,

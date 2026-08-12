@@ -37,7 +37,38 @@ extern "C" {
 typedef struct nut_output  nut_output;
 typedef struct nut_decoder nut_decoder;
 
+/* ---- デバイスの列挙 --------------------------------------------------- */
+
+/*
+ * 再生デバイスを数え直す。数を返す（docs/adr/0049）。
+ *
+ * **これを呼ばないと以降の照会は空を返す。** 機器の抜き差しで変わるので、
+ * 一覧を出すたびに呼ぶ。
+ */
+NUT_API int nut_devices_refresh(void);
+
+/* 表示名を UTF-8 で書き込む。書いた長さ（終端を含まない）を返す。 */
+NUT_API int nut_device_name(int index, char* buffer, int bufferSize);
+
+/*
+ * 識別子を UTF-8 で書き込む。**設定に保存して次の起動で引き当てるためのもの。**
+ *
+ * 並び順は機器の抜き差しで変わるので、添字を保存しても意味を成さない。
+ */
+NUT_API int nut_device_id(int index, char* buffer, int bufferSize);
+
+/* 既定のデバイスなら 1。 */
+NUT_API int nut_device_is_default(int index);
+
 /* ---- 出力デバイス ---------------------------------------------------- */
+
+/*
+ * 識別子を指定して開く（docs/adr/0049）。
+ * utf8DeviceId が NULL・空・見つからない場合は**既定のデバイス**を開く。
+ */
+NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
+                                           int sampleRate, int channels,
+                                           int shareMode, int bufferFrames);
 
 /*
  * 再生デバイスを開いて回し始める。失敗したら NULL。
@@ -70,6 +101,18 @@ NUT_API int nut_output_channels(nut_output* output);
 
 /* デバイス名を UTF-8 で書き込む。書いた長さ（終端を含まない）を返す。 */
 NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferSize);
+
+/*
+ * **機器が実際に受け取っている形式**（docs/adr/0049）。
+ *
+ * 共有モードでは Windows のミキサーが決めるので、要求した値とは限らない。
+ * ビットパーフェクトを謳うなら、ここが音源と一致していることが根拠になる。
+ */
+NUT_API int nut_output_native_sample_rate(nut_output* output);
+NUT_API int nut_output_native_bits(nut_output* output);
+
+/* 排他モードで開けたなら 1。要求どおりに開けたかを確かめる。 */
+NUT_API int nut_output_is_exclusive(nut_output* output);
 
 /*
  * 音量を 0.0〜1.0 で指定する（docs/adr/0048）。

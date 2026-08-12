@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.desktop.data
 
+import com.mixednuts.nutplayer.desktop.audio.OutputSettings
+import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.network.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +45,28 @@ class DesktopSettingsStore(
         update(_settings.value.copy(playbackVolume = volume.value))
     }
 
+    /**
+     * 前回選んだ出力（docs/adr/0049）。
+     *
+     * **機器が見つからなければ既定へ落ちる**（引き当ては C 側が識別子で行う）。
+     * 未知の方式名も既定へ落とす。設定ファイルを手で書き換えても壊れないように。
+     */
+    val outputSettings: OutputSettings
+        get() = OutputSettings(
+            deviceId = _settings.value.outputDeviceId,
+            mode = AudioOutputMode.entries.firstOrNull { it.name == _settings.value.outputMode }
+                ?: AudioOutputMode.Shared,
+        )
+
+    fun setOutputSettings(settings: OutputSettings) {
+        update(
+            _settings.value.copy(
+                outputDeviceId = settings.deviceId,
+                outputMode = settings.mode.name,
+            ),
+        )
+    }
+
     fun setServerBaseUrl(url: String) {
         // 末尾のスラッシュはここで落とす。URL の組み立て側で毎回気にしたくない。
         update(_settings.value.copy(serverBaseUrl = url.trim().trimEnd('/')))
@@ -69,6 +93,10 @@ class DesktopSettingsStore(
         val audioCacheLimitBytes: Long = DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
         /** 0.0〜1.0。既定は原音そのまま。 */
         val playbackVolume: Float = 1f,
+        /** 空なら Windows の既定に追随する。 */
+        val outputDeviceId: String = "",
+        /** `AudioOutputMode` の名前。未知の値は既定へ落とす。 */
+        val outputMode: String = "",
     )
 
     companion object {

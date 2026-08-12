@@ -20,6 +20,16 @@ class WasapiAudioOutput private constructor(
     override val sampleRateHz: Int,
     override val channelCount: Int,
     override val deviceName: String,
+    /**
+     * **機器が実際に受け取っている形式**（docs/adr/0049）。
+     *
+     * 共有モードでは Windows のミキサーが決めるので、要求した値とは限らない。
+     * 音源と一致していることが、ビットパーフェクトを謳える根拠になる。
+     */
+    val nativeSampleRateHz: Int,
+    val nativeBitDepth: Int,
+    /** 排他モードで開けたか。**要求どおりに開けたとは限らない。** */
+    val isExclusive: Boolean,
 ) : AudioOutput {
 
     /**
@@ -110,6 +120,7 @@ class WasapiAudioOutput private constructor(
             sampleRateHz: Int,
             channelCount: Int,
             mode: AudioOutputMode,
+            deviceId: String = "",
         ): WasapiAudioOutput? {
             val shareMode = if (mode == AudioOutputMode.ExclusiveBitPerfect) {
                 SHARE_EXCLUSIVE
@@ -119,11 +130,16 @@ class WasapiAudioOutput private constructor(
 
             val ringFrames = sampleRateHz * RING_MILLIS / 1000
 
-            val handle = NutAudioLibrary.outputOpen
-                .invokeExact(sampleRateHz, channelCount, shareMode, ringFrames) as MemorySegment
-            if (handle.address() == 0L) return null
-
             val arena = Arena.ofShared()
+            val idSegment = arena.allocateFrom(deviceId)
+
+            val handle = NutAudioLibrary.outputOpenDevice
+                .invokeExact(idSegment, sampleRateHz, channelCount, shareMode, ringFrames) as MemorySegment
+            if (handle.address() == 0L) {
+                arena.close()
+                return null
+            }
+
             val actualRate = NutAudioLibrary.outputSampleRate.invokeExact(handle) as Int
             val actualChannels = NutAudioLibrary.outputChannels.invokeExact(handle) as Int
 
@@ -150,6 +166,9 @@ class WasapiAudioOutput private constructor(
                 sampleRateHz = actualRate,
                 channelCount = actualChannels,
                 deviceName = deviceName,
+                nativeSampleRateHz = NutAudioLibrary.outputNativeSampleRate.invokeExact(handle) as Int,
+                nativeBitDepth = NutAudioLibrary.outputNativeBits.invokeExact(handle) as Int,
+                isExclusive = (NutAudioLibrary.outputIsExclusive.invokeExact(handle) as Int) != 0,
             )
         }
     }

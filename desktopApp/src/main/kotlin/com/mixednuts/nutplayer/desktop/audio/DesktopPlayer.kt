@@ -43,10 +43,10 @@ import kotlin.random.Random
 class DesktopPlayer(
     private val sources: AudioSourceFactory,
     private val effects: () -> EffectSettings = { EffectSettings.Default },
-    private val outputMode: () -> AudioOutputMode = { AudioOutputMode.Shared },
     private val random: Random = Random.Default,
     initialVolume: PlaybackVolume = PlaybackVolume.Full,
-) : PlaybackController, VolumeControl, AutoCloseable {
+    initialOutput: OutputSettings = OutputSettings.Default,
+) : PlaybackController, VolumeControl, OutputControl, AutoCloseable {
 
     private val commands = LinkedBlockingQueue<PlayerCommand>()
 
@@ -68,8 +68,25 @@ class DesktopPlayer(
     private val _volume = MutableStateFlow(initialVolume)
     override val volume: StateFlow<PlaybackVolume> = _volume.asStateFlow()
 
-    private val _isAdjustable = MutableStateFlow(!outputMode().isBitPerfect)
+    private val _isAdjustable = MutableStateFlow(!initialOutput.mode.isBitPerfect)
     override val isAdjustable: StateFlow<Boolean> = _isAdjustable.asStateFlow()
+
+    // ---- 出力の選択（docs/adr/0049） ----
+
+    private val _outputSettings = MutableStateFlow(initialOutput)
+    override val outputSettings: StateFlow<OutputSettings> = _outputSettings.asStateFlow()
+
+    private val _outputStatus = MutableStateFlow<OutputStatus?>(null)
+    override val outputStatus: StateFlow<OutputStatus?> = _outputStatus.asStateFlow()
+
+    private val _devices = MutableStateFlow<List<AudioDevice>>(emptyList())
+    override val devices: StateFlow<List<AudioDevice>> = _devices.asStateFlow()
+
+    private val _outputError = MutableStateFlow<String?>(null)
+    override val outputError: StateFlow<String?> = _outputError.asStateFlow()
+
+    /** いま効いている出力方式。開くときに毎回読む。 */
+    private fun outputMode(): AudioOutputMode = _outputSettings.value.mode
 
     /**
      * デーモンにしておく。ウィンドウを閉じたときに [close] が呼ばれなくても、
@@ -141,6 +158,21 @@ class DesktopPlayer(
         if (!_isAdjustable.value) return
         _volume.value = volume
         commands.put(PlayerCommand.SetVolume(volume))
+    }
+
+    /**
+     * 機器を数え直す（docs/adr/0049）。
+     *
+     * **再生スレッドを通さない。** 音声デバイスを開く仕事ではないので、
+     * 要求のキューに並べて待たせる理由が無い。
+     */
+    override fun refreshDevices() {
+        _devices.value = runCatching { AudioDevices.list() }.getOrElse { listOf(AudioDevice.FollowSystem) }
+    }
+
+    override fun selectOutput(settings: OutputSettings) {
+        if (settings == _outputSettings.value) return
+        commands.put(PlayerCommand.SetOutput(settings))
     }
 
     override suspend fun stopAndClear() {
@@ -301,6 +333,8 @@ class DesktopPlayer(
             engine.output?.setVolume(command.volume.forOutputMode(outputMode()))
             engine
         }
+
+        is PlayerCommand.SetOutput -> changeOutput(engine, command.settings)
 
         PlayerCommand.StopAndClear -> {
             release(engine)
@@ -519,11 +553,111 @@ class DesktopPlayer(
         if (keepTail) existing?.drain()
         existing?.close()
 
-        val mode = outputMode()
-        return WasapiAudioOutput.open(source.sampleRateHz, source.channelCount, mode)?.apply {
-            // **開き直したら音量を掛け直す。** C 側は新しいデバイスなので 1.0 から始まる。
-            setVolume(_volume.value.forOutputMode(mode))
+        // 音量の掛け直しと [outputStatus] の更新は openOutput が持つ。
+        return openOutput(source, _outputSettings.value)
+    }
+
+    /**
+     * 出す機器と方式を変える（docs/adr/0049）。
+     *
+     * 鳴っていなければ設定を置くだけ。鳴っていれば**位置を保ったまま開き直す。**
+     *
+     * **開けなかったら元へ戻す。** 排他モードは機器が形式を扱えなければ失敗する
+     * （docs/adr/0035 決定4）ので、黙って共有へ落ちるのではなく、
+     * 戻したうえで理由を出す。「ビットパーフェクトのつもりが実は違った」を作らない。
+     */
+    private fun changeOutput(engine: Engine, settings: OutputSettings): Engine {
+        val previous = _outputSettings.value
+        applyOutputSettings(settings)
+
+        val source = engine.source
+        val output = engine.output
+        if (source == null || output == null) {
+            // まだ何も開いていない。次に開くときに効く。
+            _outputError.value = null
+            return engine
         }
+
+        val playedFrames = (output.framesPlayed - engine.baseFrames).coerceAtLeast(0L)
+        output.close()
+
+        val opened = openOutput(source, settings)
+        if (opened != null) {
+            _outputError.value = null
+            return resume(engine, source, opened, playedFrames)
+        }
+
+        // 開けなかった。元の設定へ戻して開き直す。
+        applyOutputSettings(previous)
+        _outputError.value = "${describe(settings)}で開けませんでした（${describe(previous)}に戻しました）"
+
+        val restored = openOutput(source, previous)
+        if (restored == null) {
+            _state.value = PlaybackState.Failed(
+                track = engine.track ?: return engine.copy(output = null, pump = null, playing = false),
+                error = AppError.Unexpected("音声デバイスを開けない"),
+            )
+            _outputStatus.value = null
+            return engine.copy(output = null, pump = null, playing = false)
+        }
+        return resume(engine, source, restored, playedFrames)
+    }
+
+    /** 開き直した出力へ、元の位置から書き直す。 */
+    private fun resume(
+        engine: Engine,
+        source: AudioSource,
+        output: AudioOutput,
+        playedFrames: Long,
+    ): Engine {
+        val target = playedFrames.coerceAtMost(maxOf(source.totalFrames - 1, 0L))
+        source.seekToFrame(target)
+
+        val pump = AudioPump(source, output).apply { configure(effects(), outputMode()) }
+        return engine.copy(
+            output = output,
+            pump = pump,
+            // 新しいデバイスの framesPlayed は 0 から始まる。起点を置き直す。
+            baseFrames = output.framesPlayed - target,
+            lastPublishNanos = 0L,
+            tail = null,
+        )
+    }
+
+    /**
+     * 選択を反映する。
+     *
+     * 保持している音量はそのまま。**BP へ移っても値を書き換えない**（docs/adr/0048 決定5）。
+     * 掛けるときに [PlaybackVolume.forOutputMode] が落とすので、
+     * 共有へ戻したときに元の音量が返ってくる。
+     */
+    private fun applyOutputSettings(settings: OutputSettings) {
+        _outputSettings.value = settings
+        _isAdjustable.value = !settings.mode.isBitPerfect
+    }
+
+    private fun describe(settings: OutputSettings): String =
+        if (settings.mode.isBitPerfect) "排他（ビットパーフェクト）" else "共有"
+
+    /** 実際に開き、開けた形を [outputStatus] へ流す。 */
+    private fun openOutput(source: AudioSource, settings: OutputSettings): AudioOutput? {
+        val opened = WasapiAudioOutput.open(
+            sampleRateHz = source.sampleRateHz,
+            channelCount = source.channelCount,
+            mode = settings.mode,
+            deviceId = settings.deviceId,
+        )
+        _outputStatus.value = opened?.let {
+            OutputStatus(
+                deviceName = it.deviceName,
+                isExclusive = it.isExclusive,
+                streamSampleRateHz = it.sampleRateHz,
+                nativeSampleRateHz = it.nativeSampleRateHz,
+                nativeBitDepth = it.nativeBitDepth,
+            )
+        }
+        opened?.setVolume(_volume.value.forOutputMode(settings.mode))
+        return opened
     }
 
     private fun seek(engine: Engine, positionMs: Long): Engine {
@@ -624,6 +758,7 @@ class DesktopPlayer(
         discardPrefetch(engine.prefetch)
         engine.source?.close()
         engine.output?.close()
+        _outputStatus.value = null
     }
 
     /**

@@ -128,7 +128,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | 通信層の共有 | **完了**（→ [ADR-0038](adr/0038-share-the-network-layer.md)） |
 | `desktopApp` の骨組み（フェイクで一覧表示） | **完了**（→ [ADR-0039](adr/0039-build-the-desktop-shell-before-sharing-data.md)） |
 | **音声出力（miniaudio + FFM）** | **完了**（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)）。96kHz/24bit を落とさずに出せることを実測 |
-| 出力モード（共有 / 排他 BP） | **完了**（→ [ADR-0035](adr/0035-output-modes-and-bit-perfect.md)）。共有 BP のみ未実装 |
+| **出力モード（共有 / 排他 BP）** | **完了**（→ [ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md)）。排他は WASAPI を自前で書き、**44.1k/48k/96k とも BP 成立**。共有 BP は未実装 |
 | **実サーバとの疎通**（認証・同期） | **完了**（→ [ADR-0041](adr/0041-connect-desktop-to-the-real-server.md)）。1967 件を取得 |
 | **ライブラリを UI に出す（実データ）** | **完了**（→ [ADR-0042](adr/0042-show-the-real-library-and-stream-from-the-server.md)）。1967 曲 / 207 アルバム |
 | **ログイン画面** | **完了**（接続先の入力も兼ねる） |
@@ -138,6 +138,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限のみ。出力デバイス・効果は未着手 |
 | **アーティスト軸・フォルダ軸** | **完了**（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。`rel_path` は 1,967 件すべて揃っている |
 | **音量調整** | **完了**（→ [ADR-0048](adr/0048-adjust-volume-after-the-ring-buffer.md)）。**BP では原音そのまま**（[ADR-0035](adr/0035-output-modes-and-bit-perfect.md) 決定2） |
+| **出力先と方式の選択** | **完了**（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）。ここで**排他 BP が成立していないことが判明**し、[ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md) で直した |
 | `data/local`（Room）・`data/preference` の共有 | 未着手 |
 | **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
 | 効果（EQ / VEFX）の設定画面 | 未着手。DSP は動くが設定は既定値のまま |

@@ -193,6 +193,23 @@ tasks.register<JavaExec>("probeServer") {
 }
 
 /**
+ * 出力先の列挙と、開けるかどうかを確かめる（docs/adr/0049）。
+ *
+ *   ./gradlew :desktopApp:probeDevices
+ *
+ * **音は鳴らない。** 1フレームも書かないので、デバイスは回り始めないまま閉じる。
+ */
+tasks.register<JavaExec>("probeDevices") {
+    group = "verification"
+    description = "再生デバイスを列挙し、共有／排他で開けるかと実際の形式を確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.audio.OutputProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+    systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
+}
+
+/**
  * アーティストとフォルダの経路を実データで確かめる（docs/adr/0047）。
  *
  *   ./gradlew :desktopApp:probeLibrary

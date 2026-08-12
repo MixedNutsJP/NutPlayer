@@ -30,6 +30,9 @@ sealed interface PlayerCommand {
     /** 音量を変える（docs/adr/0048）。BP のときは 1.0 へ落として渡される。 */
     data class SetVolume(val volume: PlaybackVolume) : PlayerCommand
 
+    /** 出す機器と方式を変える（docs/adr/0049）。鳴っていれば開き直す。 */
+    data class SetOutput(val settings: OutputSettings) : PlayerCommand
+
     /** キューごと捨てる。ログアウトとアプリ終了で使う。 */
     data object StopAndClear : PlayerCommand
 

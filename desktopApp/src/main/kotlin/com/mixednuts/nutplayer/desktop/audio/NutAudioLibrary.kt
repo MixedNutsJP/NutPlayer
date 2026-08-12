@@ -69,8 +69,39 @@ object NutAudioLibrary {
 
     // ---- 出力デバイス ----
 
+    // ---- デバイスの列挙 ----
+
+    val devicesRefresh: MethodHandle =
+        handleOf("nut_devices_refresh", FunctionDescriptor.of(INT))
+
+    val deviceName: MethodHandle =
+        handleOf("nut_device_name", FunctionDescriptor.of(INT, INT, POINTER, INT))
+
+    val deviceId: MethodHandle =
+        handleOf("nut_device_id", FunctionDescriptor.of(INT, INT, POINTER, INT))
+
+    val deviceIsDefault: MethodHandle =
+        handleOf("nut_device_is_default", FunctionDescriptor.of(INT, INT))
+
+    // ---- 出力デバイス ----
+
+    val outputOpenDevice: MethodHandle =
+        handleOf(
+            "nut_output_open_device",
+            FunctionDescriptor.of(POINTER, POINTER, INT, INT, INT, INT),
+        )
+
     val outputOpen: MethodHandle =
         handleOf("nut_output_open", FunctionDescriptor.of(POINTER, INT, INT, INT, INT))
+
+    val outputNativeSampleRate: MethodHandle =
+        handleOf("nut_output_native_sample_rate", FunctionDescriptor.of(INT, POINTER))
+
+    val outputNativeBits: MethodHandle =
+        handleOf("nut_output_native_bits", FunctionDescriptor.of(INT, POINTER))
+
+    val outputIsExclusive: MethodHandle =
+        handleOf("nut_output_is_exclusive", FunctionDescriptor.of(INT, POINTER))
 
     val outputWrite: MethodHandle =
         handleOf("nut_output_write", FunctionDescriptor.of(INT, POINTER, POINTER, INT))

@@ -2,6 +2,8 @@ package com.mixednuts.nutplayer.desktop
 
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
+import com.mixednuts.nutplayer.desktop.audio.OutputControl
+import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
 import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
@@ -99,11 +101,21 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         sources = audioSources,
         // 起動のたびに全開へ戻さない（docs/adr/0048）。
         initialVolume = settings.playbackVolume,
+        // 前回選んだ機器と方式を引き継ぐ（docs/adr/0049）。
+        initialOutput = settings.outputSettings,
     )
 
     val controller: PlaybackController get() = player
 
     val volumeControl: VolumeControl get() = player
+
+    val outputControl: OutputControl get() = player
+
+    /** 選んだ出力を覚える（docs/adr/0049）。選んだ瞬間なので都度書いてよい。 */
+    fun selectOutput(output: OutputSettings) {
+        player.selectOutput(output)
+        settings.setOutputSettings(output)
+    }
 
     /**
      * 音量を覚える。**つまみを離したときに呼ぶ。**

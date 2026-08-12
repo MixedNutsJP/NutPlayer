@@ -1,8 +1,13 @@
 ﻿# nutaudio.dll をビルドする。
 #
 # CMake を持ち込まず、MSVC の cl.exe を直接叩く。
-# ソースは 1 ファイル（nutaudio.c が miniaudio.h を取り込む）なので、
-# ビルドシステムを1つ増やすほどの構成ではない。
+# ソースは 2 ファイルだけなので、ビルドシステムを1つ増やすほどの構成ではない。
+#
+#   nutaudio.c   miniaudio を取り込む（デコードと共有モード）
+#   nutwasapi.c  排他モードを自前で叩く（docs/adr/0050）
+#
+# **同じ翻訳単位にできない。** miniaudio は COM の宣言を自前で持っており、
+# 本物の mmdeviceapi.h / audioclient.h と衝突する。
 #
 #   pwsh native\build.ps1
 #
@@ -33,9 +38,9 @@ if (-not $vcvars) {
 # 末尾の円記号が直後の引用符を潰してしまう。
 $hereF = $here.Replace('\', '/')
 $outF = $out.Replace('\', '/')
-$cl = "cl.exe /nologo /utf-8 /O2 /MD /DNDEBUG /LD `"$hereF/nutaudio.c`" " +
+$cl = "cl.exe /nologo /utf-8 /O2 /MD /DNDEBUG /LD `"$hereF/nutaudio.c`" `"$hereF/nutwasapi.c`" " +
       "/I`"$hereF`" /Fe:`"$outF/nutaudio.dll`" /Fo:`"$outF/`" " +
-      "/link ole32.lib user32.lib advapi32.lib"
+      "/link ole32.lib user32.lib advapi32.lib avrt.lib"
 
 cmd.exe /c "call `"$vcvars`" >nul 2>&1 && $cl"
 if ($LASTEXITCODE -ne 0) { throw "ビルドに失敗した (exit $LASTEXITCODE)" }

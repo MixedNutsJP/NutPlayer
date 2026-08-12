@@ -144,9 +144,12 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 
 ```
 native/
-├── miniaudio.h   0.11.21 を版固定で同梱（ビルドにネットワークを要らなくする）
-├── nutaudio.h/.c C の薄い層。**リアルタイムスレッドをここに閉じる**
-└── build.ps1     MSVC で nutaudio.dll を作る
+├── miniaudio.h    0.11.21 を版固定で同梱（ビルドにネットワークを要らなくする）
+├── nutaudio.h/.c  C の薄い層。**リアルタイムスレッドをここに閉じる**
+│                  デコードと共有モードは miniaudio に委ねる
+├── nutwasapi.h/.c **排他モードの WASAPI を自前で叩く**（ADR-0050）
+│                  miniaudio を include しない。COM の宣言が衝突するため
+└── build.ps1      MSVC で nutaudio.dll を作る（2ファイル）
 ```
 
 実サーバのライブラリを出し、**落としながら鳴らす**ところまで動いている

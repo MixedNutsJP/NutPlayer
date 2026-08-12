@@ -13,6 +13,7 @@
 #include "miniaudio.h"
 
 #include "nutaudio.h"
+#include "nutwasapi.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -47,7 +48,133 @@ static wchar_t* nut_widen(const char* utf8)
     }
     return wide;
 }
+
+/* UTF-16 を UTF-8 へ。デバイスの識別子（WASAPI は wchar_t）を Kotlin へ渡すため。 */
+static int nut_narrow(const wchar_t* wide, char* buffer, int bufferSize)
+{
+    int written;
+
+    if (wide == NULL || buffer == NULL || bufferSize <= 0) {
+        return 0;
+    }
+    written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, buffer, bufferSize, NULL, NULL);
+    if (written <= 0) {
+        buffer[0] = '\0';
+        return 0;
+    }
+    return written - 1; /* 終端を含めない */
+}
 #endif
+
+/* ---- デバイスの列挙 --------------------------------------------------- */
+
+/*
+ * 列挙のための文脈（docs/adr/0049）。
+ *
+ * **1つを使い回す。** 数えるたびに作り直すと、そのたびに COM の初期化と
+ * 機器の走査が走る。miniaudio が返す一覧の寿命もこの文脈に紐づく。
+ */
+static ma_context g_context;
+static int g_contextReady = 0;
+static ma_device_info* g_playbackDevices = NULL;
+static ma_uint32 g_playbackCount = 0;
+
+static int nut_ensure_context(void)
+{
+    if (g_contextReady) {
+        return 1;
+    }
+    if (ma_context_init(NULL, 0, NULL, &g_context) != MA_SUCCESS) {
+        return 0;
+    }
+    g_contextReady = 1;
+    return 1;
+}
+
+NUT_API int nut_devices_refresh(void)
+{
+    if (!nut_ensure_context()) {
+        return 0;
+    }
+    if (ma_context_get_devices(&g_context, &g_playbackDevices, &g_playbackCount,
+                               NULL, NULL) != MA_SUCCESS) {
+        g_playbackDevices = NULL;
+        g_playbackCount = 0;
+        return 0;
+    }
+    return (int)g_playbackCount;
+}
+
+static ma_device_info* nut_device_at(int index)
+{
+    if (g_playbackDevices == NULL || index < 0 || (ma_uint32)index >= g_playbackCount) {
+        return NULL;
+    }
+    return &g_playbackDevices[index];
+}
+
+NUT_API int nut_device_name(int index, char* buffer, int bufferSize)
+{
+    ma_device_info* info = nut_device_at(index);
+    size_t length;
+
+    if (info == NULL || buffer == NULL || bufferSize <= 0) {
+        return 0;
+    }
+    length = strlen(info->name);
+    if (length >= (size_t)bufferSize) {
+        length = (size_t)bufferSize - 1;
+    }
+    memcpy(buffer, info->name, length);
+    buffer[length] = '\0';
+    return (int)length;
+}
+
+NUT_API int nut_device_id(int index, char* buffer, int bufferSize)
+{
+    ma_device_info* info = nut_device_at(index);
+
+    if (info == NULL || buffer == NULL || bufferSize <= 0) {
+        return 0;
+    }
+#if defined(_WIN32)
+    /* WASAPI の識別子はエンドポイントの文字列。**再起動しても変わらない。** */
+    return nut_narrow(info->id.wasapi, buffer, bufferSize);
+#else
+    buffer[0] = '\0';
+    return 0;
+#endif
+}
+
+NUT_API int nut_device_is_default(int index)
+{
+    ma_device_info* info = nut_device_at(index);
+    return (info != NULL && info->isDefault) ? 1 : 0;
+}
+
+/* 識別子から一覧の中の実体を引く。見つからなければ NULL（＝既定を開く）。 */
+static const ma_device_id* nut_find_device_id(const char* utf8DeviceId)
+{
+    char buffer[512];
+    ma_uint32 i;
+
+    if (utf8DeviceId == NULL || utf8DeviceId[0] == '\0') {
+        return NULL;
+    }
+    if (g_playbackDevices == NULL && nut_devices_refresh() <= 0) {
+        return NULL;
+    }
+
+    for (i = 0; i < g_playbackCount; ++i) {
+        if (nut_device_id((int)i, buffer, (int)sizeof(buffer)) <= 0) {
+            continue;
+        }
+        if (strcmp(buffer, utf8DeviceId) == 0) {
+            return &g_playbackDevices[i].id;
+        }
+    }
+    return NULL;
+}
 
 struct nut_output {
     ma_device device;
@@ -73,6 +200,15 @@ struct nut_output {
      */
     volatile float targetVolume;
     float currentVolume;
+    /*
+     * 排他モードのときだけ非 NULL（docs/adr/0050）。
+     *
+     * **miniaudio の排他モードは使わない。** 要求レートを見ずに
+     * Windows の「既定の形式」で開いてしまうため（docs/adr/0049 の実測）。
+     * 共有モードは miniaudio のままでよい（レートが素通りしている）。
+     */
+    nut_wasapi* exclusive;
+    nut_wasapi_format exclusiveFormat;
     /*
      * 回し始める前に溜めておくフレーム数。
      *
@@ -160,13 +296,14 @@ static void nut_apply_volume(nut_output* output, float* frames, ma_uint32 frameC
  * リアルタイムスレッド。**ここで割り当て・ロック・JVM 呼び出しをしない。**
  * リングバッファから吸い出して埋めるだけ。足りなければ無音で埋める。
  */
-static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
+/*
+ * リングバッファから frameCount ぶん埋める。**共有・排他のどちらからも通る。**
+ * 足りなければ無音で埋め、アンダーランとして数える。最後に音量を掛ける。
+ */
+static void nut_fill_frames(nut_output* output, float* pOutput, ma_uint32 frameCount)
 {
-    nut_output* output = (nut_output*)pDevice->pUserData;
-    float* dst = (float*)pOutput;
+    float* dst = pOutput;
     ma_uint32 remaining = frameCount;
-
-    (void)pInput;
 
     while (remaining > 0) {
         ma_uint32 acquired = remaining;
@@ -194,17 +331,41 @@ static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pIn
     }
 
     /* 最後に音量。**無音で埋めたぶんも含めて**通す（掛けても無音のままなので害はない）。 */
-    nut_apply_volume(output, (float*)pOutput, frameCount);
+    nut_apply_volume(output, pOutput, frameCount);
+}
+
+/* miniaudio（共有モード）のリアルタイムスレッド。 */
+static void nut_data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
+{
+    (void)pInput;
+    nut_fill_frames((nut_output*)pDevice->pUserData, (float*)pOutput, frameCount);
+}
+
+/* 排他モード（nutwasapi）の再生スレッドから呼ばれる。 */
+static void nut_wasapi_fill_frames(void* userData, float* interleaved, int frameCount)
+{
+    nut_fill_frames((nut_output*)userData, interleaved, (ma_uint32)frameCount);
 }
 
 NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode, int bufferFrames)
 {
+    return nut_output_open_device(NULL, sampleRate, channels, shareMode, bufferFrames);
+}
+
+NUT_API nut_output* nut_output_open_device(const char* utf8DeviceId,
+                                           int sampleRate, int channels,
+                                           int shareMode, int bufferFrames)
+{
     nut_output* output;
     ma_device_config config;
+    const ma_device_id* deviceId;
 
     if (sampleRate <= 0 || channels <= 0 || bufferFrames <= 0) {
         return NULL;
     }
+
+    /* 見つからなければ NULL のまま＝既定のデバイス。**黙って別の機器を開かない。** */
+    deviceId = nut_find_device_id(utf8DeviceId);
 
     output = (nut_output*)calloc(1, sizeof(nut_output));
     if (output == NULL) {
@@ -220,7 +381,45 @@ NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode,
         return NULL;
     }
 
+    /*
+     * **排他モードは miniaudio を通さない**（docs/adr/0050）。
+     * あちらは要求レートを見ずに Windows の「既定の形式」で開いてしまう。
+     */
+    if (shareMode == NUT_SHARE_EXCLUSIVE) {
+#if defined(_WIN32)
+        wchar_t* wideId = (utf8DeviceId == NULL || utf8DeviceId[0] == 0)
+                              ? NULL : nut_widen(utf8DeviceId);
+
+        output->exclusive = nut_wasapi_open(wideId, sampleRate, channels,
+                                            nut_wasapi_fill_frames, output,
+                                            &output->exclusiveFormat);
+        free(wideId);
+
+        if (output->exclusive == NULL) {
+            /* 要求どおりの形式で開けなかった。**共有へ落とさない。** */
+            ma_pcm_rb_uninit(&output->ring);
+            free(output);
+            return NULL;
+        }
+
+        /* 先詰めはデバイスのバッファ1本ぶんを基準にする（共有モードと同じ考え方）。 */
+        output->prerollFrames = (ma_uint32)output->exclusiveFormat.bufferFrames;
+        if (output->prerollFrames > (ma_uint32)bufferFrames / 2) {
+            output->prerollFrames = (ma_uint32)bufferFrames / 2;
+        }
+        if (output->prerollFrames == 0) {
+            output->prerollFrames = 1;
+        }
+        return output;
+#else
+        ma_pcm_rb_uninit(&output->ring);
+        free(output);
+        return NULL;
+#endif
+    }
+
     config = ma_device_config_init(ma_device_type_playback);
+    config.playback.pDeviceID = deviceId;
     config.playback.format    = ma_format_f32;
     config.playback.channels  = (ma_uint32)channels;
     config.playback.shareMode = (shareMode == NUT_SHARE_EXCLUSIVE)
@@ -230,7 +429,9 @@ NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode,
     config.dataCallback       = nut_data_callback;
     config.pUserData          = output;
 
-    if (ma_device_init(NULL, &config, &output->device) != MA_SUCCESS) {
+    /* 文脈は列挙と共有する。作り直すと COM の初期化が毎回走る。 */
+    if (ma_device_init(nut_ensure_context() ? &g_context : NULL,
+                       &config, &output->device) != MA_SUCCESS) {
         ma_pcm_rb_uninit(&output->ring);
         free(output);
         return NULL;
@@ -276,6 +477,12 @@ NUT_API nut_output* nut_output_open(int sampleRate, int channels, int shareMode,
 static void nut_start_if_needed(nut_output* output)
 {
     if (output->started) {
+        return;
+    }
+    if (output->exclusive != NULL) {
+        if (nut_wasapi_start(output->exclusive)) {
+            output->started = 1;
+        }
         return;
     }
     if (ma_device_start(&output->device) == MA_SUCCESS) {
@@ -335,12 +542,20 @@ NUT_API int nut_output_pending(nut_output* output)
 
 NUT_API int nut_output_sample_rate(nut_output* output)
 {
-    return (output == NULL) ? 0 : (int)output->device.sampleRate;
+    if (output == NULL) {
+        return 0;
+    }
+    return (output->exclusive != NULL) ? output->exclusiveFormat.sampleRate
+                                       : (int)output->device.sampleRate;
 }
 
 NUT_API int nut_output_channels(nut_output* output)
 {
-    return (output == NULL) ? 0 : (int)output->device.playback.channels;
+    if (output == NULL) {
+        return 0;
+    }
+    return (output->exclusive != NULL) ? output->exclusiveFormat.channels
+                                       : (int)output->device.playback.channels;
 }
 
 NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferSize)
@@ -349,6 +564,10 @@ NUT_API int nut_output_device_name(nut_output* output, char* buffer, int bufferS
 
     if (output == NULL || buffer == NULL || bufferSize <= 0) {
         return 0;
+    }
+
+    if (output->exclusive != NULL) {
+        return nut_wasapi_device_name(output->exclusive, buffer, bufferSize);
     }
 
     length = strlen(output->device.playback.name);
@@ -380,6 +599,33 @@ NUT_API float nut_output_volume(nut_output* output)
     return (output == NULL) ? 0.0f : output->targetVolume;
 }
 
+NUT_API int nut_output_native_sample_rate(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    /* 排他は要求どおりでしか開いていない（docs/adr/0050）。 */
+    return (output->exclusive != NULL) ? output->exclusiveFormat.sampleRate
+                                       : (int)output->device.playback.internalSampleRate;
+}
+
+NUT_API int nut_output_native_bits(nut_output* output)
+{
+    if (output == NULL) {
+        return 0;
+    }
+    if (output->exclusive != NULL) {
+        return output->exclusiveFormat.bits;
+    }
+    /* 機器へ実際に渡している形式。共有モードではミキサーが決める。 */
+    return (int)ma_get_bytes_per_sample(output->device.playback.internalFormat) * 8;
+}
+
+NUT_API int nut_output_is_exclusive(nut_output* output)
+{
+    return (output != NULL && output->exclusive != NULL) ? 1 : 0;
+}
+
 NUT_API long long nut_output_frames_played(nut_output* output)
 {
     return (output == NULL) ? 0 : output->framesPlayed;
@@ -407,7 +653,9 @@ NUT_API void nut_output_drain(nut_output* output)
      * 半端なバッファはそれ自体プチッと鳴る元でもある。
      */
     {
-        ma_uint32 period = output->device.playback.internalPeriodSizeInFrames;
+        ma_uint32 period = (output->exclusive != NULL)
+                               ? (ma_uint32)output->exclusiveFormat.bufferFrames
+                               : output->device.playback.internalPeriodSizeInFrames;
         ma_uint32 available = ma_pcm_rb_available_read(&output->ring);
 
         if (period > 0 && (available % period) != 0) {
@@ -466,8 +714,12 @@ NUT_API void nut_output_close(nut_output* output)
     if (output == NULL) {
         return;
     }
-    /* uninit がコールバックの終了を待つので、先にリングを壊さないこと。 */
-    ma_device_uninit(&output->device);
+    /* 畳むのがコールバックの終了を待つので、先にリングを壊さないこと。 */
+    if (output->exclusive != NULL) {
+        nut_wasapi_close(output->exclusive);
+    } else {
+        ma_device_uninit(&output->device);
+    }
     ma_pcm_rb_uninit(&output->ring);
     free(output);
 }
