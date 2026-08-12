@@ -398,6 +398,48 @@ powershell native/build.ps1                  # 先に nutaudio.dll を作る
 
 **アプリが起動していると止まる。** `nutaudio.dll` は起動中に置き換えられない。
 
+### サーバの置き場へ写す
+
+```powershell
+powershell scripts/publish-to-server.ps1 -Windows
+powershell scripts/publish-to-server.ps1 -Android
+powershell scripts/publish-to-server.ps1 -Windows -Android
+```
+
+置き場は `<配信ルート>/App/NutPlayer/{Windows,Android}`。
+版は build ファイルから読むので、**名前を手で打つ経路が無い。**
+
+| する | しない |
+|---|---|
+| sha256 を送る前と後で突き合わせる | **publish はしない**（利用者の操作） |
+| `.part` で送り、通ってから改名する | 同じ版の差し替え（`-Force` が要る） |
+| 既に同じものがあれば何もしない | debug の APK を置く |
+
+**中身が違う同じ版を黙って上書きしない。** 落とし済みの利用者は `sha256` で
+照合するので、バイトだけ変わると「壊れたファイル」として弾かれる
+（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。
+
+**置いただけでは公開されない。** `/api/v1/app/latest` が拾うのは publish の後
+（→ [04 §7](04-api-design.md)）。
+
+> **これは NutStream を触る唯一の script。** 「サーバは自分で操作しない」の例外として
+> 2026-08-13 に利用者が明示的に許可した。置き場へ写すだけで、設定にも DB にも触らない。
+
+### 手元で動かす（配布物ではない）
+
+```powershell
+powershell scripts/run-desktop.ps1                  # そのまま起動
+powershell scripts/run-desktop.ps1 -Music D:\music  # 手元のファイルを鳴らす経路で
+powershell scripts/run-desktop.ps1 -Rebuild         # DLL を作り直してから
+powershell scripts/run-desktop.ps1 -LogHttp         # 通信のログを出す（ボディは出ない）
+```
+
+`:desktopApp:run` を呼ぶだけだが、**DLL が無ければ作り**、
+**入れた版が起動していれば止める。** 設定と `session.json` を
+`%LOCALAPPDATA%\NutPlayer` で共有するので、同時に開くと後から閉じたほうが勝つ。
+
+**資格情報は引数で渡さない**（CLAUDE.md）。ログインは画面から行う。
+
 ### 必要な道具
 
 | | |
@@ -492,3 +534,4 @@ java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ic
 | 1.0.0 | 2026-08-12 | 最初の配布物。インストーラ 50.3 MB / 展開後 128 MB |
 | 1.1.0 | 2026-08-13 | EQ/VFX の面（ADR-0051）・共有 BP（ADR-0052）・オンライン更新（ADR-0054）。50.4 MB。**更新テストの土台**。1.0.0 とは中身が違うので、同じ番号で出さずに minor を上げた |
 | 1.2.0 | 2026-08-13 | プレイリスト（ADR-0055）。M3U の取り込みと書き出し・掴んでの並べ替え・アルバム／フォルダからの追加 |
+| 1.3.0 | 2026-08-13 | ログアウトと接続先の変更（ADR-0056）。**これまで入り直す手段が無かった。** 併せて画面の文言を直し、シャッフル／リピートをアイコンにした |
