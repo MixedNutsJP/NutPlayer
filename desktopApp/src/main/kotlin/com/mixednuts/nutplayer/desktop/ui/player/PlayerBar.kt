@@ -146,13 +146,15 @@ private fun OutputCluster(
         }
 
         /*
-         * **点けるのは「本当にビットパーフェクトのとき」だけ**（docs/adr/0049）。
+         * **「成立している」と言うのは本当にそうなっているときだけ**（docs/adr/0049）。
          * 開けたことは根拠にならない。成立しない理由は [FormatReadout] へ出す。
+         *
+         * [verdict] が null なら**判定の材料が無い**（鳴らしていない、
+         * あるいは曲の形式が分からない）。不成立と混同しない。
          */
         val transport = OutputTransport.of(settings.mode)
         val requested = settings.mode.isBitPerfect
         val verdict = track?.quality?.let { status?.verdictFor(it.sampleRateHz, it.bitDepth) }
-        val achieved = verdict is BitPerfectVerdict.Achieved
 
         FormatReadout(
             status = status,
@@ -171,7 +173,7 @@ private fun OutputCluster(
         OutputTransport.entries.forEach { option ->
             Badge(
                 label = option.label,
-                active = option == transport,
+                tone = if (option == transport) BadgeTone.ON else BadgeTone.OFF,
                 onClick = {
                     // BP の入切は持ち越す。**経路を選び直しただけで音が変わらない。**
                     onSelect(settings.copy(mode = option.modeFor(settings.mode.isBitPerfect)))
@@ -182,10 +184,15 @@ private fun OutputCluster(
         /*
          * 共有のまま BP を点けられる。点けても機器は占有せず、共有モードで動く。
          * **排他は常に BP** なので、そちらでは押せないように見せる。
+         *
+         * **点いているかは「頼んだか」で決まる**（docs/adr/0052 決定4 の追記）。
+         * 成立したかどうかは色と `?` で分ける。成立で点灯を兼ねると、
+         * 何も鳴らしていない間ずっと消灯し、切っているように見える。
          */
+        val bitPerfect = BitPerfectState.of(requested, verdict)
         Badge(
-            label = if (requested && !achieved && status != null) "Bit P?" else "Bit P",
-            active = achieved,
+            label = bitPerfect.label,
+            tone = bitPerfect.tone,
             enabled = transport.canToggleBitPerfect,
             onClick = {
                 onSelect(settings.copy(mode = OutputTransport.toggleBitPerfect(settings.mode)))
@@ -195,7 +202,8 @@ private fun OutputCluster(
         Box {
             Badge(
                 label = status?.deviceName ?: currentDeviceLabel(settings, devices),
-                active = false,
+                // 機器の名前は状態ではなく**押し先**。点灯の意味を持たせない。
+                tone = BadgeTone.OFF,
                 maxWidth = 220.dp,
                 onClick = {
                     // 抜き差しで変わる。**開くたびに数え直す。**
@@ -302,28 +310,35 @@ private fun FormatReadout(
 @Composable
 private fun Badge(
     label: String,
-    active: Boolean,
+    tone: BadgeTone,
     onClick: () -> Unit,
     maxWidth: Dp = Dp.Unspecified,
     enabled: Boolean = true,
 ) {
+    val background = when (tone) {
+        BadgeTone.ON -> MaterialTheme.colorScheme.primary
+        // **点いているが言い切れない。** 消灯と混同されない程度に控えめな色。
+        BadgeTone.UNCERTAIN -> MaterialTheme.colorScheme.secondaryContainer
+        BadgeTone.OFF -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val foreground = when (tone) {
+        BadgeTone.ON -> MaterialTheme.colorScheme.onPrimary
+        BadgeTone.UNCERTAIN -> MaterialTheme.colorScheme.onSecondaryContainer
+        BadgeTone.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Text(
         text = label,
         style = MaterialTheme.typography.bodySmall,
-        color = when {
-            active -> MaterialTheme.colorScheme.onPrimary
-            enabled -> MaterialTheme.colorScheme.onSurfaceVariant
-            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        },
+        // 押せないものは押せないように見せる（docs/adr/0052 決定6）。
+        color = if (enabled) foreground else foreground.copy(alpha = 0.5f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .padding(start = 6.dp)
             .let { if (maxWidth == Dp.Unspecified) it else it.widthIn(max = maxWidth) }
             .clip(RoundedCornerShape(4.dp))
-            .background(
-                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-            )
+            .background(background)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     )
