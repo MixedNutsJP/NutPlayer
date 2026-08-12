@@ -2,6 +2,8 @@ package com.mixednuts.nutplayer.ui.screen.serversetup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mixednuts.nutplayer.domain.network.ServerUrlCheck
+import com.mixednuts.nutplayer.domain.network.ServerUrlInput
 import com.mixednuts.nutplayer.domain.repository.AppSettings
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
@@ -47,11 +49,15 @@ class ServerSetupViewModel @Inject constructor(
     }
 
     fun submit() {
-        val candidate = uiState.value.url.trim().trimEnd('/')
-        val message = validate(candidate)
-        if (message != null) {
-            uiState.update { it.copy(status = ServerSetupStatus.Invalid(message)) }
-            return
+        // 整え方も断り方も `shared` に置く。Windows の設定の面と同じ規則にするため
+        // （docs/adr/0056）。
+        val candidate = when (val check = ServerUrlInput(uiState.value.url).check()) {
+            is ServerUrlCheck.Rejected -> {
+                uiState.update { it.copy(status = ServerSetupStatus.Invalid(check.reason)) }
+                return
+            }
+
+            is ServerUrlCheck.Accepted -> check.url
         }
         viewModelScope.launch {
             uiState.update { it.copy(status = ServerSetupStatus.Saving) }
@@ -68,13 +74,5 @@ class ServerSetupViewModel @Inject constructor(
             // 疎通確認はログインで行う。ここで叩ける未認証のエンドポイントが無いため。
             uiState.update { it.copy(url = candidate, status = ServerSetupStatus.Configured) }
         }
-    }
-
-    private fun validate(value: String): String? = when {
-        value.isBlank() -> "URL を入力してください。"
-        !value.startsWith("http://") && !value.startsWith("https://") ->
-            "http:// または https:// で始まる URL を入力してください。"
-        value.length <= "https://".length -> "ホスト名が入力されていません。"
-        else -> null
     }
 }

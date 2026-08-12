@@ -114,7 +114,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 ├── data/
 │   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
 │   ├── DesktopSettingsStore       接続先とキャッシュ上限。ServerUrlProvider の実装
-│   ├── AudioCacheSettings         設定画面が触る範囲だけの口（ADR-0046）
+│   ├── EditableSettings           設定の面が読み書きする口（ADR-0046・0056）
 │   ├── DesktopSessionStore        トークン。SessionStore の実装
 │   ├── DesktopNetwork             OkHttp / Retrofit の組み立て（Hilt 無し）
 │   ├── ServerProbe                ログイン → 同期 を通しで見る    ★ 検証用
@@ -122,12 +122,15 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   └── LibraryProbe               絞り込みとフォルダの木を見る    ★ 検証用（音は鳴らない）
 └── ui/
     ├── theme/       NutPlayerTheme   ★ 固定の暗色。Material You は Windows に無い
+    ├── AppErrorText  AppError を利用者の言葉にする。**画面へ直に出さない**
     ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
+    │                SessionEnder     ★ ログアウトの口（ADR-0056）
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
     ├── player/      PlayerBar        ★ 常時表示。畳まない（ADR-0040 決定7）
     ├── library/     LibraryScreen, LibraryPresenter, LibraryUiState, LibraryAxis
+    ├── playlist/    PlaylistPanes, PlaylistPresenter, DragReorder（ADR-0055）
     ├── settings/    SettingsPane, SettingsPresenter, SettingsUiState, CacheLimitChoices
-    └── effect/      EffectPane, EffectPresenter（VEFX・EQ・Filter・効果量）
+    │                ServerUrlStatus  ★ 入力欄の状態（ADR-0056）
     └── effect/      EffectPane, EffectPresenter（VEFX・EQ・Filter・効果量）
 ```
 

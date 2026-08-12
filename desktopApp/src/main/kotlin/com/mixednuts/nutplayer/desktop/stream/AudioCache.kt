@@ -118,6 +118,28 @@ class AudioCache(
     }
 
     /**
+     * 全部捨てる（docs/adr/0056 決定3）。
+     *
+     * **接続先が変わったときだけ呼ぶ。** ファイル名は曲 id そのものなので、
+     * 別のサーバに同じ id の曲があると**前のサーバの音がそのまま鳴る。**
+     * 落とし直しは高くつくが、違う曲が鳴るよりはよい。
+     *
+     * 押さえている曲（[claim] 中）は [trim] と同じく残す。呼ぶのは再生を止めた後なので、
+     * 実際には残らない想定。
+     */
+    fun clear(): Result {
+        val all = entries()
+        return deleteOldest(
+            remaining = all.filterNot { isClaimed(it.path.name) },
+            // 「上限0まで整理する」＝全部消す。捨て方を2通り持たない。
+            limitBytes = 0,
+            total = all.sumOf { it.sizeBytes },
+            deleted = 0,
+            freed = 0L,
+        )
+    }
+
+    /**
      * 上限を下回るまで先頭（＝最も古い）から消す。
      *
      * **状態を引数で持ち回る**（docs/06-coding-standards.md §1.2）。

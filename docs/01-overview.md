@@ -135,7 +135,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **サーバからの再生** | **完了**（→ [ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)）。HTTP Range で食わせ、**鳴り出すまで 328ms** / アンダーラン 0 |
 | **次の曲の先読み** | **完了**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。曲送り **20ms** |
 | **音声キャッシュの上限** | **完了**（→ [ADR-0045](adr/0045-bound-the-audio-cache-and-switch-the-title-when-the-sound-does.md)）。既定 8GB |
-| **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限は設定の面、出力デバイスと方式は再生バー（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）、効果は EQ/VFX の面（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)） |
+| **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限と接続先とログアウトは設定の面（→ [ADR-0056](adr/0056-sign-out-and-switch-servers-from-the-desktop-settings-pane.md)）、出力デバイスと方式は再生バー（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）、効果は EQ/VFX の面（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)） |
 | **アーティスト軸・フォルダ軸** | **完了**（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。`rel_path` は 1,967 件すべて揃っている |
 | **音量調整** | **完了**（→ [ADR-0048](adr/0048-adjust-volume-after-the-ring-buffer.md)）。**BP では原音そのまま**（[ADR-0035](adr/0035-output-modes-and-bit-perfect.md) 決定2） |
 | **出力先と方式の選択** | **完了**（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）。ここで**排他 BP が成立していないことが判明**し、[ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md) で直した |
@@ -145,6 +145,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **プレイリスト** | **完了**（→ [ADR-0055](adr/0055-keep-desktop-playlists-in-json.md)）。保持は JSON（Room 相当の性質を持たせた）。**M3U の往復を実測**。照合もユースケースも `shared` のまま使うので Android 版と同じ |
 | **配布（インストーラ）** | **完了**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。JRE 同梱の Inno Setup 製 exe。50.3 MB / 展開後 128 MB。手順は [09 §6](09-release.md#6-windows-版の配布) |
 | **オンライン更新** | **完了**（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。インストーラを別プロセスとして起こし、自分は退く。**2026-08-13 に実際の更新が通った** |
+| **ログアウトと接続先の変更** | **完了**（→ [ADR-0056](adr/0056-sign-out-and-switch-servers-from-the-desktop-settings-pane.md)）。接続先は「保存」で切り替わり、そのときだけログアウトして落とした音源も捨てる |
 | ガイド画面 | 未着手 |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
 

@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,13 +62,7 @@ fun SettingsPane(
         )
 
         Spacer(Modifier.height(20.dp))
-        SectionTitle("接続先")
-        Text(
-            text = state.serverBaseUrl.ifBlank { "未設定" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Hint("変更を反映させるには再ログインが必要です。")
+        ServerSection(state = state, presenter = presenter)
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -92,7 +89,92 @@ fun SettingsPane(
         Spacer(Modifier.height(24.dp))
 
         UpdateSection(updatePresenter)
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        Spacer(Modifier.height(24.dp))
+
+        AccountSection(presenter)
     }
+}
+
+/**
+ * 接続先（docs/adr/0056）。
+ *
+ * **打ち込んだだけでは切り替わらない。** 1文字ごとに保存すると、
+ * 打っている途中の壊れた URL がそのまま接続先になる。
+ */
+@Composable
+private fun ServerSection(state: SettingsUiState, presenter: SettingsPresenter) {
+    val switching = state.serverUrlStatus == ServerUrlStatus.Switching
+
+    SectionTitle("接続先")
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedTextField(
+            value = state.serverUrlDraft,
+            onValueChange = presenter::editServerUrl,
+            placeholder = { Text("https://…") },
+            singleLine = true,
+            enabled = !switching,
+            isError = state.serverUrlStatus is ServerUrlStatus.Rejected,
+            modifier = Modifier.width(420.dp),
+        )
+        // 入力欄の高さの中で釣り合う位置に置く。上端に揃えると浮いて見える。
+        ActionButton(
+            label = "保存",
+            enabled = !switching,
+            onClick = presenter::saveServerUrl,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+
+    Spacer(Modifier.height(8.dp))
+    when (val status = state.serverUrlStatus) {
+        ServerUrlStatus.Editing ->
+            if (state.hasServerUrlEdit) {
+                Hint("「保存」を押すまで切り替わりません。")
+            } else {
+                Hint("いま繋いでいる先です。")
+            }
+
+        is ServerUrlStatus.Rejected -> Text(
+            text = status.reason,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+
+        ServerUrlStatus.Unchanged -> Hint("いまと同じ接続先です。何も変えていません。")
+
+        ServerUrlStatus.Switching -> Hint("接続先を切り替えています…")
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Hint("接続先を変えると、いったんログアウトします。落としてある音源も消します。")
+}
+
+/**
+ * アカウント（docs/adr/0056）。
+ *
+ * ログアウトの置き場が無く、**入り直す手段が事実上無かった。**
+ */
+@Composable
+private fun AccountSection(presenter: SettingsPresenter) {
+    SectionTitle("アカウント")
+    Hint("ログアウトすると再生が止まり、次はユーザー名とパスワードから入り直します。")
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "ログアウト",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(4.dp))
+            .clickable(onClick = presenter::signOut)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 /**
@@ -175,16 +257,33 @@ private fun UpdateSection(presenter: UpdatePresenter) {
     }
 }
 
+/**
+ * 押せる場所。
+ *
+ * **押せないときは押せないように見せる。** 色だけ変えて `clickable` を残すと、
+ * 押しても何も起きない場所を作ることになる。
+ */
 @Composable
-private fun ActionButton(label: String, onClick: () -> Unit) {
+private fun ActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     Text(
         text = label,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier
+        color = if (enabled) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(onClick = onClick)
+            .background(
+                if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }

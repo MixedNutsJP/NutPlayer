@@ -21,6 +21,7 @@ import com.mixednuts.nutplayer.domain.playlist.TrackMatcher
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.usecase.ExportPlaylistUseCase
 import com.mixednuts.nutplayer.domain.usecase.ImportPlaylistUseCase
+import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayPlaylistUseCase
 import com.mixednuts.nutplayer.desktop.update.DesktopAppUpdateRepository
 import com.mixednuts.nutplayer.desktop.update.InstallerDownload
@@ -154,9 +155,22 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     val savedServerUrl: String get() = settings.settings.value.serverBaseUrl
 
+    /**
+     * ログアウト（docs/adr/0056）。
+     *
+     * **Android 版と同じものを通す。** 再生停止・トークン破棄・曲目破棄が
+     * ひとまとまりになっていて、止め忘れが起きない。
+     */
+    private val logOut = LogOutUseCase(
+        authRepository = auth,
+        libraryRepository = library,
+        playbackController = player,
+    )
+
     val rootPresenter = RootPresenter(
         auth = auth,
         library = library,
+        logOut = logOut,
         sessionStore = sessionStore,
         readServerUrl = settings::readServerBaseUrl,
         scope = scope,
@@ -172,6 +186,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
     val settingsPresenter = SettingsPresenter(
         settings = settings,
         cache = audioCache,
+        // ログアウトの後にログイン画面へ戻すのは root の仕事（docs/adr/0056）。
+        sessionEnder = rootPresenter,
         scope = scope,
     )
 

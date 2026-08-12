@@ -6,6 +6,7 @@ import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
+import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,10 +28,11 @@ import kotlinx.coroutines.launch
 class RootPresenter(
     private val auth: AuthRepository,
     private val library: LibraryRepository,
+    private val logOut: LogOutUseCase,
     private val sessionStore: SessionStore,
     private val readServerUrl: suspend () -> String,
     private val scope: CoroutineScope,
-) {
+) : SessionEnder {
     private val _uiState = MutableStateFlow<RootUiState>(RootUiState.Starting)
     val uiState: StateFlow<RootUiState> = _uiState.asStateFlow()
 
@@ -74,12 +76,17 @@ class RootPresenter(
         )
     }
 
-    fun signOut() {
-        scope.launch {
-            auth.logOut()
-            library.clearCache()
-            _uiState.value = RootUiState.SignedOut(error = null)
-        }
+    /**
+     * ログアウト（docs/adr/0056）。
+     *
+     * **`LogOutUseCase` に任せる。** ここで `auth.logOut()` と `clearCache()` を
+     * 並べていた頃は**再生が止まらず**、認証を失った URL を掴んだまま鳴り続けていた。
+     * Android 版と同じ道具を通せば、止め忘れは起きない。
+     */
+    override suspend fun endSession(betweenLogOutAndLogin: suspend () -> Unit) {
+        logOut()
+        betweenLogOutAndLogin()
+        _uiState.value = RootUiState.SignedOut(error = null)
     }
 }
 

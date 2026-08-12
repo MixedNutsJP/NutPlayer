@@ -1,25 +1,55 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
 /**
- * 設定画面に出す値（docs/adr/0046）。
+ * 設定の面に出す値（docs/adr/0046・0056）。
  *
  * **秘匿値は載せない。** トークンは有無すら出す用が無いので持たない
  * （docs/03-detailed-design.md §3.6 と同じ扱い）。
  */
 data class SettingsUiState(
+    /** いま保存されている接続先。**打ち込み中の値ではない。** */
     val serverBaseUrl: String,
+    /** 入力欄の中身。[serverBaseUrl] と違っていてよい（「保存」を押すまで効かない）。 */
+    val serverUrlDraft: String,
+    val serverUrlStatus: ServerUrlStatus,
     val cacheLimitBytes: Long,
     /** いま置き場が占めている大きさ。数え直すまでは古い値のまま。 */
     val cacheUsedBytes: Long,
     /** 数え直している最中か。ディスクを舐めるので一瞬ではない。 */
     val isMeasuring: Boolean,
 ) {
+    /** 打ち込んだ値が保存済みと違うか。「保存」を出し分ける根拠。 */
+    val hasServerUrlEdit: Boolean get() = serverUrlDraft.trim().trimEnd('/') != serverBaseUrl
+
     companion object {
         fun initial(serverBaseUrl: String, cacheLimitBytes: Long): SettingsUiState = SettingsUiState(
             serverBaseUrl = serverBaseUrl,
+            serverUrlDraft = serverBaseUrl,
+            serverUrlStatus = ServerUrlStatus.Editing,
             cacheLimitBytes = cacheLimitBytes,
             cacheUsedBytes = 0L,
             isMeasuring = true,
         )
     }
+}
+
+/**
+ * 接続先の入力欄がいまどうなっているか（docs/adr/0056）。
+ *
+ * **「エラー文字列が null かどうか」で表さない。** 断られた理由と、
+ * 切り替えの最中と、打ち込んでいるだけの状態は別物（docs/06 §1.5）。
+ */
+sealed interface ServerUrlStatus {
+
+    /** 打ち込んでいる最中。まだ何も起きていない。 */
+    data object Editing : ServerUrlStatus
+
+    /** 形が URL になっていない。[reason] はそのまま画面へ出す。 */
+    data class Rejected(val reason: String) : ServerUrlStatus
+
+    /** 保存を押したが、いまの接続先と同じだった。**落とさない。** */
+    data object Unchanged : ServerUrlStatus
+
+    /** 切り替えている最中。ログアウトを待っている。 */
+    data object Switching : ServerUrlStatus
 }

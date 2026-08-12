@@ -229,3 +229,29 @@
 | ByteRanges.kt:29 | from が負: $from |
 | PartialFileCache.kt:89 | [cache] 昇格に失敗: $it |
 
+
+---
+
+## 追加分（2026-08-13・ログアウトと接続先の変更／ADR-0056）
+
+上の一覧を作ったあとに増えた文言。**同じように「変更後」へ書いていただければ直します。**
+
+| ファイル | 現在の文言 | 変更後 |
+|---|---|---|
+| SettingsPane.kt | 接続先 | |
+| SettingsPane.kt | 保存 | |
+| SettingsPane.kt | いま繋いでいる先です。 |現在の接続先 |
+| SettingsPane.kt | 「保存」を押すまで切り替わりません。 | |
+| SettingsPane.kt | いまと同じ接続先です。何も変えていません。 |接続先が変更されていません |
+| SettingsPane.kt | 接続先を切り替えています… | |
+| SettingsPane.kt | 接続先を変えると、いったんログアウトします。落としてある音源も消します。 |接続先を変更するとログアウトされます |
+| SettingsPane.kt | アカウント | |
+| SettingsPane.kt | ログアウトすると再生が止まり、次はユーザー名とパスワードから入り直します。 |この項目は不要 |
+| SettingsPane.kt | ログアウト | |
+| ServerUrlInput.kt | URL を入力してください。 | |
+| ServerUrlInput.kt | http:// または https:// で始まる URL を入力してください。 | |
+| ServerUrlInput.kt | ホスト名が入力されていません。 | |
+
+`ServerUrlInput.kt` の3つは `shared` にあり、**Android 版のサーバ設定画面にも同じものが出る**
+（→ [ADR-0056](adr/0056-sign-out-and-switch-servers-from-the-desktop-settings-pane.md) 決定5）。
+片方だけ変えることはできない。

@@ -4,6 +4,7 @@ import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
+import com.mixednuts.nutplayer.domain.network.ServerUrlInput
 import com.mixednuts.nutplayer.domain.network.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,7 @@ import kotlinx.serialization.json.Json
  */
 class DesktopSettingsStore(
     private val json: Json = Json { ignoreUnknownKeys = true },
-) : ServerUrlProvider, AudioCacheSettings {
+) : ServerUrlProvider, EditableSettings {
 
     private val _settings = MutableStateFlow(load())
 
@@ -80,9 +81,9 @@ class DesktopSettingsStore(
         update(_settings.value.copy(effects = StoredEffects.of(settings)))
     }
 
-    fun setServerBaseUrl(url: String) {
-        // 末尾のスラッシュはここで落とす。URL の組み立て側で毎回気にしたくない。
-        update(_settings.value.copy(serverBaseUrl = url.trim().trimEnd('/')))
+    override fun setServerBaseUrl(url: String) {
+        // 末尾のスラッシュはここでも落とす。ログイン画面は整える前の値を渡してくる。
+        update(_settings.value.copy(serverBaseUrl = ServerUrlInput(url).normalized))
     }
 
     override fun setAudioCacheLimitBytes(bytes: Long) {
