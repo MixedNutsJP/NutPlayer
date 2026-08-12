@@ -67,15 +67,14 @@ fun EffectPane(
             Spacer(Modifier.height(12.dp))
             Text(
                 // 値は保持したまま掛からない。**消さずに理由を出す**（docs/adr/0048 決定6 と同じ）。
-                text = "ビットパーフェクトのあいだは効果が掛かりません。" +
-                    "標本に手を入れた時点でビットパーフェクトではなくなるためです。",
+                text = "ビットパーフェクトのあいだは効果が掛かりません。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("VEFX", "同時に掛かるのは1種類だけ")
+        SectionTitle("VEFX", "同時に掛かるのは1種類だけです")
         VefxChips(settings = settings, onSelect = { presenter.selectVefx(it); onSettled() })
 
         (settings.vefx as? Vefx.Modulated)?.let { modulated ->

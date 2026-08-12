@@ -1,7 +1,11 @@
 package com.mixednuts.nutplayer.desktop.ui.player
 
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,7 +101,7 @@ fun PlayerBar(
             VolumeSlider(control = volumeControl, onSettled = onVolumeSettled)
 
             // 再生モードは1ボタンの巡回。Android 版と同じ考え方（docs/adr/0019）。
-            TransportButton(mode.label, enabled = true, onClick = { controller.setMode(mode.next()) })
+            PlaybackModeButton(mode = mode, onCycle = { controller.setMode(mode.next()) })
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -439,6 +443,26 @@ private fun VolumeSlider(control: VolumeControl, onSettled: () -> Unit) {
 }
 
 @Composable
+private fun PlaybackModeButton(mode: PlaybackMode, onCycle: () -> Unit) {
+    Icon(
+        imageVector = PlaybackModeIcon.of(mode),
+        // 順再生だけ薄くする。**「何も効いていない」ことを色で示す**（Android 版と同じ）。
+        tint = if (mode == PlaybackMode.SEQUENTIAL) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        contentDescription = "再生モード: ${mode.label}",
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onCycle)
+            .padding(6.dp)
+            .size(20.dp),
+    )
+}
+
+@Composable
 private fun TransportButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     Text(
         text = label,
@@ -463,9 +487,9 @@ private fun PlaybackState.positionMsOrZero(): Long = when (this) {
 }
 
 private fun describe(state: PlaybackState, artist: String?): String = when (state) {
-    PlaybackState.Idle -> "一覧から曲を選ぶと再生します"
+    PlaybackState.Idle -> ""
     is PlaybackState.Buffering -> "読み込み中…"
-    is PlaybackState.Failed -> "再生できません: ${state.error}"
+    is PlaybackState.Failed -> "再生できません: ${AppErrorText.of(state.error)}"
     else -> artist.orEmpty()
 }
 

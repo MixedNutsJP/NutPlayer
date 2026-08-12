@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.ui.playlist
 
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import com.mixednuts.nutplayer.domain.file.DocumentRef
 import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.domain.model.PlaylistId
@@ -96,7 +97,7 @@ class PlaylistPresenter(
         scope.launch {
             repository.addTracks(id, tracks)
             val name = repository.observePlaylist(id).first()?.name.orEmpty()
-            _notice.value = "「$name」に ${tracks.size} 曲を入れた"
+            _notice.value = "「$name」に ${tracks.size} 曲を追加しました"
         }
     }
 
@@ -107,7 +108,7 @@ class PlaylistPresenter(
             val id = repository.create(name.trim().ifEmpty { "新しいプレイリスト" })
             repository.addTracks(id, tracks)
             val created = repository.observePlaylist(id).first()?.name.orEmpty()
-            _notice.value = "「$created」を作って ${tracks.size} 曲を入れた"
+            _notice.value = "「$created」を作って ${tracks.size} 曲を追加しました"
         }
     }
 
@@ -133,7 +134,7 @@ class PlaylistPresenter(
                     describe(result.value)
                 }
 
-                is AppResult.Failure -> "取り込めなかった: ${result.error}"
+                is AppResult.Failure -> "取り込めませんでした: ${AppErrorText.of(result.error)}"
             }
         }
     }
@@ -142,8 +143,8 @@ class PlaylistPresenter(
     fun export(id: PlaylistId, path: String) {
         scope.launch {
             _notice.value = when (val result = exportPlaylist(id, DocumentRef(path))) {
-                is AppResult.Success -> "書き出した: $path"
-                is AppResult.Failure -> "書き出せなかった: ${result.error}"
+                is AppResult.Success -> "書き出し完了: $path"
+                is AppResult.Failure -> "書き出し失敗: ${AppErrorText.of(result.error)}"
             }
         }
     }
@@ -164,10 +165,10 @@ class PlaylistPresenter(
         val resolved = report.resolved.size
         val unresolved = report.unresolved.size
         return if (unresolved == 0) {
-            "「${report.playlistName}」に $resolved 曲を取り込んだ"
+            "「${report.playlistName}」に $resolved 曲を取り込みました"
         } else {
-            "「${report.playlistName}」に $resolved 曲を取り込んだ" +
-                "（$unresolved 曲はライブラリで見つからなかった）"
+            "「${report.playlistName}」に $resolved 曲を取り込みました" +
+                "（$unresolved 楽曲はライブラリにありません）"
         }
     }
 }

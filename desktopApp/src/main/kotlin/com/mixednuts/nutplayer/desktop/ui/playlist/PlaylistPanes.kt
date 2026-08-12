@@ -120,7 +120,7 @@ private fun PlaylistList(
 
         if (playlists.isEmpty()) {
             Text(
-                text = "まだありません。名前を入れて「作る」か、M3U を取り込みます。",
+                text = "まだありません。名前を入れて作成するか、M3U を取り込めます。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),
@@ -214,7 +214,7 @@ private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
              */
             if (playlist.missingCount > 0) {
                 Text(
-                    text = "${playlist.missingCount} 曲がライブラリで見つかりません（再生時は飛ばします）",
+                    text = "${playlist.missingCount} 曲がライブラリで見つかりません 再生時は飛ばします",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp),

@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.ui.root
 
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,7 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
             onVolumeSettled = component::rememberVolume,
             onEffectsSettled = component::rememberEffects,
             onSelectOutput = component::selectOutput,
-            syncNotice = current.syncError?.let { "同期に失敗しました: $it" },
+            syncNotice = current.syncError?.let { "同期に失敗しました: ${AppErrorText.of(it)}" },
         )
     }
 }

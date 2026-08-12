@@ -543,7 +543,7 @@ class DesktopPlayer(
             source.close()
             _state.value = PlaybackState.Failed(
                 track = opening.track,
-                error = AppError.Unexpected("音声デバイスを開けない"),
+                error = AppError.Unexpected("音声デバイスを開けません"),
             )
             return engine.copy(opening = null, playing = false)
         }
@@ -639,7 +639,7 @@ class DesktopPlayer(
         if (restored == null) {
             _state.value = PlaybackState.Failed(
                 track = engine.track ?: return engine.copy(output = null, pump = null, playing = false),
-                error = AppError.Unexpected("音声デバイスを開けない"),
+                error = AppError.Unexpected("音声デバイスを開けません"),
             )
             _outputStatus.value = null
             return engine.copy(output = null, pump = null, playing = false)

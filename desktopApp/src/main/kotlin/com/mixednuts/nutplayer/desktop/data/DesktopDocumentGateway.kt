@@ -25,7 +25,7 @@ class DesktopDocumentGateway : DocumentGateway {
             runCatching { Files.readAllBytes(pathOf(ref)) }.fold(
                 onSuccess = { AppResult.Success(it) },
                 // **理由をそのまま出す。** 「読めません」だけでは直しようがない。
-                onFailure = { AppResult.Failure(AppError.Unexpected(it.message ?: "読めない")) },
+                onFailure = { AppResult.Failure(AppError.Unexpected(it.message ?: "読込み不可")) },
             )
         }
 
@@ -38,7 +38,7 @@ class DesktopDocumentGateway : DocumentGateway {
                 Unit
             }.fold(
                 onSuccess = { AppResult.Success(Unit) },
-                onFailure = { AppResult.Failure(AppError.Unexpected(it.message ?: "書けない")) },
+                onFailure = { AppResult.Failure(AppError.Unexpected(it.message ?: "書込み不可")) },
             )
         }
 

@@ -369,7 +369,7 @@ private fun FolderColumns(
     if (browse.columns.all { it.entries.isEmpty() }) {
         // 木が空なのは、サーバが rel_path を返していない版のとき（docs/adr/0018）。
         Box(modifier = modifier) {
-            EmptyNote("フォルダの情報がありません（サーバが階層を返していない可能性があります）")
+            EmptyNote("フォルダの情報がありません サーバが階層を返していない可能性があります")
         }
         return
     }

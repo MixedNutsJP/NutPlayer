@@ -65,14 +65,14 @@ fun SettingsPane(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Hint("変えるにはログインし直します。")
+        Hint("変更を反映させるには再ログインが必要です。")
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Spacer(Modifier.height(24.dp))
 
         SectionTitle("音声キャッシュ上限")
-        Hint("一度受け取った音源を貯めておく量の上限です。超えると、最後に聴いてから古い順に消えます。")
+        Hint("一度受け取った音源を貯めておく量の上限です。超えると古いキャッシュから消えます。")
         Spacer(Modifier.height(12.dp))
         Usage(state)
 
@@ -85,7 +85,7 @@ fun SettingsPane(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Hint("下げるとその場で整理します。いま鳴っている曲と、先に読み込んだ次の曲は消しません。")
+        Hint("変更するとその場で反映されます。")
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -156,7 +156,7 @@ private fun UpdateSection(presenter: UpdatePresenter) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
-            Hint("いったん終了し、入れ替えたあと開き直します。再生中なら止まります。")
+            Hint("更新後NutPlayerは自動で再起動します")
             Spacer(Modifier.height(12.dp))
             ActionButton("いま更新する", onClick = presenter::installAndRestart)
         }
@@ -171,10 +171,7 @@ private fun UpdateSection(presenter: UpdatePresenter) {
             ActionButton("もう一度確認", onClick = presenter::check)
         }
 
-        UpdateState.VersionUnknown -> Hint(
-            "この起動では版が分からないため、更新を確認できません。" +
-                "配布物から起動すると確認できます。",
-        )
+        UpdateState.VersionUnknown -> Hint("この起動ではバージョンが不明なため、更新を確認できません。")
     }
 }
 
@@ -201,7 +198,7 @@ private fun Usage(state: SettingsUiState) {
         text = if (state.isMeasuring) {
             "数えています…"
         } else {
-            "いま ${formatBytes(used)} / 上限 ${formatBytes(state.cacheLimitBytes)}"
+            "現在 ${formatBytes(used)} / 上限 ${formatBytes(state.cacheLimitBytes)}"
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,

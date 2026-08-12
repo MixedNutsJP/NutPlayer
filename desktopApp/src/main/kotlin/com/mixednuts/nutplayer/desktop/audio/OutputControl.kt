@@ -183,11 +183,11 @@ sealed interface BitPerfectVerdict {
  * [label] はそのまま画面へ出す。**直し方が分かる言い方にする。**
  */
 enum class BitPerfectObstacle(val label: String) {
-    RATE_MISMATCH("レートが違う"),
-    BIT_DEPTH_TRUNCATED("量子化ビット数が足りない"),
-    ENGINE_CONVERTING("Windows が変換している"),
-    EFFECTS_APPLIED("Windows の音の効果が乗っている"),
-    ENDPOINT_VOLUME("機器の音量が 100% でない"),
+    RATE_MISMATCH("レートが違います"),
+    BIT_DEPTH_TRUNCATED("量子化ビット数が足りません"),
+    ENGINE_CONVERTING("Windowsが変換しています"),
+    EFFECTS_APPLIED("Windowsの音響効果が乗っています"),
+    ENDPOINT_VOLUME("機器の音量が 100% ではありません"),
 }
 
 /**

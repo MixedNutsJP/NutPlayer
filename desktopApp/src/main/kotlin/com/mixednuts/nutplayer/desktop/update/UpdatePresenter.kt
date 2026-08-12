@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.update
 
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import com.mixednuts.nutplayer.domain.model.AppVersion
 import com.mixednuts.nutplayer.domain.repository.AppUpdateRepository
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -48,7 +49,7 @@ class UpdatePresenter(
         scope.launch {
             _state.value = when (val result = repository.fetchLatest()) {
                 is AppResult.Success -> UpdateDecision.of(installed, result.value)
-                is AppResult.Failure -> UpdateState.Failed("更新を確認できない: ${result.error}")
+                is AppResult.Failure -> UpdateState.Failed("更新を確認できません: ${AppErrorText.of(result.error)}")
             }
         }
     }
@@ -66,7 +67,7 @@ class UpdatePresenter(
             }
             _state.value = if (file == null) {
                 // **照合に落ちたことを黙らない。** 壊れたものを実行させない根拠。
-                UpdateState.Failed("落とせなかった、または中身が合わない")
+                UpdateState.Failed("DL失敗または不明なファイル")
             } else {
                 // 溜め込まない。入れる直前に古い落とし物を片付ける。
                 withContext(Dispatchers.IO) { download.forgetOthers(keep = file) }
@@ -84,7 +85,7 @@ class UpdatePresenter(
     fun installAndRestart() {
         val ready = _state.value as? UpdateState.Ready ?: return
         if (!launcher.install(ready.installer)) {
-            _state.value = UpdateState.Failed("インストーラを起動できなかった")
+            _state.value = UpdateState.Failed("インストーラーを起動できませんでした")
         }
     }
 }

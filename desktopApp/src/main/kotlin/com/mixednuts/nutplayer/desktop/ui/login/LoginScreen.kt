@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.ui.login
 
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -131,15 +132,15 @@ private fun Message(state: LoginUiState, restoreError: AppError?) {
 }
 
 /**
- * 利用者に見せる文言。**`else` を置かない。**
- * [AppError] に種別が増えたとき、ここが赤くなって漏れに気づける（docs/06 §1.5）。
+ * 利用者に見せる文言。
+ *
+ * **ログイン中だけ [AppError.Unauthorized] の意味が違う。**
+ * ここでは資格情報の誤りだが、他の場面ではセッション切れを指す。
+ * それ以外は [AppErrorText] に任せる（種別が増えたときの漏れはあちらが検出する）。
  */
-private fun describe(error: AppError): String = when (error) {
-    AppError.Unauthorized -> "ユーザー名かパスワードが違います"
-    AppError.RateLimited -> "試行が多すぎます。少し待ってからやり直してください"
-    is AppError.Forbidden -> "許可されていません（${error.reason}）"
-    is AppError.Network -> "サーバに繋がりません（${error.cause}）"
-    is AppError.NotFound -> "見つかりません（${error.what}）"
-    is AppError.Server -> "サーバがエラーを返しました（${error.statusCode}）"
-    is AppError.Unexpected -> error.cause
-}
+private fun describe(error: AppError): String =
+    if (error == AppError.Unauthorized) {
+        "ユーザー名かパスワードが違います"
+    } else {
+        AppErrorText.of(error)
+    }
