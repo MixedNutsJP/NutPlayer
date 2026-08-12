@@ -1,3 +1,20 @@
+# Gradle / ビルド生成物
+# Gradle ルートは 2026-08-11 に android/ からリポジトリ直下へ上げた（docs/adr/0036）。
+# それまで android/.gitignore にあった記述をここへ統合してある。
+.gradle/
+.kotlin/
+build/
+captures/
+local.properties
+.externalNativeBuild/
+.cxx/
+
+# 署名鍵。実体はリポジトリ外に置くが、置き間違えても上がらないよう二重に防ぐ
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
 # Python (tools/)
 __pycache__/
 *.py[cod]
@@ -19,4 +36,3 @@ fixes/copy_to_*.txt
 
 # 会話で参照する画面写真の置き場。リポジトリには残さない
 screenshots/
-android/.kotlin/
