@@ -1,5 +1,9 @@
 # 09. リリースと配布
 
+**Android と Windows は別物として扱う。** 版も配布経路も独立している
+（→ [ADR-0036](adr/0036-keep-one-repository.md) 決定4）。
+§1〜§5 は Android（APK）の話で、Windows は [§6](#6-windows-版の配布) にまとめてある。
+
 ## 1. 署名鍵
 
 ### 鍵を失うと取り返しがつかない
@@ -345,3 +349,101 @@ versionCode  10300
 
 不具合の連絡を受けたときに**「どの版か」を利用者に確認できる場所**が要る、
 というのが表示する理由。自前配布では Play のような管理画面が無い。
+
+---
+
+## 6. Windows 版の配布
+
+**JRE 同梱のインストーラ exe を1つ配る**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。
+利用者に Java を入れさせない。**FFM を使うので JDK 22 以上が要る**（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)）。
+
+### 作り方
+
+```bash
+powershell native/build.ps1                  # 先に nutaudio.dll を作る
+./gradlew :desktopApp:packageInstaller
+```
+
+出力は `desktopApp/build/installer/NutPlayer_v<version>_setup.exe`。
+
+**DLL を作らずに走らせると止まる。** 無いまま包むと、起動して初めて
+「見つからない」で落ちるインストーラができ上がるため、意図的に落としてある。
+
+### 必要な道具
+
+| | |
+|---|---|
+| **Inno Setup 6** | `winget install JRSoftware.InnoSetup`。別の場所に入れたなら `-Piscc=<ISCC.exe のパス>` |
+| JDK 22 以上 | 無ければ Gradle が落としてくる |
+| MSVC | `native/build.ps1` が `cl.exe` を直に叩く |
+
+**WiX は要らない。** jpackage の `exe` / `msi` は使っていない（ADR-0053 決定2）。
+
+### 版の付け方
+
+**`desktopApp/build.gradle.kts` の `desktopAppVersion` だけ**を書き換える。
+
+```kotlin
+val desktopAppVersion = "1.0.0"
+```
+
+- **Android 版とは独立。** 片方を上げてももう片方は上げない
+- `major.minor.patch` の3つ組。jpackage が 1.0.0 未満を受け付けない
+- **配布するたびに必ず上げる。** インストーラの上書き判定に使う
+
+Android の `versionCode` のような位取りは無い。Windows 側には
+「単調増加する整数」を要求する仕組みが無いため。
+
+### 入る場所
+
+| | |
+|---|---|
+| プログラム | `%LOCALAPPDATA%\Programs\NutPlayer` |
+| 設定・セッション・音声キャッシュ | `%LOCALAPPDATA%\NutPlayer` |
+
+**この2つを混ぜないこと。** 同じ場所にすると、アンインストールの巻き添えで
+キャッシュ（数 GB）が消える。アンインストーラはデータに触らない。
+
+ユーザー単位なので**管理者権限が要らない**。UAC のダイアログは出ない。
+
+### 確かめること
+
+インストーラを作り直したら、**入れて動かすところまでやる。**
+
+```powershell
+# 入れる（サイレント）
+Start-Process <setup.exe> -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+
+# 同梱した JRE のモジュール。jdk.crypto.ec が要る
+Get-Content "$env:LOCALAPPDATA\Programs\NutPlayer\runtime\release" | Select-String "^MODULES="
+
+# 開発ツリーのパスが焼かれていないか
+Select-String -Path "$env:LOCALAPPDATA\Programs\NutPlayer\app\NutPlayer.cfg" -Pattern "develop"
+
+# サーバと通信できているか（起動してから）
+Get-NetTCPConnection -OwningProcess (Get-Process NutPlayer).Id | Where-Object RemotePort -eq 443
+```
+
+見るのは4つ。**どれも「開発機で動いた」では代わりにならない。**
+
+1. **`jdk.crypto.ec` が入っているか。** 抜けると配布した版だけ HTTPS が繋がらない。
+   `suggestRuntimeModules` は**これを挙げない**（静的解析なので実行時の読み込みが見えない）
+2. **開発ツリーのパスが焼かれていないか。** 焼かれていると、この機械では
+   開発中の DLL を読んで動いてしまい、他の機械で落ちる
+3. **実際にサーバへ繋がるか。** 起動しただけでは分からないので TCP の接続を見る
+4. **音が出るか。** `nutaudio.dll` は再生を始めるまで読み込まれない（遅延ロード）ので、
+   1曲鳴らすまで確かめたことにならない
+
+### まだやっていないこと
+
+| | |
+|---|---|
+| アイコン | `.ico` が無く、既定の Java アイコンのまま |
+| 署名 | 未署名。初回起動で SmartScreen の警告が出る |
+| オンライン更新 | 未着手。`app/latest` / `app/download` は `shared` にある |
+
+### 履歴
+
+| 版 | 日付 | 中身 |
+|---|---|---|
+| 1.0.0 | 2026-08-12 | 最初の配布物。インストーラ 52.8 MB / 展開後 132 MB |

@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.io.File
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -58,6 +59,53 @@ val javaRuntime22 = javaToolchains.launcherFor {
     languageVersion.set(JavaLanguageVersion.of(22))
 }
 
+/**
+ * **Windows 版の版。ここだけを書き換える**（docs/adr/0053）。
+ *
+ * Android 版（`androidApp` の `appVersionName`）とは**独立**させる
+ * （docs/adr/0036 決定4）。片方を上げてももう片方は上げない。
+ *
+ * `major.minor.patch` の3つ組。jpackage が 1.0.0 未満を受け付けないので
+ * ここから始める。インストーラの上書き判定にも使うため、
+ * **配布するたびに必ず上げること。**
+ */
+val desktopAppVersion = "1.0.0"
+
+/**
+ * `nutaudio.dll` をアプリへ同梱する置き場（docs/adr/0053 決定3）。
+ *
+ * Compose はここの `windows/` 配下を配布物の `app/resources` へ写し、
+ * 実行時に `compose.application.resources.dir` で指し示す。
+ * `NutAudioLibrary` はそのシステムプロパティを見るので、開発中と配布後で
+ * 同じ探索経路が使える。
+ *
+ * **DLL は生成物なのでリポジトリに置かない。** ビルドのたびにここへ写す。
+ */
+val appResources: Provider<Directory> = layout.buildDirectory.dir("appResources")
+
+/*
+ * **設定キャッシュに乗せるため、パスは文字列で握る。**
+ * タスクの中から `rootProject` を触るとスクリプトごと直列化しようとして落ちる。
+ */
+val nativeLibraryPath: String = rootProject.file("native/build/nutaudio.dll").absolutePath
+
+val copyNativeLibrary by tasks.registering(Copy::class) {
+    description = "nutaudio.dll を配布物へ同梱する置き場へ写す"
+    from(nativeLibraryPath)
+    into(appResources.map { it.dir("windows") })
+
+    /*
+     * **DLL が無ければ止める。** 無いまま配布物を作ると、
+     * 起動して初めて「見つからない」で落ちる installer ができ上がる。
+     *
+     * `Copy` は元が無くても黙って何もしないので、入力として宣言して落とす。
+     * （`doFirst` で自前の文言を出すとスクリプトごと直列化しようとして
+     * 設定キャッシュに乗らない。）
+     */
+    inputs.file(nativeLibraryPath)
+        .withPropertyName("nutaudio.dll（先に `powershell native/build.ps1`）")
+}
+
 compose.desktop {
     application {
         mainClass = "com.mixednuts.nutplayer.desktop.MainKt"
@@ -70,26 +118,124 @@ compose.desktop {
         javaHome = javaRuntime22.get().metadata.installationPath.asFile.absolutePath
 
         /*
-         * 開発中の起動時に渡すもの。
-         *
-         * - `--enable-native-access`: FFM を使うと決めているので警告を黙らせる
-         * - `nutplayer.native.dir`: nutaudio.dll の置き場（`native/build.ps1` の出力）
-         *
-         * 音源の場所は固定しない。`-Pmusic=<path>` で渡す（docs/adr/0040）。
+         * **ここに書いたものは配布物にも焼き込まれる。**
+         * 開発機のパスを混ぜないこと（`-Dnutplayer.native.dir` を入れていたため、
+         * インストールした版が開発ツリーの DLL を読んでしまう状態だった）。
+         * 開発中だけの指定は下の `run` タスクで足す。
          */
         jvmArgs += listOf("--enable-native-access=ALL-UNNAMED")
-        jvmArgs += "-Dnutplayer.native.dir=${rootProject.file("native/build").absolutePath}"
-        (project.findProperty("music") as String?)?.let {
-            jvmArgs += "-Dnutplayer.music.dir=$it"
-        }
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            /*
+             * **配布するのは Inno Setup で包んだ exe**（docs/adr/0053 決定2）。
+             * 材料は `createDistributable` が出す「JRE 同梱のアプリ一式」で、
+             * jpackage の `exe` / `msi` は使わない（あれは WiX を呼ぶ）。
+             *
+             * ただし `targetFormats` を空にはできない（Compose が拒む）。
+             * **`AppImage` を指定して jpackage の installer を作らせない。**
+             */
+            targetFormats(TargetFormat.AppImage)
+
             packageName = "NutPlayer"
-            // jpackage は 1.0.0 未満を受け付けない。Android 版の版とは独立させる
-            // （docs/adr/0036 決定4）。
-            packageVersion = "1.0.0"
+            packageVersion = desktopAppVersion
+            description = "NutPlayer — 自宅 LAN の音楽ライブラリを再生する"
+            vendor = "MixedNuts"
+
+            appResourcesRootDir.set(appResources)
+
+            /*
+             * 同梱する JRE のモジュール（docs/adr/0053 決定4）。
+             *
+             * `suggestRuntimeModules` が挙げるのは `java.instrument` と
+             * `jdk.unsupported` の2つだけ。**あれは静的解析なので、
+             * 実行時に読み込まれるものを見つけられない。**
+             *
+             * `jdk.crypto.ec` がそれ。楕円曲線の暗号方式で、NutStream は
+             * Cloudflare 経由（ECDSA 証明書・ECDHE 鍵交換）なので、
+             * 抜けると**インストールした版だけ HTTPS が繋がらない。**
+             * 開発中は完全な JDK で動くので気づけない。
+             */
+            modules("java.instrument", "jdk.unsupported", "jdk.crypto.ec")
         }
+    }
+}
+
+/*
+ * **Compose のタスクは `afterEvaluate` で登録される。**
+ * `tasks.named(...)` で掴むとこの時点ではまだ存在せず、
+ * 「Task with name 'createDistributable' not found」で設定ごと落ちる。
+ * 名前で待ち構える形にする。
+ */
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    dependsOn(copyNativeLibrary)
+}
+
+/**
+ * Inno Setup のコンパイラ（docs/adr/0053 決定2）。
+ *
+ * winget で入れると `%LOCALAPPDATA%\Programs` の下に来る（ユーザー単位）。
+ * 手で入れると `Program Files (x86)` になる。**どちらも見る。**
+ * 別の場所なら `-Piscc=<path>` で渡す。
+ */
+val innoSetupCompiler: String? = (project.findProperty("iscc") as String?)
+    ?: sequenceOf(
+        "${System.getenv("LOCALAPPDATA")}\\Programs\\Inno Setup 6\\ISCC.exe",
+        "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe",
+        "C:\\Program Files\\Inno Setup 6\\ISCC.exe",
+    ).firstOrNull { File(it).exists() }
+
+val installerScript: String = layout.projectDirectory.file("installer/NutPlayer.iss").asFile.absolutePath
+val installerOutputDir: Provider<Directory> = layout.buildDirectory.dir("installer")
+
+/**
+ * 配布用のインストーラを作る（docs/adr/0053）。
+ *
+ * ```
+ * powershell native/build.ps1                    # 先に DLL を作っておくこと
+ * ./gradlew :desktopApp:packageInstaller
+ * ```
+ *
+ * 出力は `desktopApp/build/installer/NutPlayer_v<version>_setup.exe`。
+ * **版は [desktopAppVersion] だけを書き換える。**
+ */
+val packageInstaller by tasks.registering(Exec::class) {
+    group = "distribution"
+    description = "Inno Setup で配布用のインストーラ（JRE 同梱）を作る"
+    dependsOn("createDistributable")
+
+    /*
+     * **引数は文字列に畳んでから渡す。**
+     * `argumentProviders` にラムダを積むとスクリプトごと直列化しようとして
+     * 設定キャッシュに乗らない（`copyNativeLibrary` の `doFirst` と同じ罠）。
+     */
+    val appImagePath = layout.buildDirectory
+        .dir("compose/binaries/main/app/NutPlayer").get().asFile.absolutePath
+    val outputPath = installerOutputDir.get().asFile.absolutePath
+
+    // **無いことを実行時まで黙らせない。** 入れ忘れは一番よくある失敗。
+    executable = innoSetupCompiler
+        ?: "ISCC.exe が見つからない。`winget install JRSoftware.InnoSetup` で入れるか -Piscc=<path> で渡すこと"
+
+    args(
+        "/DAppVersion=$desktopAppVersion",
+        "/DAppDir=$appImagePath",
+        "/DOutputDir=$outputPath",
+        installerScript,
+    )
+
+    outputs.dir(installerOutputDir)
+}
+
+/*
+ * **開発中の起動でだけ渡すもの。**
+ *
+ * - `nutplayer.native.dir`: `native/build.ps1` の出力（配布物には焼かない）
+ * - 音源の場所は固定しない。`-Pmusic=<path>` で渡す（docs/adr/0040）
+ */
+tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+    jvmArgs("-Dnutplayer.native.dir=${rootProject.file("native/build").absolutePath}")
+    (project.findProperty("music") as String?)?.let {
+        jvmArgs("-Dnutplayer.music.dir=$it")
     }
 }
 
