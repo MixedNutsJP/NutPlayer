@@ -128,20 +128,23 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | 通信層の共有 | **完了**（→ [ADR-0038](adr/0038-share-the-network-layer.md)） |
 | `desktopApp` の骨組み（フェイクで一覧表示） | **完了**（→ [ADR-0039](adr/0039-build-the-desktop-shell-before-sharing-data.md)） |
 | **音声出力（miniaudio + FFM）** | **完了**（→ [ADR-0034](adr/0034-implement-audio-output-with-miniaudio.md)）。96kHz/24bit を落とさずに出せることを実測 |
-| **出力モード（共有 / 排他 BP）** | **完了**（→ [ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md)）。排他は WASAPI を自前で書き、**44.1k/48k/96k とも BP 成立**。共有 BP は未実装 |
+| **出力モード（共有 / 共有 BP / 排他 BP）** | **完了**（→ [ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md) / [ADR-0052](adr/0052-make-shared-mode-bit-perfect-with-raw.md)）。排他は WASAPI を自前で書き、**44.1k/48k/96k とも BP 成立**。共有 BP は `RAW` で APO を外し、**他の音と同居できる**（Windows のリサンプルは許容） |
 | **実サーバとの疎通**（認証・同期） | **完了**（→ [ADR-0041](adr/0041-connect-desktop-to-the-real-server.md)）。1967 件を取得 |
 | **ライブラリを UI に出す（実データ）** | **完了**（→ [ADR-0042](adr/0042-show-the-real-library-and-stream-from-the-server.md)）。1967 曲 / 207 アルバム |
 | **ログイン画面** | **完了**（接続先の入力も兼ねる） |
 | **サーバからの再生** | **完了**（→ [ADR-0043](adr/0043-feed-the-decoder-with-http-range.md)）。HTTP Range で食わせ、**鳴り出すまで 328ms** / アンダーラン 0 |
 | **次の曲の先読み** | **完了**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。曲送り **20ms** |
 | **音声キャッシュの上限** | **完了**（→ [ADR-0045](adr/0045-bound-the-audio-cache-and-switch-the-title-when-the-sound-does.md)）。既定 8GB |
-| **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限のみ。出力デバイス・効果は未着手 |
+| **設定の画面** | **完了**（→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。キャッシュ上限は設定の面、出力デバイスと方式は再生バー（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）、効果は EQ/VFX の面（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)） |
 | **アーティスト軸・フォルダ軸** | **完了**（→ [ADR-0047](adr/0047-browse-by-artist-and-folder-on-the-desktop.md)）。`rel_path` は 1,967 件すべて揃っている |
 | **音量調整** | **完了**（→ [ADR-0048](adr/0048-adjust-volume-after-the-ring-buffer.md)）。**BP では原音そのまま**（[ADR-0035](adr/0035-output-modes-and-bit-perfect.md) 決定2） |
 | **出力先と方式の選択** | **完了**（→ [ADR-0049](adr/0049-choose-the-output-device-and-tell-the-truth-about-bit-perfect.md)）。ここで**排他 BP が成立していないことが判明**し、[ADR-0050](adr/0050-write-the-exclusive-wasapi-output-ourselves.md) で直した |
 | `data/local`（Room）・`data/preference` の共有 | 未着手 |
 | **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
 | **効果（EQ / VEFX）の設定** | **完了**（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)）。**鳴らしたまま反映**。BP 中は掛からない |
+| **プレイリスト** | **未着手**。M3U のパーサと書き出しは `shared` にあるが、保存先（Android は Room）と画面が無い |
+| **配布とオンライン更新** | **未着手**。`app/latest` / `app/download` は `shared` にあるが、**Windows 版は配布形式そのものが未定**（→ [09](09-release.md) は Android のみ） |
+| ガイド画面 | 未着手 |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
 
 ### v1〜v7 に含まない（将来）
