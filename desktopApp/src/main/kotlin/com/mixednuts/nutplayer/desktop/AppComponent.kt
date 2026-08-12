@@ -9,6 +9,10 @@ import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
 import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
 import com.mixednuts.nutplayer.desktop.data.DesktopSettingsStore
 import com.mixednuts.nutplayer.desktop.data.DesktopStorage
+import com.mixednuts.nutplayer.desktop.update.DesktopAppUpdateRepository
+import com.mixednuts.nutplayer.desktop.update.InstallerDownload
+import com.mixednuts.nutplayer.desktop.update.InstallerLauncher
+import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.library.LibraryPresenter
 import com.mixednuts.nutplayer.desktop.ui.login.LoginPresenter
@@ -158,6 +162,24 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         scope = scope,
     )
 
+    /**
+     * 更新（docs/adr/0054）。
+     *
+     * **アプリを終わらせる手は外から渡す。** ここで `exitProcess` を呼ぶと
+     * 再生中のデバイスを閉じずに落ちる。`Main` が窓を畳む経路へ繋ぐ。
+     */
+    fun updatePresenter(quit: () -> Unit): UpdatePresenter = UpdatePresenter(
+        repository = DesktopAppUpdateRepository(network.api, network.errorMapper),
+        download = InstallerDownload(
+            client = network.streamingClient,
+            // **保存済みの値を都度読む。** 接続先は設定画面から変えられる。
+            serverBaseUrl = { settings.settings.value.serverBaseUrl },
+            directory = DesktopStorage.directory.resolve(UPDATE_DIRECTORY),
+        ),
+        launcher = InstallerLauncher(quit),
+        scope = scope,
+    )
+
     /** 再生の起点。**アルバムからもフォルダからも同じものを通す**（docs/adr/0047）。 */
     private val queueStarter = QueueStarter(controller, Random.Default)
 
@@ -181,5 +203,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         const val AUDIO_CACHE_DIRECTORY = "audio"
 
         const val VERBOSE_ENV = "NUTPLAYER_VERBOSE"
+
+        /** 落としたインストーラの置き場。`%LOCALAPPDATA%\NutPlayer\update`。 */
+        const val UPDATE_DIRECTORY = "update"
     }
 }

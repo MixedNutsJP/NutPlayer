@@ -82,8 +82,24 @@ Name: "{autodesktop}\NutPlayer"; Filename: "{app}\NutPlayer.exe"; Tasks: desktop
 [Run]
 Filename: "{app}\NutPlayer.exe"; Description: "NutPlayer を起動する"; Flags: nowait postinstall skipifsilent
 
+; **アプリ自身が更新するときの導線**（docs/adr/0054）。
+; `/SILENT` では上の行が `skipifsilent` で飛ぶので、明示的に頼まれたときだけ開き直す。
+;
+;   NutPlayer_v1.2.0_setup.exe /SILENT /NORESTART /relaunch=1
+;
+; **既定では開き直さない。** 手でサイレント実行した人にとっては
+; 勝手に起動されるほうが困る。
+Filename: "{app}\NutPlayer.exe"; Flags: nowait; Check: WantsRelaunch
+
 [UninstallDelete]
 ; 消すのはプログラムの置き場だけ。**設定とキャッシュ
 ; （`{localappdata}\NutPlayer`）には触らない**（docs/adr/0053 決定6）。
 ; 入れ直すたびに 82GB のライブラリを落とし直させる方が害が大きい。
 Type: dirifempty; Name: "{app}"
+
+[Code]
+{ `/relaunch=1` が渡されたか。アプリからの更新だけが渡す（docs/adr/0054）。 }
+function WantsRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

@@ -52,6 +52,7 @@ import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
+import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 
 /**
@@ -65,6 +66,7 @@ import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 fun LibraryScreen(
     presenter: LibraryPresenter,
     settingsPresenter: SettingsPresenter,
+    updatePresenter: UpdatePresenter,
     effectPresenter: EffectPresenter,
     controller: PlaybackController,
     volumeControl: VolumeControl,
@@ -111,6 +113,7 @@ fun LibraryScreen(
                     when (tool) {
                         ToolPane.SETTINGS -> SettingsPane(
                             presenter = settingsPresenter,
+                            updatePresenter = updatePresenter,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
 

@@ -125,6 +125,17 @@ compose.desktop {
          */
         jvmArgs += listOf("--enable-native-access=ALL-UNNAMED")
 
+        /*
+         * **自分の版を実行時に知るため**（docs/adr/0054）。
+         *
+         * 更新の判定に要る。`jpackage.app-version` でも取れるが、あれは
+         * 配布物でしか入らないので、開発中の起動と食い違う。
+         * ここへ書けば `run` にも配布物にも同じ値が入る。
+         *
+         * **開発機のパスと違い、版は焼き込んでよい**（機械に依存しないため）。
+         */
+        jvmArgs += "-Dnutplayer.version=$desktopAppVersion"
+
         nativeDistributions {
             /*
              * **配布するのは Inno Setup で包んだ exe**（docs/adr/0053 決定2）。

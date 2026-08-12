@@ -3,6 +3,11 @@ package com.mixednuts.nutplayer.desktop.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
+import com.mixednuts.nutplayer.desktop.update.UpdateState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +37,11 @@ import androidx.compose.ui.unit.dp
  * 再生バーは敷いたままなので、**設定を見ている間も音は止まらず操作もできる。**
  */
 @Composable
-fun SettingsPane(presenter: SettingsPresenter, modifier: Modifier = Modifier) {
+fun SettingsPane(
+    presenter: SettingsPresenter,
+    updatePresenter: UpdatePresenter,
+    modifier: Modifier = Modifier,
+) {
     val state by presenter.uiState.collectAsState()
 
     // 開くたびに数え直す。閉じている間に増えているのが普通。
@@ -77,7 +86,110 @@ fun SettingsPane(presenter: SettingsPresenter, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(8.dp))
         Hint("下げるとその場で整理します。いま鳴っている曲と、先に読み込んだ次の曲は消しません。")
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        Spacer(Modifier.height(24.dp))
+
+        UpdateSection(updatePresenter)
     }
+}
+
+/**
+ * 更新（docs/adr/0054）。
+ *
+ * **押すまで何もしない。** 起動のたびに勝手に確かめると、
+ * サーバが落ちているときに毎回赤字が出る。
+ */
+@Composable
+private fun UpdateSection(presenter: UpdatePresenter) {
+    val state by presenter.state.collectAsState()
+
+    SectionTitle("更新")
+    Text(
+        text = "いまの版: ${presenter.installedVersionName ?: "分からない"}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(Modifier.height(12.dp))
+
+    when (val current = state) {
+        UpdateState.Idle -> {
+            ActionButton("更新を確認", onClick = presenter::check)
+        }
+
+        UpdateState.Checking -> Hint("確認しています…")
+
+        UpdateState.UpToDate -> {
+            Hint("最新です。")
+            Spacer(Modifier.height(8.dp))
+            ActionButton("もう一度確認", onClick = presenter::check)
+        }
+
+        is UpdateState.Available -> {
+            Text(
+                text = "${current.release.versionName} があります",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            current.release.notes?.let {
+                Spacer(Modifier.height(4.dp))
+                Hint(it)
+            }
+            Spacer(Modifier.height(12.dp))
+            ActionButton("ダウンロード", onClick = presenter::downloadUpdate)
+        }
+
+        is UpdateState.Downloading -> {
+            // 長さが分からないときは割合を装わない（docs/adr/0054 決定3）。
+            Hint(
+                current.progress
+                    ?.let { "ダウンロード中… ${(it * 100).toInt()}%" }
+                    ?: "ダウンロード中…",
+            )
+        }
+
+        is UpdateState.Ready -> {
+            Text(
+                text = "${current.release.versionName} を入れる準備ができました",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Hint("いったん終了し、入れ替えたあと開き直します。再生中なら止まります。")
+            Spacer(Modifier.height(12.dp))
+            ActionButton("いま更新する", onClick = presenter::installAndRestart)
+        }
+
+        is UpdateState.Failed -> {
+            Text(
+                text = current.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Spacer(Modifier.height(12.dp))
+            ActionButton("もう一度確認", onClick = presenter::check)
+        }
+
+        UpdateState.VersionUnknown -> Hint(
+            "この起動では版が分からないため、更新を確認できません。" +
+                "配布物から起動すると確認できます。",
+        )
+    }
+}
+
+@Composable
+private fun ActionButton(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

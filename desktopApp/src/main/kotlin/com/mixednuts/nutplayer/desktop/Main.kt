@@ -22,6 +22,13 @@ fun main() = application {
     val component = remember(scope) { AppComponent(scope) }
 
     // **再生スレッドを畳んでからプロセスを終える。** デバイスを掴んだままにしない。
+    /*
+     * **アプリを終わらせる手を渡す**（docs/adr/0054）。
+     * Windows は実行中の自分自身を置き換えられないので、
+     * インストーラを起こしたらこちらは退く。
+     */
+    val updatePresenter = remember(component) { component.updatePresenter(quit = ::exitApplication) }
+
     DisposableEffect(component) {
         onDispose { component.close() }
     }
@@ -32,7 +39,7 @@ fun main() = application {
         state = rememberWindowState(width = 1280.dp, height = 760.dp),
     ) {
         NutPlayerTheme {
-            RootScreen(component)
+            RootScreen(component, updatePresenter)
         }
     }
 }

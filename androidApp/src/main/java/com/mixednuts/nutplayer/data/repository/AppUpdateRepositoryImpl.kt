@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.data.repository
 import com.mixednuts.nutplayer.remote.ErrorMapper
 import com.mixednuts.nutplayer.remote.api.NutPlayerApi
 import com.mixednuts.nutplayer.remote.dto.AppReleaseDto
+import com.mixednuts.nutplayer.domain.model.AppPlatform
 import com.mixednuts.nutplayer.domain.model.AppRelease
 import com.mixednuts.nutplayer.domain.repository.AppUpdateRepository
 import com.mixednuts.nutplayer.domain.result.AppError
@@ -17,7 +18,8 @@ class AppUpdateRepositoryImpl @Inject constructor(
 ) : AppUpdateRepository {
 
     override suspend fun fetchLatest(): AppResult<AppRelease?> = runCatching {
-        api.latestAppRelease().toDomain()
+        // **APK が欲しいと名乗る。** 同じ入口で Windows の配布物も配られる（docs/adr/0054）。
+        api.latestAppRelease(AppPlatform.ANDROID.wire).toDomain()
     }.fold(
         onSuccess = { AppResult.Success(it) },
         onFailure = { throwable ->

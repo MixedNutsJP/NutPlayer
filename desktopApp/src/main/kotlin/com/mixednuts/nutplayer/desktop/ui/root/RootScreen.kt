@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mixednuts.nutplayer.desktop.AppComponent
+import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.ui.library.LibraryScreen
 import com.mixednuts.nutplayer.desktop.ui.login.LoginScreen
 
@@ -26,7 +27,7 @@ import com.mixednuts.nutplayer.desktop.ui.login.LoginScreen
  * 入れるより `when` 1つの方が読める。増えたら考える。
  */
 @Composable
-fun RootScreen(component: AppComponent) {
+fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
     val state by component.rootPresenter.uiState.collectAsState()
 
     when (val current = state) {
@@ -43,6 +44,7 @@ fun RootScreen(component: AppComponent) {
         is RootUiState.Ready -> LibraryScreen(
             presenter = component.libraryPresenter,
             settingsPresenter = component.settingsPresenter,
+            updatePresenter = updatePresenter,
             effectPresenter = component.effectPresenter,
             controller = component.controller,
             volumeControl = component.volumeControl,

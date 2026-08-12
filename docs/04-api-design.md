@@ -595,17 +595,35 @@ curl -H "Authorization: Bearer $TOKEN" ".../api/v1/sync?since=<server_time>" | j
 
 ---
 
-## 7. アプリ更新（v1.2.0 で追加）
+## 7. アプリ更新（v1.2.0 で追加 / v1.3 で Windows 対応）
 
-自前配布のため Play の更新経路が無い。**APK と版情報を NutStream が配る**
-（→ [ADR-0031](adr/0031-update-the-app-from-the-server.md)）。
+自前配布のため Play の更新経路が無い。**配布物と版情報を NutStream が配る**
+（→ [ADR-0031](adr/0031-update-the-app-from-the-server.md) /
+[ADR-0054](adr/0054-update-windows-from-the-server.md)）。
 認証は既存の Bearer（`music.read`）で、新しい認証方式は無い。
 
-### GET /api/v1/app/latest
+### 配布物は2種類ある
+
+**Android の APK と Windows のインストーラは別物**として配る。
+版も配布経路も独立していて、片方を上げてももう片方は上がらない。
+
+| `platform` | 実体 | Content-Type |
+|---|---|---|
+| `android`（既定） | `NutPlayer_v<version>.apk` | `application/vnd.android.package-archive` |
+| `windows` | `NutPlayer_v<version>_setup.exe` | `application/octet-stream` |
+
+**`platform` を省いたら `android`。** 既存のクライアント（v1.3.0 以前の
+Android 版）はこの引数を送らないので、省略時の挙動を変えると壊れる。
+
+未知の値（`ios` など）は **400 `bad_request`**。黙って android を返さない。
+返してしまうと、Windows 版が APK を掴んで「壊れたインストーラ」を実行しうる。
+
+### GET /api/v1/app/latest?platform=android|windows
 
 ```jsonc
 // 200
 {
+  "platform": "windows",      // 必須。**要求と同じ値を返すこと**
   "version_code": 10200,      // 必須。比較はこの値だけで行う
   "version_name": "1.2.0",    // 必須。表示専用
   "notes": "…",               // 任意
@@ -614,29 +632,61 @@ curl -H "Authorization: Bearer $TOKEN" ".../api/v1/sync?since=<server_time>" | j
 }
 ```
 
+**`platform` を必ず返してください。** クライアントは要求した値と突き合わせ、
+**違えば「更新なし」として何もしません。**
+
+理由は、`platform` を知らないサーバがこの引数を**黙って無視する**ためです。
+無視されると Windows 版が **APK の版情報を受け取り**、
+「更新があります」と出したうえで APK を `setup.exe` として実行しに行きます。
+`sha256` も `size_bytes` も APK のものとして正しいので、**照合では気づけません。**
+
+応答が自分の素性を名乗れば、この取り違えは構造的に起きません。
+
 **未公開時は 404 `not_found`。** クライアントはこれを失敗ではなく
 「更新なし」として扱う（利用者に赤字を出さない）。
+**片方だけ公開されている状態は正常**で、Windows 版が未公開なら
+`?platform=windows` だけが 404 になる。
 
 `version_name` は表示専用で、比較には使わない。**文字列比較では
 `1.10.0 < 1.9.0` になる**ため、判定は `version_code` の整数比較のみ。
 
-### GET /api/v1/app/download
+### GET /api/v1/app/download?platform=android|windows
 
-APK をそのまま返す。空ボディ 200 + `X-Accel-Redirect` で nginx へ委譲する
-（音声と同じ経路）。
+配布物をそのまま返す。空ボディ 200 + `X-Accel-Redirect` で nginx へ委譲する
+（音声と同じ経路）。未公開時は 404。
+Range/206 は nginx 委譲で自動的に満たされる。
 
-```
-Content-Type: application/vnd.android.package-archive
-```
-
-未公開時は 404。Range/206 は nginx 委譲で自動的に満たされる。
+**`latest` と `download` は同じ `platform` で揃っていること。**
+`latest` が返した `sha256` と、`download` が返すバイトの実測が
+食い違ってはならない（クライアントは照合して、違えば入れない）。
 
 ### 版の一致
 
-`version_code` は APK の実体と一致していなければならない。ずれると
+`version_code` は配布物の実体と一致していなければならない。ずれると
 「更新があると出るのに、入れても版が変わらない」状態になる。
 
-サーバ側の publish CLI が **APK の `AndroidManifest.xml`（バイナリXML）から
-`version_code` / `version_name` を自動で読み取り**、`sha256` と `size_bytes` を
-実バイトから計算して、APK と `latest.json` を `os.replace` で原子的に配置する。
-**手で書き写す経路が無いので、版ずれが構造的に起きない。**
+**どちらの `platform` でも、版は配布物そのものから読む。**
+手で書き写す経路を作らないこと。ここが構造的に版ずれを防いでいる。
+
+| | 読み取り元 | `version_code` の作り方 |
+|---|---|---|
+| android | APK の `AndroidManifest.xml`（バイナリXML） | そこに書かれている整数をそのまま |
+| windows | setup.exe の VersionInfo（`FileVersion` / `ProductVersion`） | `x.y.z` を **100 進の位取り**で畳む |
+
+Windows の実行ファイルには整数の版が無いので、`x.y.z` から導出する。
+
+```
+version_code = Σ part[i] × 100^(n-1-i)
+
+1.0.0    → 1×100² + 0×100¹ + 0 → 10000
+1.2.3    → 1×100² + 2×100¹ + 3 → 10203
+12.34.56 →                       123456
+```
+
+- 各桁は **0〜99**。外れていたら publish を失敗させる（黙って丸めない）
+- Android の `versionCode` と**同じ規則**なので、クライアント側の比較は1本で済む
+- `sha256` と `size_bytes` は実バイトから計算する
+
+インストーラの VersionInfo は Inno Setup の `VersionInfoVersion` が書き込む。
+クライアント側は `desktopApp/build.gradle.kts` の `desktopAppVersion` から
+そこまで一本道になっており、**人が転記する箇所は無い。**
