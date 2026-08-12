@@ -144,7 +144,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **効果（EQ / VEFX）の設定** | **完了**（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)）。**鳴らしたまま反映**。BP 中は掛からない |
 | **プレイリスト** | **完了**（→ [ADR-0055](adr/0055-keep-desktop-playlists-in-json.md)）。保持は JSON（Room 相当の性質を持たせた）。**M3U の往復を実測**。照合もユースケースも `shared` のまま使うので Android 版と同じ |
 | **配布（インストーラ）** | **完了**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。JRE 同梱の Inno Setup 製 exe。50.3 MB / 展開後 128 MB。手順は [09 §6](09-release.md#6-windows-版の配布) |
-| **オンライン更新** | **クライアントは実装済み**（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。インストーラを別プロセスとして起こし、自分は退く。**サーバ側が `platform` に対応するまで動かない**（対応までは「最新です」と出る） |
+| **オンライン更新** | **完了**（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。インストーラを別プロセスとして起こし、自分は退く。**2026-08-13 に実際の更新が通った** |
 | ガイド画面 | 未着手 |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
 

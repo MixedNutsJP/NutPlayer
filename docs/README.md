@@ -30,7 +30,7 @@
 
 | 依頼 | 内容 | 状態 |
 |---|---|---|
-| [Windows 版の更新配信](request-windows-app-update.md) | `app/latest` と `app/download` に `platform` を足す | **依頼中**（2026-08-13） |
+| [Windows 版の更新配信](request-windows-app-update.md) | `app/latest` と `app/download` に `platform` を足す | **対応済み**（2026-08-13。実際の更新が通った） |
 
 **これまでの依頼はすべて完了している**（下表）。依頼書そのものは役目を終えたので
 リポジトリからは消してある。**必要なら git 履歴から取り出せる**（〜`1749fa2`）。

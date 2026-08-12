@@ -16,6 +16,14 @@
  *
  *   java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ico
  *
+ * **2つ出す。**
+ *
+ *   NutPlayer.ico                     インストーラと exe（Windows のシェルが読む）
+ *   src/main/resources/icon.png       窓とタスクバー（Compose が読む）
+ *
+ * 窓のアイコンは exe の埋め込みとは別物で、AWT の窓へ渡す必要がある。
+ * **同じ絵を2度描かない**ように、どちらもここから出す。
+ *
  * **Android のアイコンを変えたときだけ走らせる。** 出力はリポジトリへ入れてある
  * （ビルドのたびに作らないのは、これが「素材」であってビルドの生成物ではないため）。
  */
@@ -31,6 +39,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +66,9 @@ public final class IconFromAndroid {
      */
     private static final int[] SIZES = {16, 24, 32, 48, 64, 128, 256};
 
+    /** 窓とタスクバー用の1枚。縮小は Compose に任せるので大きめに取る。 */
+    private static final int WINDOW_ICON_SIZE = 256;
+
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args.length > 0 ? args[0] : "NutPlayer.ico");
 
@@ -67,6 +79,17 @@ public final class IconFromAndroid {
         writeIco(output, pngs);
 
         System.out.println("OK: " + output.toAbsolutePath() + " (" + SIZES.length + " 枚)");
+
+        /*
+         * 窓とタスクバー用。**Compose は .ico を読めない**ので PNG で置く。
+         * 大きいものを1枚だけ渡し、縮小は Compose に任せる
+         * （窓のアイコンは 16px まで潰れないので、.ico ほど段階が要らない）。
+         */
+        Path windowIcon = output.resolveSibling("..").resolve("src/main/resources/icon.png")
+            .normalize();
+        Files.createDirectories(windowIcon.getParent());
+        Files.write(windowIcon, toPng(render(WINDOW_ICON_SIZE)));
+        System.out.println("OK: " + windowIcon.toAbsolutePath());
     }
 
     private static BufferedImage render(int size) {

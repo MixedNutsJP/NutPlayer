@@ -4,6 +4,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -36,6 +37,16 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "NutPlayer",
+        /*
+         * 窓とタスクバーのアイコン（docs/adr/0053 の追記）。
+         *
+         * **exe に埋めたアイコンとは別物。** あちらは Windows のシェルが読むもので、
+         * 窓のアイコンは AWT の窓へ渡す必要がある。渡さないと Compose の既定が出る。
+         *
+         * 絵は `installer/IconFromAndroid.java` が .ico と一緒に出す。
+         * **同じ絵を2度描かない。**
+         */
+        icon = painterResource("icon.png"),
         state = rememberWindowState(width = 1280.dp, height = 760.dp),
     ) {
         NutPlayerTheme {
