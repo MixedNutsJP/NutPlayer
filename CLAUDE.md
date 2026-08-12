@@ -12,6 +12,7 @@ NutPlayer/
 ├ desktopApp/    Windows アプリ（Compose Desktop 1.7.3）。ライブラリはフェイク、**再生は実動**
 ├ native/        nutaudio（miniaudio 0.11.21 同梱）。`native/build.ps1` で DLL を作る
 ├ docs/          設計文書。仕様の source of truth
+├ scripts/       配布物を作る（Android の APK / Windows のインストーラ）
 ├ fixes/ tools/  NAS ライブラリ整備用（アプリのビルドには不要）
 └ settings.gradle.kts, gradlew, ...   Gradle ルートはリポジトリ直下
 ```
@@ -45,7 +46,10 @@ NutPlayer/
 ./gradlew :androidApp:testDebugUnitTest    # data / playback / ui のテスト
 ./gradlew :desktopApp:test                 # Windows 版の純粋ロジック（stream/ など）
 ./gradlew :androidApp:assembleDebug
-./gradlew :androidApp:assembleRelease      # keystore.properties が必要
+./gradlew :androidApp:assembleRelease      # keystore.properties が必要（配るときは上の script）
+
+powershell scripts/build-android.ps1       # APK を作る（検証つき）。-Debug / -SkipTests
+powershell scripts/build-windows.ps1       # インストーラを作る（検証つき）。-SkipTests
 
 powershell native/build.ps1                # nutaudio.dll（音声を触る前に必要）
 ./gradlew :desktopApp:run -Pmusic=<dir>    # Windows 版を起動する

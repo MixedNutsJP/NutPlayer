@@ -133,6 +133,24 @@ Room・Hilt・Media3・Coil は各ライブラリ同梱のルール頼み。**�
 
 ## 4. 配布方法
 
+### 作り方
+
+```powershell
+powershell scripts/build-android.ps1            # release（署名つき）
+powershell scripts/build-android.ps1 -Debug     # debug
+```
+
+script は版を `androidApp/build.gradle.kts` から読み、テストを通し、
+**出来た APK の署名を `apksigner` で確かめて証明書の SHA-256 を出す。**
+§1 に控えてある値と見比べれば、鍵を取り違えていないか分かる。
+
+**鍵が無くてもビルドは通る**（§2）ので、その場合は作る前に警告を出す。
+作った後では取り違えたまま配りうる。
+
+**版は上げない。** どの桁を上げるかは判断なので手で書き換える（§5）。
+
+### 置き場所
+
 **自前のサーバに APK を置く**（2026-08-10 決定）。
 
 ```
@@ -359,15 +377,26 @@ versionCode  10300
 
 ### 作り方
 
+```powershell
+powershell scripts/build-windows.ps1
+```
+
+出力は `desktopApp/build/installer/NutPlayer_v<version>_setup.exe`。
+
+script は**道具の有無を先に見て、テストを通し、出来たものを確かめる**ところまでやる。
+`-SkipTests` で検証を飛ばせるが、**配るものには使わないこと。**
+
+中でやっているのはこの2つ。
+
 ```bash
 powershell native/build.ps1                  # 先に nutaudio.dll を作る
 ./gradlew :desktopApp:packageInstaller
 ```
 
-出力は `desktopApp/build/installer/NutPlayer_v<version>_setup.exe`。
-
 **DLL を作らずに走らせると止まる。** 無いまま包むと、起動して初めて
 「見つからない」で落ちるインストーラができ上がるため、意図的に落としてある。
+
+**アプリが起動していると止まる。** `nutaudio.dll` は起動中に置き換えられない。
 
 ### 必要な道具
 
@@ -426,6 +455,9 @@ Get-NetTCPConnection -OwningProcess (Get-Process NutPlayer).Id | Where-Object Re
 
 見るのは4つ。**どれも「開発機で動いた」では代わりにならない。**
 
+**1〜2 は `scripts/build-windows.ps1` が自動で見る**（欠けていればビルドを落とす）。
+3〜4 は入れてからでないと分からないので手で確かめる。
+
 1. **`jdk.crypto.ec` が入っているか。** 抜けると配布した版だけ HTTPS が繋がらない。
    `suggestRuntimeModules` は**これを挙げない**（静的解析なので実行時の読み込みが見えない）
 2. **開発ツリーのパスが焼かれていないか。** 焼かれていると、この機械では
@@ -457,4 +489,4 @@ java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ic
 
 | 版 | 日付 | 中身 |
 |---|---|---|
-| 1.0.0 | 2026-08-12 | 最初の配布物。インストーラ 52.8 MB / 展開後 132 MB |
+| 1.0.0 | 2026-08-12 | 最初の配布物。インストーラ 50.3 MB / 展開後 128 MB |

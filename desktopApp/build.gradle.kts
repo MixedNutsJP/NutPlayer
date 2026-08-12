@@ -234,6 +234,17 @@ val packageInstaller by tasks.registering(Exec::class) {
         installerScript,
     )
 
+    /*
+     * **入力を宣言しないと古いインストーラが残る。**
+     *
+     * 出力だけ宣言していたときは、アプリ一式を作り直しても
+     * `packageInstaller` が `UP-TO-DATE` になり、**中身が古いまま**の
+     * exe が出来ていた。作り直したつもりで配る事故になる。
+     */
+    inputs.dir(appImagePath).withPropertyName("アプリ一式")
+    inputs.file(installerScript).withPropertyName("Inno Setup のスクリプト")
+    inputs.property("version", desktopAppVersion)
+
     outputs.dir(installerOutputDir)
 }
 

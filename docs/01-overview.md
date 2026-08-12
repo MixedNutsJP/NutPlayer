@@ -143,7 +143,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **再生の UI への接続**（キュー・シーク・一時停止・曲送り） | **完了**（→ [ADR-0040](adr/0040-drive-desktop-playback-through-the-shared-controller.md)） |
 | **効果（EQ / VEFX）の設定** | **完了**（→ [ADR-0051](adr/0051-edit-effects-from-a-desktop-pane.md)）。**鳴らしたまま反映**。BP 中は掛からない |
 | **プレイリスト** | **未着手**。M3U のパーサと書き出しは `shared` にあるが、保存先（Android は Room）と画面が無い |
-| **配布（インストーラ）** | **完了**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。JRE 同梱の Inno Setup 製 exe。52.8 MB / 展開後 132 MB。手順は [09 §6](09-release.md#6-windows-版の配布) |
+| **配布（インストーラ）** | **完了**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。JRE 同梱の Inno Setup 製 exe。50.3 MB / 展開後 128 MB。手順は [09 §6](09-release.md#6-windows-版の配布) |
 | **オンライン更新** | **未着手**。`app/latest` / `app/download` は `shared` にあるが、Windows は実行中の自分自身を置き換えられないので別プロセスに任せる形になる |
 | ガイド画面 | 未着手 |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
