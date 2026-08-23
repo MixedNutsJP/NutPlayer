@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalFocusManager
 
 /**
- * **押した当人が消える**操作を包む（→ [ADR-0057](../../../../../../../../docs/adr/0057-release-focus-before-removing-the-clicked-control.md)）。
+ * **押した当人が消える**操作を包む（→ [ADR-0057](../../../../../../../../docs/adr/0057-keep-the-focus-node-chain-stable-while-browsing-folders.md)）。
  *
  * ## なぜ要るか
  *

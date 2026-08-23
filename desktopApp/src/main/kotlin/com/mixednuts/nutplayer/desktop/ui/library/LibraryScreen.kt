@@ -377,22 +377,38 @@ private fun FolderColumns(
     }
 
     BoxWithConstraints(modifier = modifier) {
-        // 等分しても読める幅が残るか。残らなければ最低幅で並べて横に流す。
-        val fits = COLUMN_MIN_WIDTH * browse.columns.size <= maxWidth
         val scrollState = rememberScrollState()
+
+        /*
+         * **横に流す指定を出し入れしない**（→ [ADR-0057](../../../../../../../docs/adr/0057-keep-the-focus-node-chain-stable-while-browsing-folders.md)）。
+         *
+         * `horizontalScroll` は中に `FocusTargetModifierNode` を持っている
+         * （`Scrollable.kt:332`）。列の数で付けたり外したりすると、
+         * **焦点を持った行の上に焦点ノードが割り込む／消える。**
+         * 割り込んだノードは `Inactive` で生まれるため、祖先は `ActiveParent` のまま
+         * 「焦点を持つ子」を見失い、次にどこかを押した時点で落ちる。
+         *
+         * そこで**常に付けておき、幅の方を自分で決める。** 収まるときは
+         * 全部を足すと画面幅ちょうどになるので、流れる余地が無く見た目は変わらない。
+         */
+        val dividers = COLUMN_DIVIDER_WIDTH * (browse.columns.size - 1)
+        val even = (maxWidth - dividers) / browse.columns.size
+        val fits = even >= COLUMN_MIN_WIDTH
+        val columnWidth = if (fits) even else COLUMN_MIN_WIDTH
 
         // **潜ったら右端を見せる。** 増えた列が画面の外だと、開いたことに気づけない。
         LaunchedEffect(browse.path, fits) {
             if (!fits) scrollState.animateScrollTo(scrollState.maxValue)
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .let { if (fits) it else it.horizontalScroll(scrollState) },
-        ) {
+        Row(modifier = Modifier.fillMaxSize().horizontalScroll(scrollState)) {
             browse.columns.forEachIndexed { index, column ->
-                if (index > 0) VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                if (index > 0) {
+                    VerticalDivider(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        thickness = COLUMN_DIVIDER_WIDTH,
+                    )
+                }
                 FolderColumnPane(
                     column = column,
                     playlistPresenter = playlistPresenter,
@@ -401,11 +417,8 @@ private fun FolderColumns(
                     onOpen = onOpen,
                     onPlayFolder = onPlayFolder,
                     onPlayTrack = onPlayTrack,
-                    modifier = if (fits) {
-                        Modifier.weight(1f).fillMaxHeight()
-                    } else {
-                        Modifier.width(COLUMN_MIN_WIDTH).fillMaxHeight()
-                    },
+                    // **weight を使わない。** 横に流せる Row の中では効かない。
+                    modifier = Modifier.width(columnWidth).fillMaxHeight(),
                 )
             }
         }
@@ -507,6 +520,9 @@ private fun entryKeyOf(entry: FolderNode): String = when (entry) {
 
 /** 列1つに要る最低幅。これを割ると曲名が読めなくなる。 */
 private val COLUMN_MIN_WIDTH = 280.dp
+
+/** 列の間の線。幅の計算に入れるので、引く側と同じ値を1か所に持つ。 */
+private val COLUMN_DIVIDER_WIDTH = 1.dp
 
 @Composable
 private fun EmptyNote(text: String) {
