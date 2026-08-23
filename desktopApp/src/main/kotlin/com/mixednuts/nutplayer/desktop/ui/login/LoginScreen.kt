@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.desktop.ui.login
 
 import com.mixednuts.nutplayer.desktop.ui.AppErrorText
+import com.mixednuts.nutplayer.desktop.ui.component.rememberSelfRemovingClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,12 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
 
     val busy = state is LoginUiState.InProgress
-    val submit = { presenter.signIn(server, username, password) }
+    /*
+     * 通ると画面ごと入れ替わる。**焦点はパスワード欄に載ったまま**なので、
+     * ここで外しておかないと後で無関係な場所が落ちる（docs/adr/0057）。
+     * Enter からもボタンからも同じ道を通す。
+     */
+    val submit = rememberSelfRemovingClick { presenter.signIn(server, username, password) }
 
     Surface(color = MaterialTheme.colorScheme.background) {
         Box(modifier = Modifier.fillMaxSize()) {

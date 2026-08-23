@@ -49,6 +49,7 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.desktop.ui.component.HighResBadge
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
@@ -336,11 +337,12 @@ private fun AlbumList(
                     secondary = buildString {
                         append(album.albumArtist.value)
                         album.year?.let { append(" ・ $it") }
-                        if (album.isHighResolution) append(" ・ HR")
                     },
                     trailing = "${album.trackCount} 曲",
                     isSelected = album.id == selectedId,
                     onClick = { onSelect(album) },
+                    // 説明文の「・HR」をやめてバッジにする。Android 版と同じ形。
+                    isHighResolution = album.isHighResolution,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
@@ -473,6 +475,7 @@ private fun FolderColumnPane(
                         trailing = formatDuration(entry.track.durationSeconds),
                         isSelected = entry.track.id == playingId,
                         onClick = { onPlayTrack(column.path, entry.track.id) },
+                        isHighResolution = entry.track.quality.isHighResolution,
                         trailingContent = {
                             AddToPlaylistButton(
                                 playlists = playlists,
@@ -628,6 +631,7 @@ private fun TrackRow(
         trailing = formatDuration(track.durationSeconds),
         isSelected = isPlaying,
         onClick = onClick,
+        isHighResolution = track.quality.isHighResolution,
         trailingContent = trailingContent,
     )
 }
@@ -640,6 +644,8 @@ private fun ListRow(
     trailing: String,
     isSelected: Boolean = false,
     onClick: (() -> Unit)? = null,
+    /** 音源がハイレゾなら HR を出す。**出力がハイレゾかは別**（再生バーが出す）。 */
+    isHighResolution: Boolean = false,
     /** 行の右端に足すもの。プレイリストへの導線を差すのに使う。 */
     trailingContent: @Composable () -> Unit = {},
 ) {
@@ -672,6 +678,10 @@ private fun ListRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        // 曲名の伸び縮みに関わらず、長さの手前の定位置に出す（Android 版と同じ並び）。
+        if (isHighResolution) {
+            HighResBadge(modifier = Modifier.padding(end = 8.dp))
         }
         Text(
             text = trailing,

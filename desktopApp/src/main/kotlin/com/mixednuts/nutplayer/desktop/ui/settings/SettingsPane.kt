@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import com.mixednuts.nutplayer.desktop.ui.component.rememberSelfRemovingClick
 import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.update.UpdateState
 import androidx.compose.foundation.layout.Row
@@ -171,7 +172,8 @@ private fun AccountSection(presenter: SettingsPresenter) {
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(4.dp))
-            .clickable(onClick = presenter::signOut)
+            // 押すとログイン画面へ移り、このボタンごと消える（docs/adr/0057）。
+            .clickable(onClick = rememberSelfRemovingClick(presenter::signOut))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -282,7 +284,12 @@ private fun ActionButton(
             .background(
                 if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            /*
+             * **押すと自分が消える。** 「更新を確認」は確認中の文へ、
+             * 「保存」は切り替え中の文へ入れ替わる。焦点を持ったまま消えると
+             * 後で無関係な場所が落ちる（docs/adr/0057）。
+             */
+            .clickable(enabled = enabled, onClick = rememberSelfRemovingClick(onClick))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }

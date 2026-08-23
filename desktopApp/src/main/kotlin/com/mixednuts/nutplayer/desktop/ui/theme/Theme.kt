@@ -21,6 +21,13 @@ private val DarkScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFFB4B8BF),
     background = Color(0xFF101216),
     onBackground = Color(0xFFE3E3E3),
+    /*
+     * HR バッジの地色。**既定のままにしない。**
+     * `darkColorScheme()` の `tertiaryContainer` は紫系で、この配色の中で
+     * そこだけ別のアプリのように浮く。primary の緑に寄せた暗色を置く。
+     */
+    tertiaryContainer = Color(0xFF2C3A22),
+    onTertiaryContainer = Color(0xFFCDE7A8),
 )
 
 @Composable

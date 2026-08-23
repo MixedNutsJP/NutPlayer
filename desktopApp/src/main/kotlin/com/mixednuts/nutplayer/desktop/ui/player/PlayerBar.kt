@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.desktop.ui.player
 
 import com.mixednuts.nutplayer.desktop.ui.AppErrorText
+import com.mixednuts.nutplayer.desktop.ui.component.HighResBadge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
@@ -85,12 +86,26 @@ fun PlayerBar(
             TransportButton("⏭", enabled = queue.hasNext, onClick = controller::skipToNext)
 
             Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(
-                    text = track?.title ?: "再生していません",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = track?.title ?: "再生していません",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    /*
+                     * **音源がハイレゾであること**を示す。すぐ下に出る
+                     * `48kHz → 192kHz` と BP バッジは**出力の実際**で、別のことを言っている
+                     * （docs/adr/0049）。HR が点いていて BP が消えている状態は矛盾ではない。
+                     */
+                    if (track?.quality?.isHighResolution == true) HighResBadge()
+                }
                 Text(
                     text = describe(state, track?.artist),
                     style = MaterialTheme.typography.bodySmall,

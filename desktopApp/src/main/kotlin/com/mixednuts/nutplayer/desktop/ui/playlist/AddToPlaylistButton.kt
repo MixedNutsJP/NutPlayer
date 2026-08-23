@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.desktop.ui.component.rememberSelfRemovingClick
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.PlaylistSummary
 
@@ -43,6 +44,15 @@ fun AddToPlaylistButton(
     // 開いている間だけの状態なので Composable に閉じる（docs/06 §1.2）。
     var expanded by remember { mutableStateOf(false) }
 
+    /*
+     * **閉じる前に焦点を外す**（docs/adr/0057）。
+     *
+     * 献立の項目は `clickable` なので、押した瞬間に焦点がそこへ載る。
+     * その項目を持ったまま `expanded = false` にすると**焦点ごと消える。**
+     * 理由と何が起きるかは [rememberSelfRemovingClick] に書いてある。
+     */
+    val dismiss = rememberSelfRemovingClick { expanded = false }
+
     Box {
         Text(
             text = label,
@@ -55,12 +65,12 @@ fun AddToPlaylistButton(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
 
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
             DropdownMenuItem(
                 text = { Text("新規「$newPlaylistName」") },
                 onClick = {
                     onAddToNew(newPlaylistName)
-                    expanded = false
+                    dismiss()
                 },
             )
             if (playlists.isNotEmpty()) {
@@ -71,7 +81,7 @@ fun AddToPlaylistButton(
                     text = { Text("${playlist.name}（${playlist.trackCount} 曲）") },
                     onClick = {
                         onAddTo(playlist.id)
-                        expanded = false
+                        dismiss()
                     },
                 )
             }

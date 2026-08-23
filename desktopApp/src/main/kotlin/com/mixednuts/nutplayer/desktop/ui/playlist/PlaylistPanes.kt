@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mixednuts.nutplayer.desktop.ui.component.HighResBadge
+import com.mixednuts.nutplayer.desktop.ui.component.rememberSelfRemovingClick
 import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.PlaylistSummary
@@ -281,6 +283,8 @@ private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    // 引き当てられなかった行は素性が分からない。**推測で出さない。**
+                    if (entry.track?.quality?.isHighResolution == true) HighResBadge()
                     Action("×") { presenter.removeEntry(playlist.id, index) }
 
                     // 取っ手。ここだけが掴める。
@@ -330,6 +334,14 @@ private val ROW_HEIGHT = 40.dp
 
 @Composable
 private fun Action(label: String, onClick: () -> Unit) {
+    /*
+     * **押した当人が消えるものが混ざっている**（「×」は自分の行を、
+     * 「削除」は自分ごと面を消す）。焦点を持ったまま消えると後で落ちるので、
+     * ここで一律に外す（docs/adr/0057）。
+     *
+     * 呼ぶ側に判断させない。消えるかどうかは押してみるまで分からないし、
+     * 後から足したものが漏れる。
+     */
     Text(
         text = label,
         style = MaterialTheme.typography.bodySmall,
@@ -338,7 +350,7 @@ private fun Action(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.secondaryContainer)
-            .clickable(onClick = onClick)
+            .clickable(onClick = rememberSelfRemovingClick(onClick))
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
