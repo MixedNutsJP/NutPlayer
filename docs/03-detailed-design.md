@@ -147,6 +147,20 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 サイドバーの一番下が「設定」で、押すと**右側だけ**が設定に替わる
 （→ [ADR-0046](adr/0046-edit-the-cache-limit-from-a-desktop-settings-pane.md)）。
 
+面の見出しには**「再生」「シャッフル」を対で置く**
+（→ [ADR-0058](adr/0058-start-playback-from-the-level-above.md)）。
+
+```
+アーティスト   [再生] [シャッフル]   ← アルバムを跨いだ全曲
+アルバム      [再生] [シャッフル]
+フォルダ      [再生] [シャッフル]   ← 配下すべて。「すべて」＝全曲シャッフル
+プレイリスト   [再生] [シャッフル]
+```
+
+**一番下の階層まで降りなくても鳴らせるようにする。** 曲を1つ押す以外の道が無いと、
+シャッフルに至っては始めようが無い。フォルダは**配下の曲数**（孫以下を含む）で
+出し分けるので、フォルダしか無い段でも出る。
+
 曲をクリックすると `PlayAlbumUseCase` / `PlayFolderUseCase` → `QueueStarter`
 → `PlaybackController` と、**Android 版とまったく同じ道**を通る。
 
@@ -611,6 +625,7 @@ interface PlaylistRepository {
 | `GetAlbumDetailUseCase` | `operator fun invoke(albumId: AlbumId): Flow<List<Track>>` |
 | `SyncLibraryUseCase` | `suspend operator fun invoke(): AppResult<SyncSummary>` |
 | `PlayAlbumUseCase` | `suspend operator fun invoke(albumId: AlbumId, startAt: TrackId?, shuffled: Boolean): AppResult<Unit>` |
+| `PlayArtistUseCase` | `suspend operator fun invoke(artist: ArtistName, shuffled: Boolean): AppResult<Unit>` |
 | `ObserveFolderUseCase` | `operator fun invoke(path: String): Flow<List<FolderNode>>` |
 | `PlayFolderUseCase` | `suspend operator fun invoke(path: String, startAt: TrackId?, shuffled: Boolean): AppResult<Unit>` |
 | `ObservePlaylistsUseCase` | `operator fun invoke(): Flow<List<Playlist>>` |
@@ -626,8 +641,22 @@ interface PlaylistRepository {
 
 `CreatePlaylistUseCase` は**名前が衝突したら `(2)` を付ける**。上書きしない。
 
-`PlayFolderUseCase` / `PlayPlaylistUseCase` は `PlayAlbumUseCase` と同じ形で
-`queueStarter.start(tracks, startIndex, shuffled)` に落とす。**再生の起点はここに一本化する。**
+`PlayFolderUseCase` / `PlayArtistUseCase` / `PlayPlaylistUseCase` は
+`PlayAlbumUseCase` と同じ形で `queueStarter.start(tracks, startIndex, shuffled)` に落とす。
+**再生の起点はここに一本化する。**
+
+`PlayArtistUseCase` だけ `startAt` を取らない。アーティストは
+「ここから始めたい」対象になりにくく、**まとめて聴く**ための入口だから
+（→ [ADR-0058](adr/0058-start-playback-from-the-level-above.md)）。
+曲を集める順は**画面のアルバム一覧と同じ**にする。
+
+```kotlin
+val albums = repository.observeAlbums(AlbumFilter.ByArtist(artist)).first()
+val tracks = albums.flatMap { repository.observeTracks(it.id).first() }
+```
+
+`observeAllTracks()` を `albumArtist` で絞れば1回で済むが、**並びがリポジトリ任せ**になり
+画面と食い違いうる。「上から順に鳴る」は利用者が目で確かめられる約束なので、そちらを優先する。
 
 `shuffled` は既定値 `false` なので、**既存の呼び出しは変更不要**。
 シャッフル開始の作法（モードの適用と開始位置の抽選）は 3 つの UseCase に複製せず、
@@ -1323,7 +1352,7 @@ sealed interface RootUiState {
 | Library | `Loading` / `Ready(artists, albums, folders, playlists)` / `Failed` | `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `ObserveFolderUseCase`, `ObservePlaylistsUseCase`, `SyncLibraryUseCase` |
 | **FolderBrowser** | `Loading` / `Ready(breadcrumb, nodes)` | `ObserveFolderUseCase`, `PlayFolderUseCase` |
 | **PlaylistDetail** | `Loading` / `Ready(playlist)` / `NotFound` | `PlaylistRepository`, `PlayPlaylistUseCase`, `Move/RemovePlaylistEntryUseCase`, `ExportPlaylistUseCase` |
-| **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)` |
+| **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)`, `PlayArtistUseCase` |
 | AlbumDetail | `Loading` / `Ready(album, tracks)` / `Failed` | `GetAlbumDetailUseCase`, `PlayAlbumUseCase` |
 | Player | `PlaybackState` と `PlaybackMode` をそのまま利用 | `PlaybackConnection` |
 | Settings | `Ready(user, settings, effectSummary)` | `ObserveSessionUseCase`, `LogOutUseCase`, `SettingsRepository`, `AudioEffectRepository` |
