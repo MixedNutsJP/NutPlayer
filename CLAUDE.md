@@ -64,6 +64,7 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 ./gradlew :desktopApp:probeLibrary                     # 絞り込みとフォルダの木（音は鳴らない）
 ./gradlew :desktopApp:probeDevices                     # 機器の列挙と開閉（音は鳴らない）
 ./gradlew :desktopApp:probePlaylist                    # M3U の往復（音は鳴らない）
+./gradlew :desktopApp:probeIcons                       # 再生モードの絵柄を PNG に焼く
 ```
 
 - **`desktopApp` は JDK 22 以上**（FFM が要る）。手元に無ければ Gradle が落としてくる

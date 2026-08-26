@@ -413,6 +413,25 @@ tasks.register<JavaExec>("probePlaylist") {
     systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
 }
 
+/**
+ * 再生モードの絵柄を PNG に焼く。
+ *
+ *   ./gradlew :desktopApp:probeIcons
+ *
+ * **画面は開かない。** パスは文字列で持っているので書き間違えても組み上がり、
+ * テストでは捕まらない（ShuffleOn が一色の四角になっていた。docs/adr/0019 の追記）。
+ * 出た絵は `desktopApp/build/icons` に置く。**目で見るための道具。**
+ */
+tasks.register<JavaExec>("probeIcons") {
+    group = "verification"
+    description = "再生モードの絵柄を PNG に焼いて目で確かめられるようにする"
+    mainClass.set("com.mixednuts.nutplayer.desktop.ui.player.IconProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("-Dstdout.encoding=UTF-8")
+    args(layout.buildDirectory.dir("icons").get().asFile.absolutePath)
+}
+
 tasks.register<JavaExec>("probeLibrary") {
     group = "verification"
     description = "アーティストでの絞り込みと、フォルダの木・フォルダからの再生を確かめる"

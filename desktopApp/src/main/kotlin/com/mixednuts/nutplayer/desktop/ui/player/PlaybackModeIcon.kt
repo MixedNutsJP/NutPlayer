@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.desktop.ui.player
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -48,7 +49,16 @@ object PlaybackModeIcon {
             "M14.5,4l2.04,2.04L4,18.59L5.41,20L17.96,7.46L20,9.5L20,4h-5.5Z" +
             "M14.83,13.41l-1.41,1.41l3.13,3.13L14.5,20L20,20v-5.5l-2.04,2.04l-3.13,-3.13Z"
 
-    /** シャッフル + リピート。角丸の四角で囲われた形。 */
+    /**
+     * シャッフル + リピート。**角丸の四角を塗り、シャッフルの形を抜く。**
+     *
+     * ここだけは本物から取り出したのではなく、四角と [SHUFFLE] を**繋いで組んでいる。**
+     * そのため塗り方の指定が要る。
+     *
+     * **`NonZero` のままだと真っ黒（塗り一色）の四角になる。** 外枠と中の矢印が
+     * 同じ向きに描かれているため、重なった部分も塗られて抜けない。
+     * 2026-08-13 に**緑の四角が出ているという報告で判明した。**
+     */
     private const val SHUFFLE_ON =
         "M21,1L3,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2L23,3c0,-1.1 -0.9,-2 -2,-2Z" +
             SHUFFLE
@@ -56,13 +66,23 @@ object PlaybackModeIcon {
     private val repeat: ImageVector by lazy { build("Repeat", REPEAT) }
     private val repeatOne: ImageVector by lazy { build("RepeatOne", REPEAT_ONE) }
     private val shuffle: ImageVector by lazy { build("Shuffle", SHUFFLE) }
-    private val shuffleOn: ImageVector by lazy { build("ShuffleOn", SHUFFLE_ON) }
+
+    private val shuffleOn: ImageVector by lazy {
+        build("ShuffleOn", SHUFFLE_ON, fillType = PathFillType.EvenOdd)
+    }
+
+    /** 目で確かめるために外へ出す（`./gradlew :desktopApp:probeIcons`）。 */
+    internal val all: List<ImageVector> get() = listOf(repeat, repeatOne, shuffle, shuffleOn)
 
     /**
      * 文字列から組み立てる。**色はここで決めない**（`tint` で塗る）ので
      * 黒で置いておく。
      */
-    private fun build(name: String, pathData: String): ImageVector =
+    private fun build(
+        name: String,
+        pathData: String,
+        fillType: PathFillType = PathFillType.NonZero,
+    ): ImageVector =
         ImageVector.Builder(
             name = name,
             defaultWidth = SIZE.dp,
@@ -72,6 +92,7 @@ object PlaybackModeIcon {
         ).apply {
             addPath(
                 pathData = PathParser().parsePathString(pathData).toNodes(),
+                pathFillType = fillType,
                 fill = SolidColor(Color.Black),
             )
         }.build()
