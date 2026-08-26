@@ -371,6 +371,19 @@ versionCode  10400
 **Windows 版の同じ指摘に合わせた変更。** 共有の `PlayArtistUseCase` を
 両方から使うので、並び（アルバム順・収録順）も揃っている。
 
+### 1.5.0（2026-08-13）
+
+```
+versionName  1.5.0
+versionCode  10500
+```
+
+フォルダにも「再生」を置き、**最上位でもパンくずの行を出す**
+（→ [ADR-0059](adr/0059-play-a-folder-from-the-android-breadcrumb-row.md)）。
+これまで最上位は行ごと消えていたため、**全曲シャッフルに到達できなかった。**
+
+機能追加なので minor（§5）。1.4.0 のアーティスト再生も含む。
+
 ### 版に載せる表示
 
 設定画面の末尾に `NutPlayer <versionName>` と著作権表示を出す。
