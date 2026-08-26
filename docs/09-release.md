@@ -420,6 +420,26 @@ powershell native/build.ps1                  # 先に nutaudio.dll を作る
 ./gradlew :desktopApp:packageInstaller
 ```
 
+### 難読化
+
+**配布物は ProGuard で難読化する**（→ [ADR-0060](adr/0060-obfuscate-the-windows-distributable.md)）。
+Android の R8 と揃える。材料は `createReleaseDistributable`
+（`createDistributable` は素のまま出るので**配布に使わない**）。
+
+規則は `desktopApp/proguard-rules.pro`。**名前で引いているものを keep する。**
+
+| keep するもの | 落とすと |
+|---|---|
+| `RemoteAudioBytes.read` / `.seek` | `MiniAudioStreamSource` が `findVirtual` で名前引きしており、**ストリーム再生だけが落ちる** |
+| `remote/api` の interface | Retrofit がプロキシを作れず通信が全滅 |
+| `@Serializable` の生成物 | 設定・セッション・プレイリストが読めなくなる |
+
+**行番号は残す**（`-keepattributes SourceFile,LineNumberTable`）。
+消すと不具合報告のトレースから原因を追えない（ADR-0060 決定4）。
+
+`mapping.txt` は `desktopApp/build/compose/tmp/proguard/` に出る。
+**手元に控え、置き場へは上げない。**
+
 **DLL を作らずに走らせると止まる。** 無いまま包むと、起動して初めて
 「見つからない」で落ちるインストーラができ上がるため、意図的に落としてある。
 
@@ -565,3 +585,4 @@ java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ic
 | 1.4.0 | 2026-08-13 | HR バッジを Windows にも出す。**フォルダから曲を選ぶと落ちる不具合を直した**（ADR-0057。1.3.0 に入っていた）。**配らずに次版へ送った**（下の絵柄の不具合が入っていたため） |
 | 1.4.1 | 2026-08-13 | 「シャッフル + 全曲リピート」の絵柄が一色の四角になっていたのを直した（ADR-0019 の追記）。併せて `probeIcons` で絵柄を目視できるようにした |
 | 1.5.0 | 2026-08-13 | アーティスト・アルバム・フォルダ・プレイリストの見出しから「再生」「シャッフル」を対で行えるようにした（ADR-0058）。フォルダはルート（すべて）にも置き、**全曲シャッフルの入口**になる |
+| 1.5.1 | 2026-08-13 | **配布物を難読化した**（ADR-0060）。50.6 → 35.7 MB（展開後 128 → 112 MB）。機能の変更は無い |

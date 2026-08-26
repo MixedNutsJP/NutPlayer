@@ -73,7 +73,16 @@ val javaRuntime22 = javaToolchains.launcherFor {
  * ここから始める。インストーラの上書き判定にも使うため、
  * **配布するたびに必ず上げること。**
  */
-val desktopAppVersion = "1.5.0"
+val desktopAppVersion = "1.5.1"
+
+/**
+ * 難読化に使う ProGuard（docs/adr/0060）。
+ *
+ * **Compose Desktop 1.7.3 が同梱するのは 7.2.2 で、Java 18 までしか読めない。**
+ * FFM のために JDK 22 で出している以上、こちらで版を上げる必要がある。
+ * Compose の版を上げるときは、同梱版がここを追い越していないか見ること。
+ */
+val proguardVersion = "7.7.0"
 
 /**
  * `nutaudio.dll` をアプリへ同梱する置き場（docs/adr/0053 決定3）。
@@ -110,6 +119,33 @@ val copyNativeLibrary by tasks.registering(Copy::class) {
         .withPropertyName("nutaudio.dll（先に `powershell native/build.ps1`）")
 }
 
+/**
+ * 難読化の対応表の出し先（docs/adr/0060 決定4）。
+ *
+ * **これが無いとスタックトレースを戻せない。** 版ごとに手元へ控えること。
+ * `-printmapping` は絶対パスで渡す必要があり、ProGuard の作業ディレクトリが
+ * どこになるか当てにできないため、規則ファイルを**ここで生成する**。
+ *
+ * **置き場へは上げない**（上げると難読化の意味が無くなる）。
+ */
+val proguardMappingFile: Provider<RegularFile> = layout.buildDirectory.file("proguard/mapping.txt")
+
+val writeProguardMappingRule by tasks.registering {
+    description = "難読化の対応表を出す -printmapping 規則を作る"
+
+    // **パスは文字列に畳んでから握る。** タスクの中から layout を触ると
+    // スクリプトごと直列化しようとして設定キャッシュに乗らない。
+    val target = proguardMappingFile.get().asFile.absolutePath.replace('\\', '/')
+    val rule = layout.buildDirectory.file("proguard/printmapping.pro")
+    outputs.file(rule)
+
+    doLast {
+        val file = rule.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText("-printmapping \"" + target + "\"\n")
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.mixednuts.nutplayer.desktop.MainKt"
@@ -139,6 +175,44 @@ compose.desktop {
          * **開発機のパスと違い、版は焼き込んでよい**（機械に依存しないため）。
          */
         jvmArgs += "-Dnutplayer.version=$desktopAppVersion"
+
+        /*
+         * **配布物を難読化する**（docs/adr/0060）。
+         *
+         * `obfuscate` の既定は **false**。ProGuard を通すだけでは縮小と最適化に留まり、
+         * クラス名もメソッド名も残る。それでは目的を達しない。
+         *
+         * 効くのは `createReleaseDistributable` の側だけ。`createDistributable`
+         * （`run` が使う素の経路）は素通しのままで、**配布に使わない**。
+         *
+         * 名前で引いているものは `proguard-rules.pro` で keep する。
+         * **書き漏らすと配布物でだけ落ちる。**
+         */
+        buildTypes.release.proguard {
+            /*
+             * **同梱の 7.2.2 では読めない。**
+             * あれは class 62（Java 18）までで、こちらは FFM のため JDK 22 で
+             * 出しているので class 66。そのままだと
+             * 「Unsupported version number [66.0]」で止まる。
+             */
+            version.set(proguardVersion)
+            obfuscate.set(true)
+
+            /*
+             * **最適化は切る。** 欲しいのは難読化であって速度ではない。
+             *
+             * FFM の呼び出しは `MethodHandle.invokeExact` で、
+             * **呼び出し側の記述子がそのまま意味を持つ**（signature-polymorphic）。
+             * 最適化器がここを書き換えると実行時に壊れるが、
+             * 落ちるのは配布物で音を鳴らしたときだけになる。
+             * 同梱 JRE が大半を占めるので、切っても大きさはほとんど変わらない。
+             */
+            optimize.set(false)
+            configurationFiles.from(
+                project.file("proguard-rules.pro"),
+                layout.buildDirectory.file("proguard/printmapping.pro"),
+            )
+        }
 
         nativeDistributions {
             /*
@@ -196,6 +270,11 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach {
     dependsOn(copyNativeLibrary)
 }
 
+// 規則ファイルは ProGuard が読む前に用意する。
+tasks.matching { it.name == "proguardReleaseJars" }.configureEach {
+    dependsOn(writeProguardMappingRule)
+}
+
 /**
  * Inno Setup のコンパイラ（docs/adr/0053 決定2）。
  *
@@ -227,7 +306,8 @@ val installerOutputDir: Provider<Directory> = layout.buildDirectory.dir("install
 val packageInstaller by tasks.registering(Exec::class) {
     group = "distribution"
     description = "Inno Setup で配布用のインストーラ（JRE 同梱）を作る"
-    dependsOn("createDistributable")
+    // **素の `createDistributable` を使わない。** あちらは難読化されない（ADR-0060）。
+    dependsOn("createReleaseDistributable")
 
     /*
      * **引数は文字列に畳んでから渡す。**
@@ -235,7 +315,7 @@ val packageInstaller by tasks.registering(Exec::class) {
      * 設定キャッシュに乗らない（`copyNativeLibrary` の `doFirst` と同じ罠）。
      */
     val appImagePath = layout.buildDirectory
-        .dir("compose/binaries/main/app/NutPlayer").get().asFile.absolutePath
+        .dir("compose/binaries/main-release/app/NutPlayer").get().asFile.absolutePath
     val outputPath = installerOutputDir.get().asFile.absolutePath
 
     // **無いことを実行時まで黙らせない。** 入れ忘れは一番よくある失敗。
