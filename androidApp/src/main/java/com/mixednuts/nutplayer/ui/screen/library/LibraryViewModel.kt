@@ -135,6 +135,16 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { playFolder(folderPathState.value, trackId) }
     }
 
+    /**
+     * 今いるフォルダ**以下の全曲**を頭から再生する（docs/adr/0059）。
+     *
+     * シャッフルと**同じ集合**を載せる。2つのボタンで対象が違うことにしない。
+     * 最上位（`path` が空）ならライブラリ全体になる。
+     */
+    fun onFolderPlay() {
+        viewModelScope.launch { playFolder(folderPathState.value) }
+    }
+
     /** 今いるフォルダ**以下の全曲**をシャッフルして再生する。 */
     fun onFolderShuffle() {
         viewModelScope.launch { playFolder(folderPathState.value, shuffled = true) }

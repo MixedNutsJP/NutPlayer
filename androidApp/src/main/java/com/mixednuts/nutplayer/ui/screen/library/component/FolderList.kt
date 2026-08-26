@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ fun FolderList(
     nodes: List<FolderNode>,
     onEnter: (String) -> Unit,
     onPlay: (TrackId) -> Unit,
+    onPlayFolder: () -> Unit,
     onShuffle: () -> Unit,
     savedScrollOf: (String) -> FolderScroll?,
     onScrollRecorded: (String, FolderScroll) -> Unit,
@@ -77,17 +79,36 @@ fun FolderList(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (path.isNotEmpty()) {
-            // フォルダには画面ヘッダが無いので、シャッフルの口をパンくず行に置く。
-            // 最上位ではパンくず自体を出さないため、ボタンも出ない。
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Breadcrumb(path, onEnter, modifier = Modifier.weight(1f))
-                IconButton(onClick = onShuffle) {
-                    Icon(Icons.Filled.Shuffle, contentDescription = "このフォルダをシャッフル再生")
-                }
+        /*
+         * フォルダには画面ヘッダが無いので、まとめて聴く口をパンくず行に置く
+         * （docs/adr/0059）。
+         *
+         * **最上位でも出す。** 以前は `path.isNotEmpty()` で行ごと消していたため、
+         * 最上位に置き場が無く**全曲シャッフルに到達できなかった。**
+         * パンくずは元から「ホーム + 段」の形なので、最上位はホームだけが残る。
+         */
+        /*
+         * **鳴らすものが無ければ押せなくする。** 同期前の最上位は空で、
+         * 押しても何も起きない場所になる（Windows 版も同じ条件で出し分ける）。
+         */
+        val hasTracks = nodes.sumOf {
+            when (it) {
+                is FolderNode.Directory -> it.trackCount
+                is FolderNode.Song -> 1
             }
-            HorizontalDivider()
+        } > 0
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Breadcrumb(path, onEnter, modifier = Modifier.weight(1f))
+            // **再生が先、シャッフルが後。** アルバム画面・Windows 版と同じ並び。
+            IconButton(onClick = onPlayFolder, enabled = hasTracks) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = descriptionOf(path, "再生"))
+            }
+            IconButton(onClick = onShuffle, enabled = hasTracks) {
+                Icon(Icons.Filled.Shuffle, contentDescription = descriptionOf(path, "シャッフル再生"))
+            }
         }
+        HorizontalDivider()
 
         if (nodes.isEmpty()) {
             EmptyMessage(
@@ -110,6 +131,13 @@ fun FolderList(
         }
     }
 }
+
+/**
+ * 読み上げ用の文言。**最上位とフォルダの中で対象が違う**ので言い分ける。
+ * 「このフォルダを再生」と読まれても、最上位では何を指すのか分からない。
+ */
+private fun descriptionOf(path: String, action: String): String =
+    if (path.isEmpty()) "すべての曲を$action" else "このフォルダを$action"
 
 /** `ラブライブ/Aqours/AZALEA` を段ごとに押せる形で出す。 */
 @Composable
