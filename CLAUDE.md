@@ -9,7 +9,7 @@ Android 版が稼働中。**Windows 版を同じリポジトリで作る**（→
 NutPlayer/
 ├ shared/        KMP。domain・DSP・M3U・通信層・フェイク。**Android を一切 import しない**
 ├ androidApp/    Android アプリ（data / playback / ui / di）
-├ desktopApp/    Windows アプリ（Compose Desktop 1.7.3）。ライブラリはフェイク、**再生は実動**
+├ desktopApp/    Windows アプリ（Compose Desktop 1.7.3）。**実サーバに繋ぎ、実動**
 ├ native/        nutaudio（miniaudio 0.11.21 同梱）。`native/build.ps1` で DLL を作る
 ├ docs/          設計文書。仕様の source of truth
 ├ scripts/       配布物を作り、置き場へ写し、手元で起動する

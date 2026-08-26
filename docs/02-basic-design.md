@@ -141,7 +141,7 @@ AudioEffect は設定の子画面なので歯車を置かない（輪になる�
 | ServerSetup | サーバ URL の入力と疎通確認 |
 | **Login** | ユーザ名・パスワード入力。会員のみが通過できる |
 | Library | アーティスト / アルバム / フォルダ / プレイリストの一覧（タブ切替。**左右スワイプでも移動できる**。→ [ADR-0032](adr/0032-swipe-between-library-tabs.md)） |
-| **FolderBrowser** | NAS の実フォルダ階層。同じ画面で潜る。上部にパンくず（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)） |
+| フォルダ（Library のタブ） | NAS の実フォルダ階層。**画面を分けず**同じ画面で潜る。上部にパンくず（→ [ADR-0018](adr/0018-browse-real-folder-tree.md)） |
 | **ArtistDetail** | そのアルバムアーティストのアルバム一覧 |
 | **PlaylistDetail** | プレイリストの曲一覧。並べ替え・削除・エクスポート |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |

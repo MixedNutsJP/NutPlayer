@@ -17,11 +17,13 @@
 shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 ├── domain/
 │   ├── model/       Ids, Track, Album, Artist, AlbumFilter, Playlist,
-│   │                AudioQuality, AudioCodec, PlaybackQueue
+│   │                AudioQuality, AudioCodec, PlaybackQueue,
+│   │                AppRelease, AppVersion, AppPlatform   ★ 更新の判定（ADR-0031・0054）
 │   ├── auth/        Session, User, Credentials, Permission, HandoffCode,
 │   │                SessionStore   ★ トークン保管の契約。実装は androidApp
 │   ├── audio/       EffectSettings, EqualizerSettings, Vefx,
-│   │                GainDb, EffectAmount, FilterPosition, EffectIntensity
+│   │                GainDb, EffectAmount, FilterPosition, EffectIntensity,
+│   │                EffectValues, PlaybackVolume, AudioOutputMode, AudioSourceFactory
 │   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
 │   ├── playlist/    TrackMatcher, MatchKey, MatchSource, ImportReport
 │   ├── folder/      FolderNode, FolderTree      ← build() は純粋関数
@@ -30,25 +32,38 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │   │                ★ 再生の契約。Media3 も接続先の設定も知らない
 │   ├── file/        DocumentGateway   ★ 契約のみ。実装は androidApp
 │   ├── network/     NetworkStateProvider, ServerUrlProvider   ★ 同上
+│   │                ServerUrlInput   ★ 接続先の整え方と断り方（ADR-0056 決定5）
 │   ├── repository/  LibraryRepository, SettingsRepository, AuthRepository,
 │   │                AudioEffectRepository, PlaylistRepository,
-│   │                PlaybackModeRepository
+│   │                PlaybackModeRepository, AppUpdateRepository
 │   ├── usecase/     Observe*/Get*/Sync*/Play*/LogIn/LogOut/ExchangeHandoffCode/
 │   │                Create|Rename|Delete|AddTracksTo|Move*Playlist*,
 │   │                Import|ExportPlaylist
 │   ├── result/      AppResult, AppError
 │   ├── text/        TextNormalizer
 │   └── time/        Clock
-├── dsp/             Biquad*, EqualizerStage, FilterStage, VefxStage,
+├── dsp/             Biquad*, BiquadDesigner, EqualizerStage, FilterStage, VefxStage,
 │                    EffectChain, DelayLine, Lfo, Dynamics,
 │                    OutputLimiter, SoftClipper, EffectFormat
-├── remote/          api/{NutPlayerApi, AuthApi}, dto/, mapper/UserDtoMapper,
+├── remote/          api/{NutPlayerApi, AuthApi}, StreamUrls,
+│                    dto/{AuthDto, AppReleaseDto, …},
+│                    mapper/{UserDtoMapper, TrackDomainMapper},
 │                    interceptor/{Auth, ServerUrl, ServerUrlRewriter},
 │                    authenticator/TokenAuthenticator, ErrorMapper
 │                    ★ docs/04 の契約の実装。Retrofit / OkHttp は JVM なのでそのまま動く
+├── repository/      ServerLibraryRepository, InMemoryLibrary, AuthRepositoryImpl
+│                    ★ **Room を持たない実装**。Windows 版が使う（ADR-0042）
 └── fake/            FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
                      ★ 試験と、サーバ無しでの UI 開発に使う（ADR-0007）
 ```
+
+> **木の粒度。** `shared` と `desktopApp` は**1ファイル1行**、
+> `androidApp` は**パッケージ単位の要約**にしてある。画面の数が多く、
+> 全ファイルを並べると木が本文より長くなるため。
+> 迷ったら**その層に何があるかが分かる粒度**を選ぶ。
+>
+> 実装との差は機械的に洗える。`.kt` のファイル名がこの文書に出てくるかを見る
+> （2026-08-13 に 37 件の漏れが見つかり、そのとき埋めた）。
 
 ### `androidApp`（Android 専用）
 
@@ -69,8 +84,9 @@ androidApp/src/main/java/com/mixednuts/nutplayer/
 │   ├── update/      ApkDownloader, ApkInstaller
 │   └── repository/  LibraryRepositoryImpl, SettingsRepositoryImpl,
 │                    AuthRepositoryImpl, AudioEffectRepositoryImpl,
-│                    PlaylistRepositoryImpl, PlaybackModeRepositoryImpl
-├── deeplink/        HandoffLinkParser, HandoffCodeReceiver
+│                    PlaylistRepositoryImpl, PlaybackModeRepositoryImpl,
+│                    AppUpdateRepositoryImpl
+├── deeplink/        HandoffLinkParser, HandoffLinkReceiver, HandoffServerUrl
 │                    ★ アプリの入口。HandoffLinkParser は android を import しない
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackModeMapper
@@ -78,10 +94,12 @@ androidApp/src/main/java/com/mixednuts/nutplayer/
 │                    EffectSettingsBus, EffectSettingsApplier, PcmCodec
 │                    ★ shared の dsp/ を media3 の器に載せるだけ
 ├── ui/              theme/, navigation/{Destination, RouteArgument, NavHost},
-│                    component/, screen/{splash,serversetup,login,library,
-│                    folder,artist,album,player,settings,effect,playlist}
+│                    component/, screen/{root,serversetup,login,library,
+│                    artist,album,player,settings,effect,playlist,guide}
+│                    ★ **フォルダは画面ではなく library のタブ**（ADR-0018）
 └── di/              NetworkModule, DatabaseModule, RepositoryModule,
-                     PlaybackModule, AuthModule, AudioEffectModule, ImageModule
+                     PlaybackModule, AuthModule, AudioEffectModule, ImageModule,
+                     Qualifiers
 ```
 
 ### `desktopApp`（Windows 専用）
@@ -104,7 +122,9 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── VolumeControl              アプリ内の音量。**desktop 固有**（ADR-0048）
 │   ├── OutputControl              出力先と方式（ADR-0049）
 │   ├── EffectControl              効果の出し入れ（ADR-0051）
+│   ├── AudioDevice                機器1つ。C から受けた識別子と名前
 │   ├── AudioProbe                 1曲流してアンダーランを見る   ★ 検証用
+│   ├── OutputProbe                機器の列挙と開閉を見る        ★ 検証用（音は鳴らない）
 │   └── PlaybackProbe              再生・シーク・曲送りを通しで見る ★ 検証用
 ├── stream/                        **落としながら鳴らす**ための層（ADR-0043）
 │   ├── ByteRanges                 手元にあるバイト区間。**穴の在り処を持つ**
@@ -117,18 +137,40 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── EditableSettings           設定の面が読み書きする口（ADR-0046・0056）
 │   ├── DesktopSessionStore        トークン。SessionStore の実装
 │   ├── DesktopNetwork             OkHttp / Retrofit の組み立て（Hilt 無し）
+│   ├── StoredEffects              効果設定の JSON 表現（ADR-0051）
+│   ├── FileStore                  読み書きの口。DesktopStorage が実装する
+│   ├── PlaylistStore              playlists.json の読み書き。壊れていたら退避（ADR-0055）
+│   ├── StoredPlaylists            その JSON 表現。version を持つ
+│   ├── DesktopPlaylistRepository  PlaylistRepository の実装。**Room を持たない**
+│   ├── DesktopDocumentGateway     M3U のファイル入出力。DocumentGateway の実装
+│   ├── DesktopStreamUrlResolver   M3U へ書く URL を組む
 │   ├── ServerProbe                ログイン → 同期 を通しで見る    ★ 検証用
 │   ├── StreamingProbe             Range 再生・シーク・昇格を見る  ★ 検証用
+│   ├── PlaylistProbe              M3U の往復を見る               ★ 検証用（音は鳴らない）
 │   └── LibraryProbe               絞り込みとフォルダの木を見る    ★ 検証用（音は鳴らない）
+├── update/                        オンライン更新（ADR-0054）
+│   ├── InstalledVersion           いま動いている版。`-Dnutplayer.version` から読む
+│   ├── DesktopAppUpdateRepository AppUpdateRepository の実装。**platform を突き合わせる**
+│   ├── InstallerDownload          `.part` で落とし、sha256 と大きさを照合してから昇格
+│   ├── InstallerLauncher          インストーラを別プロセスで起こし、自分は退く
+│   ├── UpdateState                確認 / 取得 / 準備完了 / 失敗
+│   └── UpdatePresenter            押すまで何もしない（起動時に確認しない）
 └── ui/
     ├── theme/       NutPlayerTheme   ★ 固定の暗色。Material You は Windows に無い
     ├── AppErrorText  AppError を利用者の言葉にする。**画面へ直に出さない**
+    ├── component/   HighResBadge（音源が HR であること。出力の実際とは別）
+    │                SelfRemovingClick  ★ 押した当人が消える操作（ADR-0057 決定2）
     ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
     │                SessionEnder     ★ ログアウトの口（ADR-0056）
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
     ├── player/      PlayerBar        ★ 常時表示。畳まない（ADR-0040 決定7）
+    │                BitPerfectState   BP の点灯（要求と成否を分ける。ADR-0052）
+    │                PlaybackModeIcon  再生モードの絵柄。パスを文字列で持つ（ADR-0019 追記）
+    │                IconProbe         その絵柄を PNG に焼く        ★ 検証用
     ├── library/     LibraryScreen, LibraryPresenter, LibraryUiState, LibraryAxis
     ├── playlist/    PlaylistPanes, PlaylistPresenter, DragReorder（ADR-0055）
+    │                AddToPlaylistButton  一覧からの追加導線
+    │                M3uFileDialog        取り込み / 書き出しのファイル選択（AWT）
     ├── settings/    SettingsPane, SettingsPresenter, SettingsUiState, CacheLimitChoices
     │                ServerUrlStatus  ★ 入力欄の状態（ADR-0056）
     └── effect/      EffectPane, EffectPresenter（VEFX・EQ・Filter・効果量）
@@ -239,9 +281,9 @@ classDiagram
     LibraryRepositoryImpl --> TrackEntityMapper
 
     class ObserveAlbumsUseCase
-    class AlbumListViewModel
+    class LibraryViewModel
     ObserveAlbumsUseCase --> LibraryRepository
-    AlbumListViewModel --> ObserveAlbumsUseCase
+    LibraryViewModel --> ObserveAlbumsUseCase
 
     class PlaybackConnection
     class PlaybackService
@@ -372,7 +414,7 @@ MainActivity           onCreate と onNewIntent の両方で受ける（singleTa
                        HandoffLinkParser.codeFrom(intent.dataString)
                        取り出したら intent.data = null  ★ 消さないと再生成のたびに再送する
    ↓
-HandoffCodeReceiver    @Singleton。Channel(CONFLATED) で一度だけ配る
+HandoffLinkReceiver    @Singleton。Channel(CONFLATED) で一度だけ配る
    ↓
 RootViewModel          decide() と同じ Mutex で直列化して交換
    ↓
@@ -589,7 +631,7 @@ data class AppSettings(
 ```
 
 `AppSettings` にトークン本体を載せないのは、UI 層へ秘匿値を流さないため。
-再生層は `TokenStore` から直接読む。
+再生層は `SessionStore`（`domain/auth`）から直接読む。
 
 `observeAlbums` が **nullable 引数ではなく `AlbumFilter` を取る**のは、
 `(albumArtist: ArtistName?, ...)` のように並べると
@@ -1350,7 +1392,7 @@ sealed interface RootUiState {
 | ServerSetup | `Editing(url)` / `Verifying` / `Failed(error)` | `SettingsRepository` |
 | **Login** | `Idle` / `Submitting` / `Failed(error)` | `LogInUseCase` |
 | Library | `Loading` / `Ready(artists, albums, folders, playlists)` / `Failed` | `ObserveArtistsUseCase`, `ObserveAlbumsUseCase`, `ObserveFolderUseCase`, `ObservePlaylistsUseCase`, `SyncLibraryUseCase` |
-| **FolderBrowser** | `Loading` / `Ready(breadcrumb, nodes)` | `ObserveFolderUseCase`, `PlayFolderUseCase` |
+| フォルダ（Library のタブ） | `LibraryUiState.Ready(folders)` + `folderPathState` | `ObserveFolderUseCase`, `PlayFolderUseCase` |
 | **PlaylistDetail** | `Loading` / `Ready(playlist)` / `NotFound` | `PlaylistRepository`, `PlayPlaylistUseCase`, `Move/RemovePlaylistEntryUseCase`, `ExportPlaylistUseCase` |
 | **ArtistDetail** | `Loading` / `Ready(albums)` | `ObserveAlbumsUseCase(ByArtist)`, `PlayArtistUseCase` |
 | AlbumDetail | `Loading` / `Ready(album, tracks)` / `Failed` | `GetAlbumDetailUseCase`, `PlayAlbumUseCase` |
@@ -1381,18 +1423,26 @@ Room の集約は数ミリ秒。`flatMapLatest(selectedTab)` で遅延購読す�
 タブ切替のたびに `Loading` が挟まるか直前タブが1フレーム残るため採らない。
 アルバムが1万行規模になったら切り替える。
 
-#### FolderBrowser
+#### フォルダの状態
+
+**独立した画面にも状態にもしていない。** ライブラリのタブの1つなので、
+`LibraryUiState.Ready` が木を丸ごと持ち、いま居るパスだけを別に持つ。
 
 ```kotlin
+// ui/screen/library/LibraryViewModel.kt
 data class Ready(
-    val path: String,
-    val nodes: List<FolderNode>,
-) : FolderBrowserUiState {
-    /** パンくず。ルートは空文字で表す。 */
-    val breadcrumb: List<String> = path.split("/").filter { it.isNotEmpty() }
-    val isRoot: Boolean get() = breadcrumb.isEmpty()
-}
+    val artists: List<Artist>,
+    val albums: List<Album>,
+    val folders: FolderTree,      // 木そのもの。childrenOf(path) で引く
+    val playlists: List<Playlist>,
+) : LibraryUiState
+
+private val folderPathState = MutableStateFlow("")   // ルートは空文字
 ```
+
+**パンくずは状態に持たない。** `path` を `/` で割れば導けるので、
+`FolderList` の中で組み立てる（→ [ADR-0059](adr/0059-play-a-folder-from-the-android-breadcrumb-row.md)）。
+持つと `path` との同期を自分で守ることになる。
 
 **同じ画面で潜る。** 階層が1〜4と一定でないため、画面種別を階層ごとに分けられない。
 `Destination.FolderBrowser(path)` を積み重ね、戻るで1段上がる。
