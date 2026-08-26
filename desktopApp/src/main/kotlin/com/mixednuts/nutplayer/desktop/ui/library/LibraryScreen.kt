@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mixednuts.nutplayer.domain.folder.FolderNode
 import com.mixednuts.nutplayer.domain.model.Album
@@ -192,7 +193,7 @@ private fun RowScope.BrowsePanes(
             tracksUnder = presenter::tracksUnder,
             playingId = playingId,
             onOpen = presenter::openFolder,
-            onPlayFolder = { presenter.playFolder(it) },
+            onPlayFolder = { path, shuffled -> presenter.playFolder(path, shuffled = shuffled) },
             onPlayTrack = { path, trackId -> presenter.playFolder(path, trackId) },
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
@@ -215,8 +216,11 @@ private fun RowScope.BrowsePanes(
             albums = state.albums,
             selectedId = state.selected?.id,
             // アーティストを選ぶまでは全件が並ぶ。何を見ているかを黙らせない。
-            header = state.selectedArtist?.value,
+            artist = state.selectedArtist,
             onSelect = presenter::selectAlbum,
+            onPlayArtist = { shuffled ->
+                state.selectedArtist?.let { presenter.playArtist(it, shuffled) }
+            },
         )
     }
     VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -227,6 +231,9 @@ private fun RowScope.BrowsePanes(
             playlistPresenter = playlistPresenter,
             playingId = playingId,
             onPlay = { albumId, trackId -> presenter.play(albumId, trackId) },
+            onPlayAlbum = { shuffled ->
+                state.selected?.let { presenter.playAlbum(it.id, shuffled) }
+            },
         )
     }
 }
@@ -322,12 +329,28 @@ private fun ArtistList(
 private fun AlbumList(
     albums: List<Album>,
     selectedId: AlbumId?,
-    header: String?,
+    artist: ArtistName?,
     onSelect: (Album) -> Unit,
+    onPlayArtist: (Boolean) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        header?.let {
-            PaneHeader(title = it, subtitle = "${albums.size} アルバム")
+        /*
+         * **アーティストを選んでいるときだけ見出しが出る。**
+         * アルバム軸では全件が並ぶので「何を再生するのか」が定まらない。
+         */
+        artist?.let {
+            PaneHeader(
+                title = it.value,
+                subtitle = "${albums.size} アルバム",
+                actions = {
+                    if (albums.isNotEmpty()) {
+                        PlayActions(
+                            onPlay = { onPlayArtist(false) },
+                            onShuffle = { onPlayArtist(true) },
+                        )
+                    }
+                },
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -364,7 +387,7 @@ private fun FolderColumns(
     tracksUnder: suspend (String) -> List<Track>,
     playingId: TrackId?,
     onOpen: (String) -> Unit,
-    onPlayFolder: (String) -> Unit,
+    onPlayFolder: (String, Boolean) -> Unit,
     onPlayTrack: (String, TrackId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -433,11 +456,23 @@ private fun FolderColumnPane(
     tracksUnder: suspend (String) -> List<Track>,
     playingId: TrackId?,
     onOpen: (String) -> Unit,
-    onPlayFolder: (String) -> Unit,
+    onPlayFolder: (String, Boolean) -> Unit,
     onPlayTrack: (String, TrackId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val songCount = column.entries.count { it is FolderNode.Song }
+    /*
+     * **直下の曲ではなく、配下の曲の数**（docs/adr/0058）。
+     *
+     * 以前は直下に曲がある列にしか「再生」を出していなかったため、
+     * `ラブライブ` のようにフォルダしか無い段では**何も始められなかった。**
+     * `PlayFolderUseCase` は元から配下すべてを載せるので、出す条件の方が狭かった。
+     */
+    val tracksUnderCount = column.entries.sumOf {
+        when (it) {
+            is FolderNode.Directory -> it.trackCount
+            is FolderNode.Song -> 1
+        }
+    }
     val playlists by playlistPresenter.playlists.collectAsState()
     val scope = rememberCoroutineScope()
 
@@ -445,11 +480,17 @@ private fun FolderColumnPane(
         PaneHeader(
             title = column.title,
             subtitle = "${column.entries.size} 件",
-            // ルートで押すと全曲になる。数が数なので出さない。
-            actionLabel = "再生".takeIf { column.path.isNotEmpty() && songCount > 0 },
-            onAction = { onPlayFolder(column.path) },
+            actions = {
+                // ルート（すべて）も出す。**全曲シャッフルの入口になる。**
+                if (tracksUnderCount > 0) {
+                    PlayActions(
+                        onPlay = { onPlayFolder(column.path, false) },
+                        onShuffle = { onPlayFolder(column.path, true) },
+                    )
+                }
+            },
             trailing = {
-                if (column.path.isNotEmpty()) {
+                if (tracksUnderCount > 0) {
                     /*
                      * **「再生」と同じ集合を入れる**（docs/adr/0055 の追記）。
                      * 直下の曲だけにすると、再生した曲数と入った曲数が食い違う。
@@ -541,8 +582,8 @@ private fun EmptyNote(text: String) {
 private fun PaneHeader(
     title: String,
     subtitle: String,
-    actionLabel: String? = null,
-    onAction: () -> Unit = {},
+    /** 見出しに差す操作。「再生」「シャッフル」を置く。 */
+    actions: @Composable () -> Unit = {},
     /** 見出しの右端に足すもの。プレイリストへの導線を差すのに使う。 */
     trailing: @Composable () -> Unit = {},
 ) {
@@ -556,29 +597,52 @@ private fun PaneHeader(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
 
-        if (actionLabel == null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                text = actionLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
+        /*
+         * **件数は操作と入れ替えない。** 以前は「再生」を出すと件数が消えていて、
+         * フォルダの列だけ何件あるか分からなかった。
+         */
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
+        actions()
         trailing()
     }
+}
+
+/**
+ * まとめて再生する導線（docs/adr/0058）。
+ *
+ * **一番下の階層まで降りなくても鳴らせるようにする。** 曲を1つ押す以外に
+ * 始める手段が無いと、シャッフルに至っては始めようが無い。
+ *
+ * アルバム・アーティスト・フォルダで**同じ見た目・同じ並び**にする。
+ * 面ごとに置き方が違うと、どこに何があるかを覚え直すことになる。
+ */
+@Composable
+private fun PlayActions(onPlay: () -> Unit, onShuffle: () -> Unit) {
+    HeaderAction(label = "再生", onClick = onPlay)
+    HeaderAction(label = "シャッフル", onClick = onShuffle)
+}
+
+@Composable
+private fun HeaderAction(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 /** 右のペイン。アルバムを選ぶまでは案内だけを出す。 */
@@ -588,6 +652,7 @@ private fun TrackPane(
     playlistPresenter: PlaylistPresenter,
     playingId: TrackId?,
     onPlay: (AlbumId, TrackId) -> Unit,
+    onPlayAlbum: (Boolean) -> Unit,
 ) {
     if (selected == null) {
         EmptyNote("アルバムを選ぶと曲が並びます")
@@ -601,6 +666,15 @@ private fun TrackPane(
         PaneHeader(
             title = selected.title,
             subtitle = "${selected.tracks.size} 曲",
+            actions = {
+                // **1曲目を押させない。** 曲を選ばずに始める道を用意する。
+                if (selected.tracks.isNotEmpty()) {
+                    PlayActions(
+                        onPlay = { onPlayAlbum(false) },
+                        onShuffle = { onPlayAlbum(true) },
+                    )
+                }
+            },
             trailing = {
                 // アルバムまるごと。**曲を1つずつ入れさせない。**
                 AddToPlaylistButton(

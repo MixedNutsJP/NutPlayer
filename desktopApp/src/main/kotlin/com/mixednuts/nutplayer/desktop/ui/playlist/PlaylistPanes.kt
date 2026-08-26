@@ -201,6 +201,7 @@ private fun PlaylistDetail(playlist: Playlist?, presenter: PlaylistPresenter) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Action("再生") { presenter.play(playlist.id, startAt = 0) }
+                Action("シャッフル") { presenter.playShuffled(playlist.id) }
                 Action("書き出し") {
                     scope.launch {
                         val suggested = presenter.suggestedFileName(playlist.id)

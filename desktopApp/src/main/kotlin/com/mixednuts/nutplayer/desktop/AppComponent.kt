@@ -42,6 +42,7 @@ import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayArtistUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
 import com.mixednuts.nutplayer.remote.authenticator.SessionLostNotifier
 import com.mixednuts.nutplayer.remote.mapper.TrackDomainMapper
@@ -251,7 +252,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         observeAlbums = ObserveAlbumsUseCase(library),
         observeFolder = ObserveFolderUseCase(library),
         library = library,
-        playAlbum = PlayAlbumUseCase(library, queueStarter),
+        playAlbumUseCase = PlayAlbumUseCase(library, queueStarter),
+        playArtistUseCase = PlayArtistUseCase(library, queueStarter),
         playFolderUseCase = PlayFolderUseCase(library, queueStarter),
         scope = scope,
     )

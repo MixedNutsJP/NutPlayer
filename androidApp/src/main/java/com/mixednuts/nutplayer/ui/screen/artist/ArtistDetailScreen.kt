@@ -1,15 +1,22 @@
 package com.mixednuts.nutplayer.ui.screen.artist
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -17,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.domain.model.Album
@@ -69,9 +77,41 @@ fun ArtistDetailScreen(
                     return@Scaffold
                 }
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(inner)) {
+                    item {
+                        ArtistActions(
+                            onPlay = { viewModel.play() },
+                            onShuffle = { viewModel.playShuffled() },
+                        )
+                    }
                     albumItems(current.albums, coverUrlOf, onAlbumClick)
                 }
             }
+        }
+    }
+}
+
+/**
+ * アーティストをまとめて聴く導線（docs/adr/0058）。
+ *
+ * **アルバムへ入らないと始められなかった。** 「このアーティストを流す」は
+ * アルバムを選ぶより大まかな操作で、間に1段挟むのは操作として重い。
+ *
+ * 並びと文言は [AlbumDetailScreen] の見出しと**同じにする。**
+ * 画面ごとに違うと、どちらがどちらか覚え直すことになる。
+ */
+@Composable
+private fun ArtistActions(onPlay: () -> Unit, onShuffle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Button(onClick = onPlay) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Text("再生", modifier = Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton(onClick = onShuffle) {
+            Icon(Icons.Filled.Shuffle, contentDescription = null)
+            Text("シャッフル再生", modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

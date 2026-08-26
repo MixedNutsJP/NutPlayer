@@ -120,6 +120,11 @@ class PlaylistPresenter(
         scope.launch { playPlaylist(id, startAtPosition = startAt) }
     }
 
+    /** まるごとシャッフル（docs/adr/0058）。Android 版と同じ導線。 */
+    fun playShuffled(id: PlaylistId) {
+        scope.launch { playPlaylist(id, shuffled = true) }
+    }
+
     /**
      * M3U を読み込む。**未解決の行を黙って捨てない**（docs/08 §6）。
      *

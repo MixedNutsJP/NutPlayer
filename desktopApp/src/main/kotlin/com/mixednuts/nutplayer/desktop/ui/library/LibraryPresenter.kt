@@ -12,6 +12,7 @@ import com.mixednuts.nutplayer.domain.usecase.ObserveAlbumsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveArtistsUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
+import com.mixednuts.nutplayer.domain.usecase.PlayArtistUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,8 @@ class LibraryPresenter(
     observeAlbums: ObserveAlbumsUseCase,
     observeFolder: ObserveFolderUseCase,
     private val library: LibraryRepository,
-    private val playAlbum: PlayAlbumUseCase,
+    private val playAlbumUseCase: PlayAlbumUseCase,
+    private val playArtistUseCase: PlayArtistUseCase,
     private val playFolderUseCase: PlayFolderUseCase,
     private val scope: CoroutineScope,
 ) {
@@ -139,7 +141,26 @@ class LibraryPresenter(
      * 違うのは注入されている `PlaybackController` の実装だけ。
      */
     fun play(albumId: AlbumId, startAt: TrackId) {
-        scope.launch { playAlbum(albumId, startAt = startAt) }
+        scope.launch { playAlbumUseCase(albumId, startAt = startAt) }
+    }
+
+    /**
+     * アルバムをまるごと（docs/adr/0058）。
+     *
+     * **1曲目を押させない。** 曲を選ばずに「このアルバムを聴く」ができないと、
+     * シャッフルに至っては始める手段が無い。
+     */
+    fun playAlbum(albumId: AlbumId, shuffled: Boolean) {
+        scope.launch { playAlbumUseCase(albumId, shuffled = shuffled) }
+    }
+
+    /**
+     * アーティストの曲をまとめて（docs/adr/0058）。
+     *
+     * アルバムを跨ぐ。並びは画面のアルバム一覧と同じ（[PlayArtistUseCase]）。
+     */
+    fun playArtist(artist: ArtistName, shuffled: Boolean) {
+        scope.launch { playArtistUseCase(artist, shuffled = shuffled) }
     }
 
     /**
@@ -148,8 +169,8 @@ class LibraryPresenter(
      * **1曲だけ鳴らして終わりにしない。** そのフォルダ以下が続けて鳴る
      * （[PlayFolderUseCase]）。ファイルブラウザとしての期待に合わせる。
      */
-    fun playFolder(path: String, startAt: TrackId? = null) {
-        scope.launch { playFolderUseCase(path, startAt = startAt) }
+    fun playFolder(path: String, startAt: TrackId? = null, shuffled: Boolean = false) {
+        scope.launch { playFolderUseCase(path, startAt = startAt, shuffled = shuffled) }
     }
 
     /**
