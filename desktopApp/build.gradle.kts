@@ -73,7 +73,7 @@ val javaRuntime22 = javaToolchains.launcherFor {
  * ここから始める。インストーラの上書き判定にも使うため、
  * **配布するたびに必ず上げること。**
  */
-val desktopAppVersion = "1.5.1"
+val desktopAppVersion = "1.6.0"
 
 /**
  * 難読化に使う ProGuard（docs/adr/0060）。
