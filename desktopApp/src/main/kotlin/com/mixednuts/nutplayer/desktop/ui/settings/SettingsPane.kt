@@ -69,6 +69,12 @@ fun SettingsPane(
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Spacer(Modifier.height(24.dp))
 
+        LibrarySection(state = state, presenter = presenter)
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        Spacer(Modifier.height(24.dp))
+
         SectionTitle("音声キャッシュ上限")
         Hint("一度受け取った音源を貯めておく量の上限です。超えると古いキャッシュから消えます。")
         Spacer(Modifier.height(12.dp))
@@ -154,6 +160,47 @@ private fun ServerSection(state: SettingsUiState, presenter: SettingsPresenter) 
 
     Spacer(Modifier.height(4.dp))
     Hint("接続先を変更するとログアウトされます")
+}
+
+/**
+ * ライブラリ（docs/adr/0061）。
+ *
+ * **同期は起動時にしか走らない。** サーバで再スキャンしても、
+ * 開いたままでは取り込めないので、ここに手で叩く口を置く。
+ *
+ * この面は右側だけが差し替わるので、**聴きながら取り込み直せる**（docs/adr/0046）。
+ */
+@Composable
+private fun LibrarySection(state: SettingsUiState, presenter: SettingsPresenter) {
+    val running = state.syncStatus == LibrarySyncStatus.Running
+
+    SectionTitle("ライブラリ")
+    Hint("サーバに曲を足したときは、ここで取り込み直します。")
+    Spacer(Modifier.height(12.dp))
+    ActionButton(
+        label = if (running) "取り込んでいます…" else "いま同期する",
+        enabled = !running,
+        onClick = presenter::syncLibrary,
+    )
+
+    // **終わったことを黙らない**（docs/adr/0061 決定2）。
+    when (val status = state.syncStatus) {
+        LibrarySyncStatus.Idle, LibrarySyncStatus.Running -> Unit
+
+        is LibrarySyncStatus.Done -> {
+            Spacer(Modifier.height(8.dp))
+            Hint("${status.trackCount} 曲になりました")
+        }
+
+        is LibrarySyncStatus.Failed -> {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "取り込めませんでした: ${status.reason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
 }
 
 /**

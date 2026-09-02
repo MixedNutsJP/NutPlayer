@@ -16,6 +16,7 @@ import com.mixednuts.nutplayer.domain.folder.FolderTree
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
+import com.mixednuts.nutplayer.domain.repository.SyncSummary
 import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +92,16 @@ class LibraryViewModel @Inject constructor(
 
     private val refreshingState = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = refreshingState.asStateFlow()
+
+    private val syncNoticeState = MutableStateFlow<String?>(null)
+
+    /**
+     * 同期の結果（docs/adr/0061 決定2）。
+     *
+     * **成功しても黙らない。** 何も言わないと「押したが何も起きない」と区別が付かない。
+     * 件数が変わらなければ「増えていない」ことが分かる。
+     */
+    val syncNotice: StateFlow<String?> = syncNoticeState.asStateFlow()
 
     private val selectedTabState = MutableStateFlow(LibraryTab.ARTISTS)
     val selectedTab: StateFlow<LibraryTab> = selectedTabState.asStateFlow()
@@ -170,15 +181,44 @@ class LibraryViewModel @Inject constructor(
         selectedTabState.value = tab
     }
 
+    /**
+     * ライブラリを取り込み直す（docs/adr/0061）。
+     *
+     * **二重に走らせない。** 押している間は画面側で押せなくするが、
+     * ここでも見ておく（起動直後の自動実行と重なりうる）。
+     */
     fun refresh() {
+        if (refreshingState.value) return
+
         viewModelScope.launch {
             refreshingState.value = true
-            syncErrorState.value = when (val result = syncLibrary()) {
-                is AppResult.Success -> null
-                is AppResult.Failure -> result.error
+            syncNoticeState.value = null
+            when (val result = syncLibrary()) {
+                is AppResult.Success -> {
+                    syncErrorState.value = null
+                    syncNoticeState.value = describe(result.value)
+                }
+
+                is AppResult.Failure -> syncErrorState.value = result.error
             }
             refreshingState.value = false
         }
+    }
+
+    fun dismissNotice() {
+        syncNoticeState.value = null
+    }
+
+    /**
+     * 取り込んだ結果の文言。
+     *
+     * **差分同期なので「増えた数」ではなく「変わった数」。**
+     * タグを直しただけの曲も更新に数えられる。
+     */
+    private fun describe(summary: SyncSummary): String = when {
+        summary.updatedCount == 0 && summary.deletedCount == 0 -> "変更はありませんでした"
+        summary.deletedCount == 0 -> "${summary.updatedCount} 曲を取り込みました"
+        else -> "${summary.updatedCount} 曲を取り込み、${summary.deletedCount} 曲を消しました"
     }
 
     fun dismissError() {

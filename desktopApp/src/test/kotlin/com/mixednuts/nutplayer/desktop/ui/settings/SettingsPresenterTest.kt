@@ -3,6 +3,11 @@ package com.mixednuts.nutplayer.desktop.ui.settings
 import com.mixednuts.nutplayer.desktop.data.EditableSettings
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
+import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
+import com.mixednuts.nutplayer.domain.repository.SyncSummary
+import com.mixednuts.nutplayer.domain.result.AppResult
+import com.mixednuts.nutplayer.fake.FakeLibraryRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -177,6 +182,52 @@ class SettingsPresenterTest {
         }
     }
 
+    @Test
+    fun `同期すると曲数を出す`() {
+        val directory = temporaryDirectory()
+        val presenter = presenterOn(FakeSettings(limitBytes = 1_000), directory)
+
+        presenter.syncLibrary()
+        val status = runBlocking {
+            withTimeout(SETTLE_TIMEOUT_MS) {
+                presenter.uiState.first { it.syncStatus is LibrarySyncStatus.Done }.syncStatus
+            }
+        }
+
+        // **押したあと黙らない**（docs/adr/0061 決定2）。フェイクは 11 曲。
+        assertEquals(11, (status as LibrarySyncStatus.Done).trackCount)
+    }
+
+    @Test
+    fun `同期の最中はもう一度走らせない`() {
+        val directory = temporaryDirectory()
+        val library = CountingLibrary()
+        val presenter = presenterOn(FakeSettings(limitBytes = 1_000), directory, library = library)
+
+        presenter.syncLibrary()
+        presenter.syncLibrary()
+        runBlocking {
+            withTimeout(SETTLE_TIMEOUT_MS) {
+                presenter.uiState.first { it.syncStatus is LibrarySyncStatus.Done }
+            }
+        }
+
+        assertEquals(1, library.syncCount)
+    }
+
+    /** 同期の回数だけ数えるライブラリ。 */
+    private class CountingLibrary : LibraryRepository by FakeLibraryRepository() {
+
+        private val calls = AtomicLong(0)
+
+        val syncCount: Int get() = calls.get().toInt()
+
+        override suspend fun sync(): AppResult<SyncSummary> {
+            calls.incrementAndGet()
+            return AppResult.Success(SyncSummary(updatedCount = 0, deletedCount = 0))
+        }
+    }
+
     /** 数え終わる（`isMeasuring` が下りる）まで待って、そのときの状態を返す。 */
     private fun SettingsPresenter.awaitSettled(action: (SettingsPresenter) -> Unit): SettingsUiState {
         action(this)
@@ -189,6 +240,7 @@ class SettingsPresenterTest {
         settings: EditableSettings,
         directory: Path,
         sessionEnder: SessionEnder = FakeSessionEnder(),
+        library: LibraryRepository = FakeLibraryRepository(),
     ): SettingsPresenter {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scopes.add(scope)
@@ -196,6 +248,8 @@ class SettingsPresenterTest {
             settings = settings,
             cache = AudioCache(directory) { settings.audioCacheLimitBytes },
             sessionEnder = sessionEnder,
+            syncLibrary = SyncLibraryUseCase(library),
+            library = library,
             scope = scope,
         )
     }

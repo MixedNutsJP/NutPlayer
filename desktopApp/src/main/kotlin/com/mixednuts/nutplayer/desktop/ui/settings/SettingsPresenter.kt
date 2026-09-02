@@ -5,6 +5,11 @@ import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
 import com.mixednuts.nutplayer.domain.network.ServerUrlCheck
 import com.mixednuts.nutplayer.domain.network.ServerUrlInput
+import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.domain.result.AppResult
+import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
+import com.mixednuts.nutplayer.desktop.ui.AppErrorText
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +31,10 @@ class SettingsPresenter(
     private val settings: EditableSettings,
     private val cache: AudioCache,
     private val sessionEnder: SessionEnder,
+    /** ライブラリを取り込み直す（docs/adr/0061）。Android 版と同じユースケース。 */
+    private val syncLibrary: SyncLibraryUseCase,
+    /** 取り込んだ後の総数を出すために読む。**同期そのものには関わらない。** */
+    private val library: LibraryRepository,
     private val scope: CoroutineScope,
 ) {
     private val _uiState = MutableStateFlow(
@@ -114,6 +123,31 @@ class SettingsPresenter(
                     cacheUsedBytes = remaining,
                 )
             }
+        }
+    }
+
+    /**
+     * ライブラリを取り込み直す（docs/adr/0061）。
+     *
+     * **起動時にしか同期しない**ので、開いたままではサーバの再スキャンを取り込めない。
+     * ここが唯一の手動の口になる。
+     *
+     * 中身は Android 版と同じ [SyncLibraryUseCase]。**差分か全件かは実装側の既定のまま**で、
+     * Windows は毎回全件（メモリ保持でカーソルを持たない。決定3）。
+     *
+     * 一覧は `InMemoryLibrary` の `StateFlow` を購読しているので、
+     * **取り込めば画面は勝手に追随する。** ここで画面へ通知する必要はない。
+     */
+    fun syncLibrary() {
+        if (_uiState.value.syncStatus == LibrarySyncStatus.Running) return
+
+        _uiState.update { it.copy(syncStatus = LibrarySyncStatus.Running) }
+        scope.launch {
+            val status = when (val result = syncLibrary.invoke()) {
+                is AppResult.Success -> LibrarySyncStatus.Done(library.observeAllTracks().first().size)
+                is AppResult.Failure -> LibrarySyncStatus.Failed(AppErrorText.of(result.error))
+            }
+            _uiState.update { it.copy(syncStatus = status) }
         }
     }
 

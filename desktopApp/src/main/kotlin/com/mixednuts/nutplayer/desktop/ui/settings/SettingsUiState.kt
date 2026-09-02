@@ -12,6 +12,7 @@ data class SettingsUiState(
     /** 入力欄の中身。[serverBaseUrl] と違っていてよい（「保存」を押すまで効かない）。 */
     val serverUrlDraft: String,
     val serverUrlStatus: ServerUrlStatus,
+    val syncStatus: LibrarySyncStatus,
     val cacheLimitBytes: Long,
     /** いま置き場が占めている大きさ。数え直すまでは古い値のまま。 */
     val cacheUsedBytes: Long,
@@ -26,6 +27,7 @@ data class SettingsUiState(
             serverBaseUrl = serverBaseUrl,
             serverUrlDraft = serverBaseUrl,
             serverUrlStatus = ServerUrlStatus.Editing,
+            syncStatus = LibrarySyncStatus.Idle,
             cacheLimitBytes = cacheLimitBytes,
             cacheUsedBytes = 0L,
             isMeasuring = true,
@@ -52,4 +54,25 @@ sealed interface ServerUrlStatus {
 
     /** 切り替えている最中。ログアウトを待っている。 */
     data object Switching : ServerUrlStatus
+}
+
+/**
+ * ライブラリの取り込みがいまどうなっているか（docs/adr/0061）。
+ *
+ * **「終わった」を黙らない。** 何も出さないと「押したが何も起きない」と区別が付かない
+ * （決定2）。件数が変わらなければ「増えていない」ことが分かる。
+ */
+sealed interface LibrarySyncStatus {
+
+    /** まだ押していない。 */
+    data object Idle : LibrarySyncStatus
+
+    /** 取り込んでいる最中。押している間は押せなくする（決定4）。 */
+    data object Running : LibrarySyncStatus
+
+    /** 終わった。[trackCount] は取り込んだ後の総数。 */
+    data class Done(val trackCount: Int) : LibrarySyncStatus
+
+    /** 失敗した。[reason] はそのまま画面へ出す。 */
+    data class Failed(val reason: String) : LibrarySyncStatus
 }

@@ -44,6 +44,7 @@ import com.mixednuts.nutplayer.domain.usecase.ObserveFolderUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayAlbumUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayArtistUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
+import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import com.mixednuts.nutplayer.remote.authenticator.SessionLostNotifier
 import com.mixednuts.nutplayer.remote.mapper.TrackDomainMapper
 import com.mixednuts.nutplayer.remote.mapper.UserDtoMapper
@@ -189,6 +190,9 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         cache = audioCache,
         // ログアウトの後にログイン画面へ戻すのは root の仕事（docs/adr/0056）。
         sessionEnder = rootPresenter,
+        // 手で取り込み直す口（docs/adr/0061）。Android 版と同じユースケースを通す。
+        syncLibrary = SyncLibraryUseCase(library),
+        library = library,
         scope = scope,
     )
 

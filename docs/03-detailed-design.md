@@ -1516,6 +1516,23 @@ enum class ScreenHeightClass {
 `MiniPlayer` は自分で `windowInsetsPadding` する
 （[06 §5.5](06-coding-standards.md)。`Scaffold` は `bottomBar` にインセットを適用しない）。
 
+#### ライブラリを取り込み直す導線
+
+**起動時にしか同期しない**ので、開いたままではサーバの再スキャンを取り込めない
+（→ [ADR-0061](adr/0061-resync-the-library-on-demand.md)）。手で叩く口を置く。
+
+| | 置き場 | 呼ぶもの |
+|---|---|---|
+| Android | ライブラリ画面の上部バー（設定の歯車の隣） | `SyncLibraryUseCase` |
+| Windows | 設定の面の「ライブラリ」の節 | 同上 |
+
+**置き場を揃えない。** Android には画面上部のバーがあり、Windows には無い。
+Windows の設定の面は右側だけ差し替わるので、**聴きながら取り込み直せる。**
+
+**成功しても黙らない。** 件数を出す。出さないと「押したが何も起きない」と区別が付かない。
+
+**自動では取りに行かない**（周期実行も、窓が前面に戻ったときも）。
+
 #### まとめて再生する導線
 
 **「再生」と「シャッフル」は必ず対で置く**（→ [ADR-0058](adr/0058-start-playback-from-the-level-above.md)）。
