@@ -255,3 +255,13 @@
 `ServerUrlInput.kt` の3つは `shared` にあり、**Android 版のサーバ設定画面にも同じものが出る**
 （→ [ADR-0056](adr/0056-sign-out-and-switch-servers-from-the-desktop-settings-pane.md) 決定5）。
 片方だけ変えることはできない。
+
+## 追加分（2026-09-14・キューの面／ADR-0062）
+
+| ファイル | 現在の文言 | 変更後 |
+|---|---|---|
+| PlayerBar.kt | キュー | |
+| PlayerBar.kt | キュー ${trackCount} | |
+| QueuePane.kt | キューは空です 一覧から再生を始めてください | |
+| QueuePane.kt | ${currentIndex + 1} / ${size} 曲 | |
+| CoverArt.kt | ♪（ジャケットが無いときの代わり） | |

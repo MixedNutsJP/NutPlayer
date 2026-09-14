@@ -146,6 +146,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 | **配布（インストーラ）** | **完了**（→ [ADR-0053](adr/0053-ship-windows-as-an-inno-setup-installer.md)）。JRE 同梱の Inno Setup 製 exe。50.3 MB / 展開後 128 MB。手順は [09 §6](09-release.md#6-windows-版の配布) |
 | **オンライン更新** | **完了**（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。インストーラを別プロセスとして起こし、自分は退く。**2026-08-13 に実際の更新が通った** |
 | **ログアウトと接続先の変更** | **完了**（→ [ADR-0056](adr/0056-sign-out-and-switch-servers-from-the-desktop-settings-pane.md)）。接続先は「保存」で切り替わり、そのときだけログアウトして落とした音源も捨てる |
+| **キューの面とジャケット** | **完了**（→ [ADR-0062](adr/0062-show-the-playback-queue-below-the-library.md)）。一覧の下に敷き、行を押すとその曲へ飛ぶ。**ジャケットはここが Windows 版で初めて**（Coil は入れず OkHttp + skiko） |
 | ガイド画面 | 未着手 |
 | ギャップレス再生 | **同じ形式どうしは繋がる**（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）。レートが変わる継ぎ目は開き直すので間が空く |
 

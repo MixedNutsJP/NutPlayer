@@ -54,6 +54,9 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
             onVolumeSettled = component::rememberVolume,
             onEffectsSettled = component::rememberEffects,
             onSelectOutput = component::selectOutput,
+            covers = component.covers,
+            savedQueuePane = component.savedQueuePane,
+            onQueuePaneSettled = component::rememberQueuePane,
             syncNotice = current.syncError?.let { "同期に失敗しました: ${AppErrorText.of(it)}" },
         )
     }

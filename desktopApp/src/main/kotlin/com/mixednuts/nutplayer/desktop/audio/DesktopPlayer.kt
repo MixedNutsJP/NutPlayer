@@ -167,6 +167,10 @@ class DesktopPlayer(
         commands.put(PlayerCommand.SkipToPrevious)
     }
 
+    override fun skipTo(index: Int) {
+        commands.put(PlayerCommand.SkipTo(index))
+    }
+
     override fun setMode(mode: PlaybackMode) {
         commands.put(PlayerCommand.SetMode(mode))
     }
@@ -235,6 +239,14 @@ class DesktopPlayer(
         val order: List<Int>,
         /** [order] の中での位置。 */
         val orderIndex: Int,
+        /**
+         * 次の周の順（docs/adr/0063 決定2）。
+         *
+         * シャッフル＋リピート ALL のとき、**最後の曲へ移った時点で決まる。**
+         * 先読みもここを見るので、開いた曲と次に来る曲が食い違わない。
+         * 並びが変わったら（載せ直し・シャッフルの入切・曲へ飛ぶ）**捨てる。**
+         */
+        val nextOrder: List<Int>?,
         val playing: Boolean,
         /**
          * 現在の曲の先頭に対応する `output.framesPlayed`。
@@ -267,6 +279,7 @@ class DesktopPlayer(
                 tracks = emptyList(),
                 order = emptyList(),
                 orderIndex = 0,
+                nextOrder = null,
                 playing = false,
                 baseFrames = 0L,
                 lastPublishNanos = 0L,
@@ -363,6 +376,7 @@ class DesktopPlayer(
         is PlayerCommand.SeekTo -> seek(engine, command.positionMs)
         PlayerCommand.SkipToNext -> moveTo(engine, engine.orderIndex + 1, wrap = true)
         PlayerCommand.SkipToPrevious -> moveTo(engine, engine.orderIndex - 1, wrap = true)
+        is PlayerCommand.SkipTo -> skipTo(engine, command.index)
         is PlayerCommand.SetMode -> changeMode(engine, command.mode)
         is PlayerCommand.SetVolume -> {
             engine.output?.setVolume(command.volume.forOutputMode(outputMode()))
@@ -405,23 +419,68 @@ class DesktopPlayer(
         _queue.value = PlaybackQueue(tracks = tracks, currentIndex = safeIndex)
 
         return openTrack(
-            engine = released.copy(tracks = tracks, order = order, orderIndex = 0),
+            // 並びごと変わったので、決めてあった次の周は捨てる（docs/adr/0063）。
+            engine = released.copy(tracks = tracks, order = order, orderIndex = 0, nextOrder = null),
             playAfterOpen = true,
         )
     }
 
-    /**
-     * 再生順を作る。
-     *
-     * シャッフルでも**開始曲は先頭に固定する**。選んだ曲以外から鳴り出すと、
-     * 「この曲を選んだ」という操作の結果に見えない。
-     */
+    /** 再生順の組み立て（docs/adr/0019・0063）。**端末なしで確かめられるよう切り出してある。** */
+    private val orders = PlaybackOrder(random)
+
     private fun buildOrder(size: Int, startIndex: Int, shuffle: Boolean): List<Int> =
-        if (!shuffle) {
-            List(size) { it }.let { it.drop(startIndex) + it.take(startIndex) }
-        } else {
-            listOf(startIndex) + (0 until size).filter { it != startIndex }.shuffled(random)
-        }
+        orders.startingAt(size, startIndex, shuffle)
+
+    /**
+     * 次の周の順を先に決めておく（docs/adr/0063 決定2）。
+     *
+     * **一周した瞬間ではなく、最後の曲へ移った時点で決める。**
+     * 一周の瞬間に決めると、[startPrefetchIfIdle] が先に開いた曲と
+     * 実際に次へ来る曲が食い違い、**周の切れ目だけ曲間が空く**（ADR-0044 が消した待ち）。
+     *
+     * **一度だけ決める。** 決めた後に何度呼んでも同じ列を返す。
+     * 先読みの時点と移る時点で別の列を作ると、この仕掛けの目的をそのまま外す。
+     */
+    private fun withNextPass(engine: Engine): Engine {
+        if (engine.nextOrder != null) return engine
+        if (!_mode.value.shuffleEnabled || _mode.value.repeat != RepeatMode.ALL) return engine
+        if (engine.order.size <= 1 || engine.orderIndex != engine.order.lastIndex) return engine
+
+        return engine.copy(nextOrder = orders.nextPass(engine.tracks.size, engine.trackIndex))
+    }
+
+    /** 一周したので次の周へ移る（docs/adr/0063 決定1）。**開き直しは呼び出し側が行う。** */
+    private fun startNextPass(engine: Engine): Engine {
+        val prepared = withNextPass(engine)
+        val next = prepared.nextOrder ?: return prepared
+        return prepared.copy(order = next, nextOrder = null)
+    }
+
+    /**
+     * キューの [index] 曲目へ飛ぶ（docs/adr/0062 決定5）。
+     *
+     * **[moveTo] を使わない。** あちらが動かすのは再生順の中の位置で、
+     * ここで渡ってくるのは並びの中の位置。シャッフル中は別物になる。
+     *
+     * 順序は [buildOrder] で組み直す。シャッフルの入り切り（[changeMode]）と同じ扱いで、
+     * **選んだ曲が先頭に来て、残りが後ろに並ぶ。**
+     *
+     * 同じ曲を押したときも開き直す。先頭から鳴り始めるのは、
+     * 一覧の曲行を押したときと同じ結果なので驚きが無い。
+     */
+    private fun skipTo(engine: Engine, index: Int): Engine {
+        if (index !in engine.tracks.indices) return engine
+
+        // 並びが変わる。先読みは当てにならないので捨てる。
+        discardPrefetch(engine.prefetch)
+        val order = buildOrder(engine.tracks.size, index, _mode.value.shuffleEnabled)
+
+        return openTrack(
+            engine = releaseSource(engine)
+                .copy(order = order, orderIndex = 0, prefetch = null, nextOrder = null),
+            playAfterOpen = true,
+        )
+    }
 
     private fun changeMode(engine: Engine, mode: PlaybackMode): Engine {
         val previous = _mode.value
@@ -433,7 +492,7 @@ class DesktopPlayer(
         // 次に来る曲は変わるので、先読みは捨てる。
         discardPrefetch(engine.prefetch)
         val order = buildOrder(engine.tracks.size, engine.trackIndex, mode.shuffleEnabled)
-        return engine.copy(order = order, orderIndex = 0, prefetch = null)
+        return engine.copy(order = order, orderIndex = 0, prefetch = null, nextOrder = null)
     }
 
     /**
@@ -486,10 +545,16 @@ class DesktopPlayer(
         if (!engine.playing || engine.opening != null || engine.prefetch != null) return engine
         if (_mode.value.repeat == RepeatMode.ONE) return engine // 次も同じ曲
 
-        val nextOrderIndex = nextOrderIndexOf(engine) ?: return engine
-        val track = engine.tracks.getOrNull(engine.order.getOrElse(nextOrderIndex) { -1 }) ?: return engine
+        // **先に次の周を決めてから開く**（docs/adr/0063 決定2）。
+        // 開いてから決めると、開いた曲と次に来る曲が食い違う。
+        val prepared = withNextPass(engine)
+        val nextOrderIndex = nextOrderIndexOf(prepared) ?: return prepared
 
-        return engine.copy(
+        // 末尾から回り込むなら、見るのは次の周の順。
+        val order = if (nextOrderIndex == 0) prepared.nextOrder ?: prepared.order else prepared.order
+        val track = prepared.tracks.getOrNull(order.getOrElse(nextOrderIndex) { -1 }) ?: return prepared
+
+        return prepared.copy(
             prefetch = Prefetch(
                 orderIndex = nextOrderIndex,
                 track = track,
@@ -737,7 +802,18 @@ class DesktopPlayer(
             null
         }
 
-        val released = releaseSource(engine)
+        /*
+         * 一周した。次の周の順へ差し替える（docs/adr/0063 決定1・決定4）。
+         *
+         * **末尾を1つ越えたときだけ。** `skipToPrevious` は先頭から末尾へ回り込むが、
+         * あれは前の周へ戻っているので組み直さない。
+         *
+         * **控えた後に差し替える。** 先に差し替えると `orderIndex` が指す先が変わり、
+         * [Tail] に別の曲が入る。
+         */
+        val passed = if (orderIndex == engine.order.size) startNextPass(engine) else engine
+
+        val released = releaseSource(passed)
         return openTrack(
             engine = released.copy(orderIndex = resolved),
             playAfterOpen = true,

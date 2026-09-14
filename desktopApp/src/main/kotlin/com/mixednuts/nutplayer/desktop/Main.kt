@@ -6,10 +6,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.mixednuts.nutplayer.desktop.data.WindowSizeSettings
 import com.mixednuts.nutplayer.desktop.ui.root.RootScreen
 import com.mixednuts.nutplayer.desktop.ui.theme.NutPlayerTheme
+import java.awt.GraphicsEnvironment
 
 /**
  * Windows 版の入口（docs/adr/0033）。
@@ -34,8 +37,46 @@ fun main() = application {
         onDispose { component.close() }
     }
 
+    /*
+     * 前回の大きさで開く（docs/adr/0065 決定2）。
+     *
+     * キューの面は**窓の中で場所を分ける**ので、狭ければ利用者が窓を広げる。
+     * 覚えておかないと、**起動のたびに同じ調整をやり直す**ことになる。
+     *
+     * 画面へ収まるかはここで見る。**設定ファイルに何が入っていても窓は画面に出る**（決定5）。
+     */
+    val savedSize = remember(component) {
+        val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        component.savedWindowSize.fittedInto(
+            availableWidthDp = screen.width.toFloat(),
+            availableHeightDp = screen.height.toFloat(),
+        )
+    }
+    val windowState = rememberWindowState(
+        width = savedSize.widthDp.dp,
+        height = savedSize.heightDp.dp,
+    )
+
     Window(
-        onCloseRequest = ::exitApplication,
+        /*
+         * **閉じるときに1回だけ覚える**（docs/adr/0065 決定4）。
+         * 掴んでいる間ずっと書くと、1回の操作でファイルを何十回も書くことになる。
+         *
+         * 最大化中は覚えない。`WindowState.size` が持つのは元へ戻したときの大きさで、
+         * **画面いっぱいの値ではない**が、最大化したまま終えた人に
+         * 次も最大化を期待させる手当ては別の話（→ 宿題）。
+         */
+        onCloseRequest = {
+            if (windowState.placement == WindowPlacement.Floating) {
+                component.rememberWindowSize(
+                    WindowSizeSettings(
+                        widthDp = windowState.size.width.value,
+                        heightDp = windowState.size.height.value,
+                    ),
+                )
+            }
+            exitApplication()
+        },
         title = "NutPlayer",
         /*
          * 窓とタスクバーのアイコン（docs/adr/0053 の追記）。
@@ -47,7 +88,7 @@ fun main() = application {
          * **同じ絵を2度描かない。**
          */
         icon = painterResource("icon.png"),
-        state = rememberWindowState(width = 1280.dp, height = 760.dp),
+        state = windowState,
     ) {
         NutPlayerTheme {
             RootScreen(component, updatePresenter)

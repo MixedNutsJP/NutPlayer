@@ -37,6 +37,14 @@ class RecordingPlaybackController : PlaybackController {
 
     override fun skipToPrevious() = Unit
 
+    /** 範囲外は無視する。本番（`DesktopPlayer` / `PlaybackConnection`）と同じ約束。 */
+    override fun skipTo(index: Int) {
+        val tracks = queueFlow.value.tracks
+        if (index !in tracks.indices) return
+        queueFlow.value = PlaybackQueue(tracks, index)
+        queueFlow.value.current?.let { stateFlow.value = PlaybackState.Playing(it, 0L) }
+    }
+
     // 本番は player へ書いて読み戻すが、ここでは即座に反映する。
     override fun setMode(mode: PlaybackMode) {
         modeFlow.value = mode

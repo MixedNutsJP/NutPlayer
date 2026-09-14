@@ -2,6 +2,9 @@ package com.mixednuts.nutplayer.desktop.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +57,11 @@ import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.desktop.data.QueuePaneSettings
+import com.mixednuts.nutplayer.desktop.image.CoverLoader
 import com.mixednuts.nutplayer.desktop.ui.component.HighResBadge
+import com.mixednuts.nutplayer.desktop.ui.component.TrackText
+import com.mixednuts.nutplayer.desktop.ui.queue.QueuePane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPane
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.player.PlayerBar
@@ -61,6 +72,7 @@ import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPane
 import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
+import java.awt.Cursor
 
 /**
  * ライブラリ画面。
@@ -82,6 +94,9 @@ fun LibraryScreen(
     onVolumeSettled: () -> Unit,
     onEffectsSettled: () -> Unit,
     onSelectOutput: (OutputSettings) -> Unit,
+    covers: CoverLoader,
+    savedQueuePane: QueuePaneSettings,
+    onQueuePaneSettled: (QueuePaneSettings) -> Unit,
     syncNotice: String? = null,
 ) {
     val state by presenter.uiState.collectAsState()
@@ -91,6 +106,15 @@ fun LibraryScreen(
 
     // 効果／設定のどちらを出しているか。null なら一覧（docs/adr/0046・0051）。
     var tool by remember { mutableStateOf<ToolPane?>(null) }
+
+    /*
+     * キューの面（docs/adr/0062 決定2）。**覚えた値から始める。**
+     *
+     * 書き戻すのは開閉を切り替えたときと、仕切りから指を離したときだけ。
+     * 掴んでいる間ずっと書くと、1回の操作でファイルを何十回も書くことになる
+     * （音量と同じ考え方。→ ADR-0048）。
+     */
+    var queuePane by remember { mutableStateOf(savedQueuePane) }
 
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -154,10 +178,86 @@ fun LibraryScreen(
                 outputControl = outputControl,
                 onVolumeSettled = onVolumeSettled,
                 onSelectOutput = onSelectOutput,
+                isQueueOpen = queuePane.isOpen,
+                /*
+                 * **窓の大きさは変えない**（docs/adr/0065 決定1）。面は窓の中で場所を分ける。
+                 *
+                 * 以前は開くと窓ごと下へ伸ばしていたが、Compose は**古い窓の大きさで
+                 * レイアウトする**ため、1フレームだけ一覧が潰れて画面がちらついた。
+                 * 一覧が狭ければ窓を広げてもらう。**大きさは覚えるので調整は1回で済む**（決定2）。
+                 */
+                onToggleQueue = {
+                    queuePane = queuePane.copy(isOpen = !queuePane.isOpen)
+                    onQueuePaneSettled(queuePane)
+                },
             )
+
+            /*
+             * キューは**再生バーより下**へ伸ばす（docs/adr/0062 決定1 の追記）。
+             *
+             * 上に出すと、**開くたびに再生バーが下から浮き上がって見える。**
+             * 出したり畳んだりするものが、常に同じ場所にある再生バーを押し上げるのは落ち着かない。
+             * 伸びるのは窓の下端側だけにする。
+             */
+            if (queuePane.isOpen) {
+                QueueSplitter(
+                    onDrag = { deltaDp ->
+                        queuePane = queuePane.copy(
+                            heightDp = (queuePane.heightDp - deltaDp).coerceIn(
+                                QueuePaneSettings.MINIMUM_HEIGHT_DP,
+                                QueuePaneSettings.MAXIMUM_HEIGHT_DP,
+                            ),
+                        )
+                    },
+                    onSettled = { onQueuePaneSettled(queuePane) },
+                )
+                QueuePane(
+                    queue = controller.queue.collectAsState().value,
+                    playingId = controller.state.collectAsState().value.currentTrack?.id,
+                    covers = covers,
+                    onPlayIndex = controller::skipTo,
+                    modifier = Modifier.fillMaxWidth().height(queuePane.heightDp.dp),
+                )
+            }
         }
     }
 }
+
+/**
+ * キューの面の高さを変える仕切り（docs/adr/0062 決定2）。
+ *
+ * **掴めることを見せる。** 見た目が区切り線と同じだと、掴めると気づかれない。
+ * 矢印の形を変えるのがデスクトップの作法なので、そこへ乗る。
+ *
+ * [onDrag] には**動いた量（dp）**を渡す。下へ引けば正、上へ引けば負。
+ * 面は下にあるので、**下へ引くほど低くなる**（呼び出し側が引き算する）。
+ */
+@Composable
+private fun QueueSplitter(onDrag: (Float) -> Unit, onSettled: () -> Unit) {
+    val density = LocalDensity.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(SPLITTER_HEIGHT)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .pointerHoverIcon(PointerIcon(Cursor(Cursor.N_RESIZE_CURSOR)))
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta ->
+                    onDrag(with(density) { delta.toDp().value })
+                },
+                // 覚えるのは**指を離したとき**だけ（ADR-0048 と同じ考え方）。
+                onDragStopped = { onSettled() },
+            ),
+    )
+}
+
+/**
+ * 掴める幅。**窓を伸ばす量にもこれが乗る**ので、数は
+ * [QueuePaneSettings] に置いて1つにしてある。
+ */
+private val SPLITTER_HEIGHT = QueuePaneSettings.SPLITTER_HEIGHT_DP.dp
 
 /**
  * 軸ごとのペインの並べ方（docs/adr/0047）。
@@ -526,7 +626,7 @@ private fun FolderColumnPane(
                     is FolderNode.Song -> ListRow(
                         primary = entry.name,
                         secondary = entry.track.artist,
-                        trailing = formatDuration(entry.track.durationSeconds),
+                        trailing = TrackText.duration(entry.track.durationSeconds),
                         isSelected = entry.track.id == playingId,
                         onClick = { onPlayTrack(column.path, entry.track.id) },
                         isHighResolution = entry.track.quality.isHighResolution,
@@ -718,7 +818,7 @@ private fun TrackRow(
     ListRow(
         primary = "${track.trackNumber?.toString().orEmpty().padStart(2)}  ${track.title}",
         secondary = track.artist,
-        trailing = formatDuration(track.durationSeconds),
+        trailing = TrackText.duration(track.durationSeconds),
         isSelected = isPlaying,
         onClick = onClick,
         isHighResolution = track.quality.isHighResolution,
@@ -780,9 +880,4 @@ private fun ListRow(
         )
         trailingContent()
     }
-}
-
-private fun formatDuration(seconds: Double): String {
-    val total = seconds.toLong()
-    return "%d:%02d".format(total / 60, total % 60)
 }

@@ -13,6 +13,9 @@ import com.mixednuts.nutplayer.desktop.data.DesktopDocumentGateway
 import com.mixednuts.nutplayer.desktop.data.DesktopPlaylistRepository
 import com.mixednuts.nutplayer.desktop.data.DesktopStreamUrlResolver
 import com.mixednuts.nutplayer.desktop.data.PlaylistStore
+import com.mixednuts.nutplayer.desktop.data.QueuePaneSettings
+import com.mixednuts.nutplayer.desktop.data.WindowSizeSettings
+import com.mixednuts.nutplayer.desktop.image.CoverLoader
 import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
 import com.mixednuts.nutplayer.domain.m3u.M3uCharset
 import com.mixednuts.nutplayer.domain.m3u.M3uParser
@@ -156,6 +159,34 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
     }
 
     val savedServerUrl: String get() = settings.settings.value.serverBaseUrl
+
+    /**
+     * ジャケットの取得（docs/adr/0062 決定6）。
+     *
+     * 認証付きの口を使い回す。`/api/v1/cover` は素の要求に 401 を返す。
+     */
+    val covers = CoverLoader(
+        client = network.streamingClient,
+        // **保存済みの値を都度読む。** 接続先は設定画面から変えられる。
+        serverBaseUrl = { settings.settings.value.serverBaseUrl },
+        scope = scope,
+    )
+
+    /** キューの面の前回の出し方（docs/adr/0062 決定2）。 */
+    val savedQueuePane: QueuePaneSettings get() = settings.queuePane
+
+    /** 前回の窓の大きさ（docs/adr/0065 決定2）。**画面へ収まるかは `Main` が見る。** */
+    val savedWindowSize: WindowSizeSettings get() = settings.windowSize
+
+    /** 窓を閉じるときに1回だけ呼ぶ（docs/adr/0065 決定4）。 */
+    fun rememberWindowSize(size: WindowSizeSettings) {
+        settings.setWindowSize(size)
+    }
+
+    /** 開閉したときと、仕切りから指を離したときに呼ぶ。 */
+    fun rememberQueuePane(pane: QueuePaneSettings) {
+        settings.setQueuePane(pane)
+    }
 
     /**
      * ログアウト（docs/adr/0056）。

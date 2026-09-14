@@ -61,6 +61,8 @@ fun PlayerBar(
     outputControl: OutputControl,
     onVolumeSettled: () -> Unit,
     onSelectOutput: (OutputSettings) -> Unit,
+    isQueueOpen: Boolean,
+    onToggleQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsState()
@@ -77,13 +79,22 @@ fun PlayerBar(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TransportButton("⏮", enabled = queue.hasPrevious, onClick = controller::skipToPrevious)
+            /*
+             * **曲送りはキューが載っていれば押せる**（docs/adr/0064 決定1）。
+             *
+             * エンジンは末尾でも先頭でも回り込む（`moveTo(wrap = true)`）ので、
+             * 押せば必ず効く。以前は「並びの末尾か」で出し分けており、
+             * **押せば効くのに押せないように見せていた。**
+             */
+            val hasQueue = queue.tracks.isNotEmpty()
+
+            TransportButton("⏮", enabled = hasQueue, onClick = controller::skipToPrevious)
             TransportButton(
                 label = if (state.isActive) "⏸" else "▶",
                 enabled = track != null,
                 onClick = { if (state.isActive) controller.pause() else controller.play() },
             )
-            TransportButton("⏭", enabled = queue.hasNext, onClick = controller::skipToNext)
+            TransportButton("⏭", enabled = hasQueue, onClick = controller::skipToNext)
 
             Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
                 Row(
@@ -117,6 +128,19 @@ fun PlayerBar(
 
             // 再生モードは1ボタンの巡回。Android 版と同じ考え方（docs/adr/0019）。
             PlaybackModeButton(mode = mode, onCycle = { controller.setMode(mode.next()) })
+
+            /*
+             * キューの面の開閉（docs/adr/0062 決定2）。
+             *
+             * **何曲載っているかをここに出す。** 閉じている間、キューの大きさを
+             * 知る手立てが他に無い。「ケラケラ」で押したものが 80 曲なのか
+             * 3 曲なのかは、押した本人にも分からない。
+             */
+            QueueButton(
+                isOpen = isQueueOpen,
+                trackCount = queue.tracks.size,
+                onClick = onToggleQueue,
+            )
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -455,6 +479,38 @@ private fun VolumeSlider(control: VolumeControl, onSettled: () -> Unit) {
             modifier = Modifier.padding(start = 6.dp).width(40.dp),
         )
     }
+}
+
+/**
+ * キューの面を開く／畳む（docs/adr/0062 決定2）。
+ *
+ * 開いている間は点灯させる。**畳んだ状態が既定**なので、
+ * 点いていないことが異常に見えてはいけない。
+ */
+@Composable
+private fun QueueButton(isOpen: Boolean, trackCount: Int, onClick: () -> Unit) {
+    Text(
+        text = if (trackCount == 0) "キュー" else "キュー $trackCount",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (isOpen) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1,
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (isOpen) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }
 
 @Composable

@@ -26,6 +26,13 @@ sealed interface PlayerCommand {
 
     data object SkipToPrevious : PlayerCommand
 
+    /**
+     * キューの [index] 曲目へ飛ぶ（docs/adr/0062 決定5）。
+     *
+     * [index] は `tracks` の添字で、**再生順（`order`）の添字ではない。**
+     */
+    data class SkipTo(val index: Int) : PlayerCommand
+
     data class SetMode(val mode: PlaybackMode) : PlayerCommand
 
     /** 音量を変える（docs/adr/0048）。BP のときは 1.0 へ落として渡される。 */

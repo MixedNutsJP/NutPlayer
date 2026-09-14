@@ -142,6 +142,19 @@ class PlaybackConnection @Inject constructor(
 
     override fun skipToPrevious() = onMain { it.seekToPreviousMediaItem() }
 
+    /**
+     * キューの [index] 曲目へ飛ぶ（docs/adr/0062 決定5）。
+     *
+     * **画面はまだ無い**（キューの一覧は Windows 版だけ）。契約に穴を開けたまま
+     * 片方だけ動く状態にしないために実装してある。
+     *
+     * 範囲外は無視する。`seekTo` は範囲外で例外を投げる。
+     */
+    override fun skipTo(index: Int) {
+        if (index !in playbackQueue.value.tracks.indices) return
+        onMain { it.seekTo(index, /* positionMs = */ 0L) }
+    }
+
     override fun setMode(mode: PlaybackMode) {
         // サービスが未接続でもボタンの表示は即時に変える。
         // 接続後は publish() が player から読み戻すので、値は最終的に一致する。

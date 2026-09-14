@@ -39,6 +39,17 @@ interface PlaybackController {
 
     fun skipToPrevious()
 
+    /**
+     * キューの [index] 曲目へ飛ぶ（docs/adr/0062 決定5）。
+     *
+     * [index] は [queue] の `tracks` の添字、つまり `PlaybackQueue.currentIndex` と
+     * 同じ数え方。**再生順の添字ではない。** シャッフル中は並びと再生順が食い違うが、
+     * 画面が見せているのは並びの方なので、押された行の位置をそのまま渡せる。
+     *
+     * 範囲外は**黙って無視する。** キューが差し替わった直後の取り残しで落ちない。
+     */
+    fun skipTo(index: Int)
+
     fun setMode(mode: PlaybackMode)
 
     /** ログアウト時に再生を止めてキューを捨てる。 */

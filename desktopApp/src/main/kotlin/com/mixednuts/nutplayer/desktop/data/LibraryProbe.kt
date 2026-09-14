@@ -253,6 +253,12 @@ object LibraryProbe {
         override fun seekTo(positionMs: Long) = Unit
         override fun skipToNext() = Unit
         override fun skipToPrevious() = Unit
+        override fun skipTo(index: Int) {
+            if (index in _queue.value.tracks.indices) {
+                _queue.value = _queue.value.copy(currentIndex = index)
+            }
+        }
+
         override fun setMode(mode: PlaybackMode) {
             _mode.value = mode
         }

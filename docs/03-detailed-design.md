@@ -118,6 +118,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── HttpAudioSourceFactory     ★ 揃っていればファイル、無ければストリーム
 │   ├── AudioPump                  デコード → EffectChain → 出力 を**1周ずつ**進める
 │   ├── DesktopPlayer              ★ PlaybackController の実装（ADR-0040）
+│   ├── PlaybackOrder              再生順の組み立て（ADR-0019・0063）。**端末なしで確かめる**
 │   ├── PlayerCommand              UI → 再生スレッドへ渡す不変の要求
 │   ├── VolumeControl              アプリ内の音量。**desktop 固有**（ADR-0048）
 │   ├── OutputControl              出力先と方式（ADR-0049）
@@ -135,6 +136,8 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
 │   ├── DesktopSettingsStore       接続先とキャッシュ上限。ServerUrlProvider の実装
 │   ├── EditableSettings           設定の面が読み書きする口（ADR-0046・0056）
+│   ├── QueuePaneSettings          キューの面の開閉と高さ（ADR-0062 決定2）
+│   ├── WindowSizeSettings         前回の窓の大きさ（ADR-0065）。**位置は持たない**
 │   ├── DesktopSessionStore        トークン。SessionStore の実装
 │   ├── DesktopNetwork             OkHttp / Retrofit の組み立て（Hilt 無し）
 │   ├── StoredEffects              効果設定の JSON 表現（ADR-0051）
@@ -148,6 +151,11 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── StreamingProbe             Range 再生・シーク・昇格を見る  ★ 検証用
 │   ├── PlaylistProbe              M3U の往復を見る               ★ 検証用（音は鳴らない）
 │   └── LibraryProbe               絞り込みとフォルダの木を見る    ★ 検証用（音は鳴らない）
+├── image/                         ジャケット（ADR-0062 決定6）。**Coil を入れない**
+│   ├── CoverLoader                取得と復号。OkHttp（認証付き）+ skiko
+│   ├── CoverMemory                覚えておく枠。枚数で上限。**中身の型を決めない**
+│   ├── CoverKey                   album_id と大きさの組
+│   └── Cover                      取得結果。Loaded / Missing（**404 を覚える**）
 ├── update/                        オンライン更新（ADR-0054）
 │   ├── InstalledVersion           いま動いている版。`-Dnutplayer.version` から読む
 │   ├── DesktopAppUpdateRepository AppUpdateRepository の実装。**platform を突き合わせる**
@@ -160,6 +168,11 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
     ├── AppErrorText  AppError を利用者の言葉にする。**画面へ直に出さない**
     ├── component/   HighResBadge（音源が HR であること。出力の実際とは別）
     │                SelfRemovingClick  ★ 押した当人が消える操作（ADR-0057 決定2）
+    │                CoverArt         ジャケット1枚。**無いときも同じ枠を出す**
+    │                TrackText        時間と形式の文字列。面ごとに書かない
+    ├── queue/       QueuePane        キューの面（ADR-0062）。**下に敷く**
+    │                QueueGroup       連続する同じアルバムのまとまり
+    │                QueueRow         見出しと曲を1本の列にしたもの
     ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
     │                SessionEnder     ★ ログアウトの口（ADR-0056）
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
@@ -205,6 +218,38 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 
 曲をクリックすると `PlayAlbumUseCase` / `PlayFolderUseCase` → `QueueStarter`
 → `PlaybackController` と、**Android 版とまったく同じ道**を通る。
+
+#### キューの面（v6）
+
+再生バーの「キュー」で開閉する。**横に列を足さず、一覧と再生バーの間に敷く**
+（→ [ADR-0062](adr/0062-show-the-playback-queue-below-the-library.md) 決定1）。
+列は既に横スクロールしており、4列目を足すと曲を探すのに横へ流すことになる。
+
+```
+サイドバー｜フォルダの列（横スクロール）
+再生バー
+━━━━━━━━ 掴んで高さを変えられる仕切り ━━━━━━━━
+ジャケット｜キュー（アルバムごとに区切る）
+```
+
+**再生バーより下へ伸ばす。** 上に出すと、開くたびに再生バーが浮き上がって見える。
+
+| | |
+|---|---|
+| 並び | **キューの順のまま。シャッフルでも並べ替えない**（決定4） |
+| 区切り | 連続する同じアルバムでまとめ、見出しにジャケットを1枚（決定3） |
+| 行を押す | `PlaybackController.skipTo(index)` で**1クリックで飛ぶ**（決定5） |
+| 開閉と高さ | `settings.json` に覚える。**既定は閉じている**（決定2） |
+| 開いたとき | **窓の大きさは変えない。** 面のぶん一覧が縮む（→ [ADR-0065](adr/0065-share-the-window-instead-of-growing-it.md) 決定1） |
+
+**窓を伸ばす形は採らなかった。** Compose は古い窓の大きさでレイアウトするため、
+開け閉めのたびに1フレームだけ一覧が潰れ、画面がちらついた（ADR-0065 背景に実測）。
+
+代わりに**窓の大きさを覚える**（`WindowSizeSettings`）。狭ければ一度広げてもらえば、
+次からはその大きさで開く。**位置は覚えない**（画面構成が変わると見えない場所へ出る）。
+
+**「次に鳴る曲」は出せない。** 再生順（`order`）は `DesktopPlayer` の中にあり、
+画面へは並び（`tracks`）しか出していない。並べ替えない代償として受け入れている。
 
 ```
 native/
@@ -340,6 +385,11 @@ data class PlaybackQueue(
     init { require(currentIndex >= 0) { "currentIndex must not be negative" } }
 }
 ```
+
+**`hasNext` / `hasPrevious` は持たない**（→ [ADR-0064](adr/0064-enable-the-transport-buttons-whenever-the-queue-is-loaded.md) 決定2）。
+`currentIndex` は**並びの中の位置**で、再生順の中の位置ではない。
+「次があるか」を並びの末尾かどうかで答えると、**押せば効くのに押せないように見せる。**
+必要になったら、再生順を知っている `PlaybackController` 側へ置く。
 
 ### 3.3 auth（会員制）
 
@@ -1003,6 +1053,11 @@ interface PlaybackController {
     fun seekTo(positionMs: Long)
     fun skipToNext()
     fun skipToPrevious()
+    /**
+     * キューの [index] 曲目へ飛ぶ（→ ADR-0062 決定5）。
+     * **並びの添字**で、再生順の添字ではない。範囲外は黙って無視する。
+     */
+    fun skipTo(index: Int)
     fun setMode(mode: PlaybackMode)
     /** ログアウト時に再生停止とキュー破棄を行う。 */
     suspend fun stopAndClear()
@@ -1060,6 +1115,24 @@ class QueueStarter(private val controller: PlaybackController, private val rando
 
 `Random` は注入する。**テストで種を固定して開始位置を検証できるようにするため。**
 
+#### 再生順の作り直し（v6・Windows のみ）
+
+`QueueStarter` が決めるのは**始め方**で、そこから先の順は `DesktopPlayer` が
+`PlaybackOrder` に作らせる。**並び（`tracks`）は動かさず、添字の列（`order`）だけを持つ。**
+
+| いつ | どうする |
+|---|---|
+| キューを載せた / シャッフルを入切した / キューの行を押した | 選んだ曲を先頭に組み直す |
+| **最後の曲へ移った**（シャッフル＋リピート ALL） | **次の周の順を決めて持つ**（`nextOrder`） |
+| 一周した | 持っていた順へ差し替える。**開き直さない** |
+
+一周した瞬間ではなく**最後の曲へ移った時点**で決めるのは、先読み（→ [ADR-0044](adr/0044-prefetch-the-next-track-and-keep-the-tail.md)）と
+食い違わせないため。食い違うと**周の切れ目だけ曲間が空く**
+（→ [ADR-0063](adr/0063-reshuffle-at-the-end-of-each-pass.md) 決定2）。
+
+新しい周の先頭には**直前に鳴った曲を置かない**（決定3）。
+**Android は対象外。** `MediaController` に順を差し替える口が無い（決定6）。
+
 ### 5.1 状態遷移
 
 ```mermaid
@@ -1072,6 +1145,11 @@ stateDiagram-v2
     Playing --> Buffering: シーク / 次の曲
     Playing --> Idle: キュー終端（リピート OFF のとき）
     Playing --> Buffering: キュー終端（リピート ALL は先頭へ / ONE は同じ曲へ）
+    note right of Playing
+        シャッフル + ALL は
+        順を組み直して次の周へ
+        （Windows のみ。ADR-0063）
+    end note
     Buffering --> Failed: 通信失敗
     Failed --> Buffering: 再試行
 ```
@@ -1140,6 +1218,8 @@ class PlaybackConnection(
     fun seekTo(positionMs: Long)
     fun skipToNext()
     fun skipToPrevious()
+    /** `seekTo(index, 0)`。**画面はまだ無い**（キューの一覧は Windows だけ。→ ADR-0062 決定7） */
+    fun skipTo(index: Int)
     fun setMode(mode: PlaybackMode)
 }
 ```

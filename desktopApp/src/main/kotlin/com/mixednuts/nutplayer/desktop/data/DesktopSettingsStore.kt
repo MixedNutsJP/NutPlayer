@@ -81,6 +81,46 @@ class DesktopSettingsStore(
         update(_settings.value.copy(effects = StoredEffects.of(settings)))
     }
 
+    /**
+     * キューの面（docs/adr/0062 決定2）。**既定は閉じている。**
+     *
+     * 高さは `dp` の数として持つ。**読むときに挟み込む**ので、
+     * 設定ファイルを手で書き換えても面が消えたり画面を埋めたりしない。
+     */
+    val queuePane: QueuePaneSettings
+        get() = QueuePaneSettings(
+            isOpen = _settings.value.queuePaneOpen,
+            heightDp = _settings.value.queuePaneHeight
+                .coerceIn(QueuePaneSettings.MINIMUM_HEIGHT_DP, QueuePaneSettings.MAXIMUM_HEIGHT_DP),
+        )
+
+    /**
+     * 前回の窓の大きさ（docs/adr/0065 決定2）。
+     *
+     * **画面へ収まるかはここでは見ない。** 画面の広さを知っているのは窓を作る側
+     * （`Main`）なので、そちらで [WindowSizeSettings.fittedInto] を通す。
+     */
+    val windowSize: WindowSizeSettings
+        get() = WindowSizeSettings(
+            widthDp = _settings.value.windowWidth,
+            heightDp = _settings.value.windowHeight,
+        )
+
+    /** **閉じるときに1回だけ呼ぶ**（docs/adr/0065 決定4）。掴んでいる間は書かない。 */
+    fun setWindowSize(size: WindowSizeSettings) {
+        update(_settings.value.copy(windowWidth = size.widthDp, windowHeight = size.heightDp))
+    }
+
+    /** 開閉を切り替えたときと、仕切りから指を離したときに呼ぶ。 */
+    fun setQueuePane(settings: QueuePaneSettings) {
+        update(
+            _settings.value.copy(
+                queuePaneOpen = settings.isOpen,
+                queuePaneHeight = settings.heightDp,
+            ),
+        )
+    }
+
     override fun setServerBaseUrl(url: String) {
         // 末尾のスラッシュはここでも落とす。ログイン画面は整える前の値を渡してくる。
         update(_settings.value.copy(serverBaseUrl = ServerUrlInput(url).normalized))
@@ -112,6 +152,13 @@ class DesktopSettingsStore(
         /** `AudioOutputMode` の名前。未知の値は既定へ落とす。 */
         val outputMode: String = "",
         val effects: StoredEffects = StoredEffects(),
+        /** キューの面を開いているか（docs/adr/0062 決定2）。 */
+        val queuePaneOpen: Boolean = false,
+        /** キューの面の高さ（dp）。読むときに挟み込む。 */
+        val queuePaneHeight: Float = QueuePaneSettings.DEFAULT_HEIGHT_DP,
+        /** 前回の窓の大きさ（dp。docs/adr/0065 決定2）。位置は持たない。 */
+        val windowWidth: Float = WindowSizeSettings.DEFAULT_WIDTH_DP,
+        val windowHeight: Float = WindowSizeSettings.DEFAULT_HEIGHT_DP,
     )
 
     companion object {

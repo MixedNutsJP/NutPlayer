@@ -40,6 +40,7 @@ private class RecordingPlaybackController : PlaybackController {
     override fun seekTo(positionMs: Long) = Unit
     override fun skipToNext() = Unit
     override fun skipToPrevious() = Unit
+    override fun skipTo(index: Int) = Unit
     override fun setMode(mode: PlaybackMode) {
         modeFlow.value = mode
     }

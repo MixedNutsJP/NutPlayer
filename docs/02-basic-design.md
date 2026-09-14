@@ -145,7 +145,7 @@ AudioEffect は設定の子画面なので歯車を置かない（輪になる�
 | **ArtistDetail** | そのアルバムアーティストのアルバム一覧 |
 | **PlaylistDetail** | プレイリストの曲一覧。並べ替え・削除・エクスポート |
 | AlbumDetail | ディスク・トラック順の曲一覧、アルバム再生 |
-| Player | 再生中の曲、シークバー、キュー |
+| Player | 再生中の曲、シークバー。**キューの一覧はまだ無い**（Windows 版のみ実装。→ [ADR-0062](adr/0062-show-the-playback-queue-below-the-library.md) 決定7） |
 | Settings | ログアウト、**サーバ変更**、**キャッシュ上限の変更**、音質、オーディオ効果と使い方への導線、版と著作権表示 |
 | **AudioEffect** | 4バンド EQ・Filter・効果量・VEFX の設定 |
 | **UserGuide** | 使い方。**ログイン前からも読める**（→ [ADR-0027](adr/0027-make-the-guide-readable-before-login.md)）。状態を持たないので ViewModel を置かない |
