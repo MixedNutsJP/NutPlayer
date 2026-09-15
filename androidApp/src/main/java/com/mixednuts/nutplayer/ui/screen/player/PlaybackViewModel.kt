@@ -10,6 +10,7 @@ import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackState
+import com.mixednuts.nutplayer.domain.playback.QueueGroup
 import com.mixednuts.nutplayer.playback.StreamUrlBuilder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,13 @@ class PlaybackViewModel @Inject constructor(
     fun skipToNext() = playbackController.skipToNext()
 
     fun skipToPrevious() = playbackController.skipToPrevious()
+
+    /** キューの [index] 曲目へ飛ぶ（docs/adr/0062 決定5）。キューの一覧から呼ぶ。 */
+    fun skipTo(index: Int) = playbackController.skipTo(index)
+
+    /** キューの見出しに出すジャケット。画像を持たないアルバムは取りに行かない。 */
+    fun coverUrlOf(group: QueueGroup): String? =
+        if (group.hasArtwork) coverUrlOf(group.albumId, CoverSize.THUMBNAIL) else null
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
 

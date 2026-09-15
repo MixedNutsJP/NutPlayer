@@ -63,8 +63,22 @@ sealed interface Destination {
         }
     }
 
-    data object Player : Destination {
-        override val route: String = "player"
+    /**
+     * 再生画面。
+     *
+     * [showingQueue] は**開いた直後にキューを出すか**（docs/adr/0067 決定4）。
+     * 上の階層からまとめて再生した人は「何が載ったか」を知らないので、出した状態で開く。
+     *
+     * **符号化は要らない。** 真偽値で、[RouteArgumentCodec] が守る「生値を埋めると
+     * 壊れる文字」（`μ's` の `'` や区切りの `/`）を取りえない。
+     */
+    data class Player(val showingQueue: Boolean = false) : Destination {
+        override val route: String = "player?$ARG_SHOWING_QUEUE=$showingQueue"
+
+        companion object {
+            const val ARG_SHOWING_QUEUE: String = "showingQueue"
+            const val PATTERN: String = "player?$ARG_SHOWING_QUEUE={$ARG_SHOWING_QUEUE}"
+        }
     }
 
     data object Settings : Destination {

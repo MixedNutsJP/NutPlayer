@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -68,11 +69,22 @@ fun PlayerScreen(
     onAudioEffectClick: () -> Unit,
     onSettingsClick: () -> Unit,
     viewModel: PlaybackViewModel,
+    /**
+     * 開いた直後からキューを出すか（docs/adr/0067 決定4）。
+     *
+     * 上の階層からまとめて再生した人は**何が載ったかを知らない**ので出す。
+     * 曲を1つ選んだ人は知っているので出さない。
+     */
+    initiallyShowingQueue: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val mode by viewModel.mode.collectAsStateWithLifecycle()
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
     val track = state.currentTrack
     var addingToPlaylist by remember { mutableStateOf(false) }
+
+    // この画面の中で完結する値なので Composable に閉じる（docs/06 §1.2）。
+    var showingQueue by remember { mutableStateOf(initiallyShowingQueue) }
 
     if (addingToPlaylist && track != null) {
         AddToPlaylistSheet(
@@ -115,9 +127,48 @@ fun PlayerScreen(
             }
 
             val body = Modifier.fillMaxSize().padding(inner)
+
+            /*
+             * キューはジャケットと曲情報の場所に出す（docs/adr/0067 決定1）。
+             * **シークバーと再生ボタン列は残す**ので、眺めながら曲送りできる。
+             */
+            val queuePane: @Composable (Modifier) -> Unit = { paneModifier ->
+                // 畳む判定が一覧の位置を見るので、状態はここで作って両方へ渡す（決定3）。
+                val queueListState = rememberLazyListState()
+
+                PlayerQueue(
+                    queue = queue,
+                    playingId = track.id,
+                    coverUrlOf = viewModel::coverUrlOf,
+                    onPlayIndex = viewModel::skipTo,
+                    listState = queueListState,
+                    // キューを下へ引くとミニプレイヤーまで畳む（決定2）。
+                    modifier = paneModifier.collapseOnPullDown(queueListState, onCollapse),
+                )
+            }
+
             when (layout) {
-                ScreenHeightClass.REGULAR -> RegularPlayer(body, state, track, mode, viewModel)
-                ScreenHeightClass.COMPACT -> CompactPlayer(body, state, track, mode, viewModel)
+                ScreenHeightClass.REGULAR -> RegularPlayer(
+                    modifier = body,
+                    state = state,
+                    track = track,
+                    mode = mode,
+                    viewModel = viewModel,
+                    showingQueue = showingQueue,
+                    onShowQueue = { showingQueue = true },
+                    queuePane = queuePane,
+                )
+
+                ScreenHeightClass.COMPACT -> CompactPlayer(
+                    modifier = body,
+                    state = state,
+                    track = track,
+                    mode = mode,
+                    viewModel = viewModel,
+                    showingQueue = showingQueue,
+                    onShowQueue = { showingQueue = true },
+                    queuePane = queuePane,
+                )
             }
         }
     }
@@ -222,16 +273,27 @@ private fun RegularPlayer(
     track: Track,
     mode: PlaybackMode,
     viewModel: PlaybackViewModel,
+    showingQueue: Boolean,
+    onShowQueue: () -> Unit,
+    queuePane: @Composable (Modifier) -> Unit,
 ) {
     Column(
         modifier = modifier.padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (showingQueue) {
+            queuePane(Modifier.weight(1f))
+            SeekBar(state, track, viewModel::seekTo, Modifier.fillMaxWidth())
+            TransportBlock(state, mode, viewModel, playIconSize = 48.dp)
+            return@Column
+        }
+
         Artwork(
             url = viewModel.coverUrlOf(track),
             contentDescription = track.albumTitle,
-            modifier = Modifier.size(280.dp),
+            // **ジャケットを上へ払うとキューが出る**（docs/adr/0067 決定1）。
+            modifier = Modifier.size(280.dp).showQueueOnSwipeUp(onShowQueue),
         )
 
         Column(
@@ -275,12 +337,23 @@ private fun CompactPlayer(
     track: Track,
     mode: PlaybackMode,
     viewModel: PlaybackViewModel,
+    showingQueue: Boolean,
+    onShowQueue: () -> Unit,
+    queuePane: @Composable (Modifier) -> Unit,
 ) {
     Column(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (showingQueue) {
+            // 入れ替える場所が REGULAR と同じなので、低い画面でも同じ形で載る。
+            queuePane(Modifier.weight(1f))
+            SeekBar(state, track, viewModel::seekTo, Modifier.fillMaxWidth())
+            TransportBlock(state, mode, viewModel, playIconSize = 44.dp)
+            return@Column
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -289,7 +362,10 @@ private fun CompactPlayer(
             Artwork(
                 url = viewModel.coverUrlOf(track),
                 contentDescription = track.albumTitle,
-                modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+                    .showQueueOnSwipeUp(onShowQueue),
             )
             Column(
                 modifier = Modifier.weight(1f),

@@ -15,6 +15,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.concurrent.Executors
 import javax.inject.Inject
+import kotlin.random.Random
 
 /**
  * プレイヤーの所有者。Activity のライフサイクルから独立させて再生を継続させる。
@@ -34,6 +35,9 @@ class PlaybackService : MediaSessionService() {
      * サービス自身はエフェクトを知らない。音の加工はレンダラの内側の話。
      */
     @Inject lateinit var renderersFactory: RenderersFactory
+
+    /** シャッフルの順を作るのに使う（docs/adr/0068）。テストで種を固定できるよう注入する。 */
+    @Inject lateinit var random: Random
 
     // var を使わずに遅延生成と解放判定を両立させる（docs/06-coding-standards.md §1.2）。
     private val sessionDelegate = lazy { createSession() }
@@ -74,6 +78,15 @@ class PlaybackService : MediaSessionService() {
             // ヘッドフォンが抜かれたら止める。無音で流し続けない。
             .setHandleAudioBecomingNoisy(true)
             .build()
+
+        /*
+         * シャッフルの順を持ち、**一周ごとに作り直す**（docs/adr/0068）。
+         *
+         * **ここでしか掛けられない。** 並びを差し替える `setShuffleOrder` は
+         * `ExoPlayer` のもので、画面側が持つ `MediaController` には無い。
+         * 画面にも契約にも口を足さず、プレイヤーの持ち主の隣に置く（決定4）。
+         */
+        player.addListener(ShuffleOrderKeeper(player, random))
 
         return MediaSession.Builder(this, player)
             // ジャケットにも認証が要る。既定の BitmapLoader は素の HTTP 接続を使うため

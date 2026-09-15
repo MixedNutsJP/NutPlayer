@@ -1,16 +1,21 @@
-package com.mixednuts.nutplayer.desktop.audio
+package com.mixednuts.nutplayer.domain.playback
 
 import kotlin.random.Random
 
 /**
- * 再生順の組み立て（docs/adr/0019・0063）。
+ * 再生順の組み立て（docs/adr/0019・0063・0068）。
  *
  * 返すのは**キューの添字を並べた列**で、曲そのものではない。
  * 並び（`PlaybackQueue.tracks`）は動かさず、**どの順で鳴らすかだけ**をここが決める
- * （→ [ADR-0062](../../../../../../../docs/adr/0062-show-the-playback-queue-below-the-library.md) 決定4）。
+ * （→ ADR-0062 決定4）。
  *
- * `DesktopPlayer` から切り出してあるのは**端末も音も無しで確かめるため。**
- * あちらは生成しただけで再生スレッドが立ち上がる。
+ * **Windows と Android の両方が使う**（→ ADR-0068 決定2）。
+ * Windows は `DesktopPlayer` が、Android は `ShuffleOrderKeeper` が
+ * ここで作った列を再生エンジンへ渡す。
+ * **規則を2度書かない。** 特に「新しい周の先頭に直前の曲を置かない」が片方だけ欠けると、
+ * **片方の端末でだけ同じ曲が続く**という追いにくい差になる。
+ *
+ * 再生エンジンから切り出してあるのは**端末も音も無しで確かめるため。**
  */
 class PlaybackOrder(private val random: Random) {
 

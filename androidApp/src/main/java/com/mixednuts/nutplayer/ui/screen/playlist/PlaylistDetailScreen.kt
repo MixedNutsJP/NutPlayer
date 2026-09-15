@@ -57,6 +57,8 @@ fun PlaylistDetailScreen(
     onBack: () -> Unit,
     onExportClick: (Playlist) -> Unit,
     onSettingsClick: () -> Unit,
+    /** まとめて再生を始めたとき（docs/adr/0067 決定4）。 */
+    onQueueStarted: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
 ) {
@@ -122,7 +124,16 @@ fun PlaylistDetailScreen(
                 is PlaylistDetailUiState.Ready -> PlaylistBody(
                     playlist = current.playlist,
                     onPlay = viewModel::onPlay,
-                    onPlayShuffled = viewModel::onPlayShuffled,
+                    // 見出しの「再生」「シャッフル再生」だけが**まとめて再生**
+                    // （曲行のタップは呼ばない。docs/adr/0067 決定4）。
+                    onPlayAll = {
+                        viewModel.onPlay(0)
+                        onQueueStarted()
+                    },
+                    onPlayShuffled = {
+                        viewModel.onPlayShuffled()
+                        onQueueStarted()
+                    },
                     onRemove = viewModel::onRemoveEntry,
                     onMove = viewModel::onMove,
                 )
@@ -134,7 +145,10 @@ fun PlaylistDetailScreen(
 @Composable
 private fun PlaylistBody(
     playlist: Playlist,
+    /** 行のタップ。**その曲から**始める。 */
     onPlay: (Int) -> Unit,
+    /** 見出しの「再生」。**まとめて**始める（docs/adr/0067 決定4）。 */
+    onPlayAll: () -> Unit,
     onPlayShuffled: () -> Unit,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -149,7 +163,7 @@ private fun PlaylistBody(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Button(onClick = { onPlay(0) }) {
+        Button(onClick = onPlayAll) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null)
             Text("再生", modifier = Modifier.padding(start = 8.dp))
         }

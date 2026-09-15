@@ -1,4 +1,4 @@
-package com.mixednuts.nutplayer.desktop.ui.queue
+package com.mixednuts.nutplayer.domain.playback
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.Track
@@ -8,6 +8,11 @@ import com.mixednuts.nutplayer.domain.model.Track
  *
  * キューは「アルバムが数珠つなぎになったもの」なので、区切らずに並べると
  * **どこからどこまでが1枚なのか分からない**平らな一覧になる。
+ *
+ * **Windows と Android の両方が使う**（docs/adr/0067 決定5）。
+ * 画面に出す形を整えるものだが、Compose にも Android にも依存しないので
+ * `shared` に置ける。`FolderTree` と同じ考え方（→ ADR-0018）。
+ * **同じものを2度書かない。** 片方だけ区切り方が違うと、どちらが正しいのか分からなくなる。
  */
 data class QueueGroup(
     val albumId: AlbumId,

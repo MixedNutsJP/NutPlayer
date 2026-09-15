@@ -32,6 +32,8 @@ import com.mixednuts.nutplayer.desktop.ui.component.CoverArt
 import com.mixednuts.nutplayer.desktop.ui.component.HighResBadge
 import com.mixednuts.nutplayer.desktop.ui.component.TrackText
 import com.mixednuts.nutplayer.domain.model.CoverSize
+import com.mixednuts.nutplayer.domain.playback.QueueGroup
+import com.mixednuts.nutplayer.domain.playback.QueueRow
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.TrackId
 

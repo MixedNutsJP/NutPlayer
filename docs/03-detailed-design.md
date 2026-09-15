@@ -27,7 +27,9 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │   ├── m3u/         M3uDocument, M3uParser, M3uWriter, M3uCharset
 │   ├── playlist/    TrackMatcher, MatchKey, MatchSource, ImportReport
 │   ├── folder/      FolderNode, FolderTree      ← build() は純粋関数
-│   ├── playback/    PlaybackController, PlaybackState, PlaybackMode,
+│   ├── playback/    QueueGroup, QueueRow  ← キューの並べ方。**両方の画面が使う**（ADR-0067）
+│   │                PlaybackOrder         ← 再生順。**両方のエンジンが使う**（ADR-0068）
+│   │                PlaybackController, PlaybackState, PlaybackMode,
 │   │                RepeatMode, QueueStarter, StreamUrlResolver
 │   │                ★ 再生の契約。Media3 も接続先の設定も知らない
 │   ├── file/        DocumentGateway   ★ 契約のみ。実装は androidApp
@@ -90,6 +92,8 @@ androidApp/src/main/java/com/mixednuts/nutplayer/
 │                    ★ アプリの入口。HandoffLinkParser は android を import しない
 ├── playback/        PlaybackService, PlaybackConnection, MediaItemFactory,
 │   │                StreamUrlBuilder, PlayerDataSourceFactory, PlaybackModeMapper
+│   │                ShuffleOrderKeeper ★ 一周ごとに順を作り直す（ADR-0068）。
+│   │                                     **サービスの中で閉じる**
 │   └── effect/      NutEffectAudioProcessor, EffectRenderersFactory,
 │                    EffectSettingsBus, EffectSettingsApplier, PcmCodec
 │                    ★ shared の dsp/ を media3 の器に載せるだけ
@@ -97,6 +101,9 @@ androidApp/src/main/java/com/mixednuts/nutplayer/
 │                    component/, screen/{root,serversetup,login,library,
 │                    artist,album,player,settings,effect,playlist,guide}
 │                    ★ **フォルダは画面ではなく library のタブ**（ADR-0018）
+│                    screen/player/{PlayerScreen, PlayerQueue, PlayerGestures,
+│                                   PlaybackViewModel}
+│                    ★ ジャケットを上へ払うとキューが出る（ADR-0067）
 └── di/              NetworkModule, DatabaseModule, RepositoryModule,
                      PlaybackModule, AuthModule, AudioEffectModule, ImageModule,
                      Qualifiers
@@ -171,8 +178,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
     │                CoverArt         ジャケット1枚。**無いときも同じ枠を出す**
     │                TrackText        時間と形式の文字列。面ごとに書かない
     ├── queue/       QueuePane        キューの面（ADR-0062）。**下に敷く**
-    │                QueueGroup       連続する同じアルバムのまとまり
-    │                QueueRow         見出しと曲を1本の列にしたもの
+    │                （並べ方の QueueGroup / QueueRow は `shared` にある。ADR-0067）
     ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
     │                SessionEnder     ★ ログアウトの口（ADR-0056）
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
@@ -1131,7 +1137,11 @@ class QueueStarter(private val controller: PlaybackController, private val rando
 （→ [ADR-0063](adr/0063-reshuffle-at-the-end-of-each-pass.md) 決定2）。
 
 新しい周の先頭には**直前に鳴った曲を置かない**（決定3）。
-**Android は対象外。** `MediaController` に順を差し替える口が無い（決定6）。
+
+**Android も同じ規則で組み直す**（→ [ADR-0068](adr/0068-reshuffle-on-android-inside-the-service.md)）。
+`setShuffleOrder` は `ExoPlayer` のもので `MediaController` には無いため、
+**`PlaybackService` の中に `ShuffleOrderKeeper` を置いて閉じる。** 画面にも契約にも口を足さない。
+`PlaybackOrder` は `shared` にあり、**両方のエンジンが同じ列を使う。**
 
 ### 5.1 状態遷移
 

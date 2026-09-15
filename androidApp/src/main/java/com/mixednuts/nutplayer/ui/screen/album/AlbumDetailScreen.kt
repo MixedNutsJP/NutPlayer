@@ -56,6 +56,8 @@ fun AlbumDetailScreen(
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     coverUrlOf: (Track) -> String?,
+    /** まとめて再生を始めたとき（docs/adr/0067 決定4）。 */
+    onQueueStarted: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
 ) {
@@ -124,8 +126,14 @@ fun AlbumDetailScreen(
                                 trackCount = current.tracks.size,
                                 coverUrl = coverUrlOf(current.tracks.first()),
                                 artworkSize = artworkSize,
-                                onPlay = { viewModel.play() },
-                                onShuffle = { viewModel.playShuffled() },
+                                onPlay = {
+                                    viewModel.play()
+                                    onQueueStarted()
+                                },
+                                onShuffle = {
+                                    viewModel.playShuffled()
+                                    onQueueStarted()
+                                },
                             )
                         }
                         items(current.tracks, key = { it.id.value }) { track ->

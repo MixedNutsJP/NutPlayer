@@ -59,6 +59,12 @@ fun LibraryScreen(
     onImportPlaylistClick: () -> Unit,
     onSettingsClick: () -> Unit,
     coverUrlOf: (Album) -> String?,
+    /**
+     * まとめて再生を始めたとき（docs/adr/0067 決定4）。
+     *
+     * **曲を1つ押したときは呼ばない。** 選んだ本人は何が載ったかを知っている。
+     */
+    onQueueStarted: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
@@ -165,8 +171,14 @@ fun LibraryScreen(
                         nodes = current.folders.childrenOf(folderPath),
                         onEnter = viewModel::onFolderEnter,
                         onPlay = viewModel::onFolderTrackClick,
-                        onPlayFolder = viewModel::onFolderPlay,
-                        onShuffle = viewModel::onFolderShuffle,
+                        onPlayFolder = {
+                            viewModel.onFolderPlay()
+                            onQueueStarted()
+                        },
+                        onShuffle = {
+                            viewModel.onFolderShuffle()
+                            onQueueStarted()
+                        },
                         savedScrollOf = viewModel::folderScrollOf,
                         onScrollRecorded = viewModel::onFolderScrollRecorded,
                     )

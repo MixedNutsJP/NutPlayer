@@ -1,4 +1,4 @@
-package com.mixednuts.nutplayer.desktop.audio
+package com.mixednuts.nutplayer.domain.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

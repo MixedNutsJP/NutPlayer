@@ -101,13 +101,25 @@ fun NutPlayerNavHost(
         navController.navigate(Destination.UserGuide.route) { launchSingleTop = true }
     }
 
+    /**
+     * まとめて再生を始めたら、再生画面を**キューを出した状態で**開く
+     * （docs/adr/0067 決定4）。
+     *
+     * **積むだけで履歴は消さない。** 戻れば元の階層へ帰る。
+     * `launchSingleTop` は付けない。すでに再生画面に居るときにここへ来ることは無い
+     * （あの画面にはまとめて再生する口が無い）。
+     */
+    val openPlayerWithQueue: () -> Unit = {
+        navController.navigate(Destination.Player(showingQueue = true).route)
+    }
+
     val miniPlayer: @Composable () -> Unit = {
         MiniPlayer(
             state = playbackState,
             artworkUrl = playbackState.currentTrack?.let(playbackViewModel::coverUrlOf),
             onToggle = playbackViewModel::toggle,
             onSkipNext = playbackViewModel::skipToNext,
-            onExpand = { navController.navigate(Destination.Player.route) },
+            onExpand = { navController.navigate(Destination.Player().route) },
             // 右スワイプで片付ける。止めることと消すことを分けない（docs/adr/0023）。
             onDismiss = playbackViewModel::stopAndClear,
         )
@@ -167,6 +179,7 @@ fun NutPlayerNavHost(
                 onImportPlaylistClick = pickers.openFile,
                 onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
+                onQueueStarted = openPlayerWithQueue,
                 bottomBar = miniPlayer,
             )
         }
@@ -203,6 +216,7 @@ fun NutPlayerNavHost(
                     transfer.suggestFileName(playlist.id, pickers.createFile)
                 },
                 onSettingsClick = openSettings,
+                onQueueStarted = openPlayerWithQueue,
                 bottomBar = miniPlayer,
             )
         }
@@ -218,6 +232,7 @@ fun NutPlayerNavHost(
                 onAlbumClick = { navController.navigate(Destination.AlbumDetail(it).route) },
                 onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
+                onQueueStarted = openPlayerWithQueue,
                 bottomBar = miniPlayer,
             )
         }
@@ -232,18 +247,38 @@ fun NutPlayerNavHost(
                 onBack = navController::popBackStack,
                 onSettingsClick = openSettings,
                 coverUrlOf = playbackViewModel::coverUrlOf,
+                onQueueStarted = openPlayerWithQueue,
                 bottomBar = miniPlayer,
             )
         }
 
-        composable(Destination.Player.route) {
+        composable(
+            route = Destination.Player.PATTERN,
+            arguments = listOf(
+                navArgument(Destination.Player.ARG_SHOWING_QUEUE) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
+        ) { entry ->
             PlayerScreen(
-                onCollapse = navController::popBackStack,
+                /*
+                 * **戻り先が無ければ剥がさない。**
+                 * 剥がしすぎると画面が1枚も無くなり、真っ暗になる（2026-09-14 に実機で踏んだ）。
+                 * ジェスチャ側でも二度呼ばないようにしてあるが、**入口でも止める。**
+                 */
+                onCollapse = {
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStack()
+                    }
+                },
                 onAudioEffectClick = {
                     navController.navigate(Destination.AudioEffect.route)
                 },
                 onSettingsClick = openSettings,
                 viewModel = playbackViewModel,
+                initiallyShowingQueue = entry.arguments
+                    ?.getBoolean(Destination.Player.ARG_SHOWING_QUEUE) == true,
             )
         }
 

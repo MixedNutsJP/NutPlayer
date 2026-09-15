@@ -1,7 +1,9 @@
-package com.mixednuts.nutplayer.desktop.ui.queue
+package com.mixednuts.nutplayer.domain.playback
 
 /**
  * キューの面に上から並ぶもの（docs/adr/0062 決定3）。
+ *
+ * **Windows と Android の両方が使う**（docs/adr/0067 決定5）。
  *
  * まとまりと曲を**1本の列にしてから**描く。入れ子のまま描くと
  * 「いま鳴っている曲が上から何番目の行か」が数えられず、

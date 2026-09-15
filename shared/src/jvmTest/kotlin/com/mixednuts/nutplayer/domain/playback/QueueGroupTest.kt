@@ -1,4 +1,4 @@
-package com.mixednuts.nutplayer.desktop.ui.queue
+package com.mixednuts.nutplayer.domain.playback
 
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
@@ -15,6 +15,8 @@ import org.junit.Test
  *
  * **添字が命。** 行を押して飛ぶ先はキューの添字なので、
  * まとめ直した結果が元の並びとずれると別の曲が鳴る。
+ *
+ * Windows と Android が同じものを使う（docs/adr/0067 決定5）。
  */
 class QueueGroupTest {
 

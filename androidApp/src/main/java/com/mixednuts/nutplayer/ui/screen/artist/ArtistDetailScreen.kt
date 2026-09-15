@@ -41,6 +41,8 @@ fun ArtistDetailScreen(
     onAlbumClick: (AlbumId) -> Unit,
     onSettingsClick: () -> Unit,
     coverUrlOf: (Album) -> String?,
+    /** まとめて再生を始めたとき（docs/adr/0067 決定4）。 */
+    onQueueStarted: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
 ) {
@@ -79,8 +81,14 @@ fun ArtistDetailScreen(
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(inner)) {
                     item {
                         ArtistActions(
-                            onPlay = { viewModel.play() },
-                            onShuffle = { viewModel.playShuffled() },
+                            onPlay = {
+                                viewModel.play()
+                                onQueueStarted()
+                            },
+                            onShuffle = {
+                                viewModel.playShuffled()
+                                onQueueStarted()
+                            },
                         )
                     }
                     albumItems(current.albums, coverUrlOf, onAlbumClick)
