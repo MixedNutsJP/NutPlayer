@@ -14,6 +14,15 @@ class EnvelopeFollower {
     private val attack = FloatArray(1)
     private val release = FloatArray(1)
 
+    /**
+     * 最初の1フレームを受けたか（docs/adr/0066 決定4）。
+     *
+     * **0 から立ち上げない。** 鳴り始めの 10 ms は包絡が実際より低く、
+     * その間だけ圧縮が効かずメイクアップだけが素通しで乗る。
+     * 実測でピークが +4.3 dB 跳ねていたのはこれ。
+     */
+    private val primed = BooleanArray(1)
+
     fun configure(attackSeconds: Double, releaseSeconds: Double, sampleRateHz: Int) {
         attack[0] = exp(-1.0 / (attackSeconds * sampleRateHz)).toFloat()
         release[0] = exp(-1.0 / (releaseSeconds * sampleRateHz)).toFloat()
@@ -21,9 +30,17 @@ class EnvelopeFollower {
 
     fun reset() {
         level[0] = 0f
+        primed[0] = false
     }
 
     fun follow(magnitude: Float): Float {
+        if (!primed[0]) {
+            // いきなりそこへ置く。**時定数を待たない。**
+            primed[0] = true
+            level[0] = magnitude
+            return magnitude
+        }
+
         val previous = level[0]
         val alpha = if (magnitude > previous) attack[0] else release[0]
         val next = magnitude + (previous - magnitude) * alpha

@@ -215,7 +215,26 @@ class VefxStage {
         const val COMPRESSOR_ATTACK_S = 0.010
         const val COMPRESSOR_RELEASE_S = 0.150
         const val KNEE_DB = 6f
-        const val MAX_MAKEUP_DB = 6f
+
+        /**
+         * 戻したあとに残す余裕（docs/adr/0066 決定2）。
+         *
+         * 0 にすると 0 dBFS の素材が 0 dBFS で出てきて、リミッターの天井（0.95）に
+         * 張り付く。**実測して決めた値**（docs/adr/0066 決定3 の表）。
+         *
+         * 3 dB では足りなかった（RMS +4.4 dB／ピークが天井に張り付いた）。
+         * 包絡はピークではなく**その少し下**を漂うため、机上の計算より戻しすぎになる。
+         */
+        const val HEADROOM_DB = 6f
+
+        /**
+         * メイクアップの上限。
+         *
+         * いまの範囲（しきい値 −30 dB・8:1）では式の値が 23.25 dB なので**当たらない。**
+         * しきい値や比の範囲を広げたときの歯止めとして置く。
+         */
+        const val MAX_MAKEUP_DB = 24f
+
         const val MIN_LEVEL = 1e-6f
 
         const val GARGLE_LFO_HZ = 20.0
@@ -237,8 +256,21 @@ class VefxStage {
             }
         }
 
-        /** しきい値を下げるほど持ち上げるが、+6 dB を超えない。 */
+        /**
+         * 潰したぶんを戻す量（docs/adr/0066 決定1）。
+         *
+         * **天井（0 dBFS）の音が入ったときに、出も天井付近へ戻る量**を出す。
+         * `-threshold * (1 - 1/ratio)` がちょうど「0 dBFS での圧縮量」なので、
+         * それを打ち消す。
+         *
+         * 以前は同じ式に 0.6 を掛けたうえ 6 dB で頭打ちにしていた。
+         * **しきい値 −30 dB・8:1 では 26 dB 潰れるのに 6 dB しか戻らず、
+         * 深くするほど静かになっていた**（2026-09-14 に実測。−12.0 dB）。
+         *
+         * [HEADROOM_DB] だけ残すのは、戻しきると後段の [OutputLimiter] が
+         * 常時動き、**コンプの後ろでもう一段潰れる**ため（決定2）。
+         */
         fun makeupDb(thresholdDb: Float, ratio: Float): Float =
-            (-thresholdDb * (1f - 1f / ratio) * 0.6f).coerceIn(0f, MAX_MAKEUP_DB)
+            (-thresholdDb * (1f - 1f / ratio) - HEADROOM_DB).coerceIn(0f, MAX_MAKEUP_DB)
     }
 }
