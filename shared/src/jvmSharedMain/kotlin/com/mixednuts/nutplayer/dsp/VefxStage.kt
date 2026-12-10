@@ -77,6 +77,14 @@ class VefxStage {
     private val chorusMix = FloatArray(1)
     private val flangerMix = FloatArray(1)
 
+    /**
+     * DISTORTION の dry/wet（docs/adr/0072 決定2）。
+     *
+     * **線形で混ぜる。** wet は原音と同じ波形が歪んだだけで相関があるため、
+     * 等電力にすると `d=0.02` で 14% 混ざって過剰になる。
+     */
+    private val distortionMix = FloatArray(1)
+
     fun configure(rack: VefxRack, sampleRateHz: Int) {
         sampleRate[0] = sampleRateHz
 
@@ -96,9 +104,21 @@ class VefxStage {
         flangerBaseDelay[0] = FLANGER_BASE_MS * perMs
         flangerModDepth[0] = FLANGER_MOD_MS * flangerAmount * perMs
         flangerFeedback[0] = FLANGER_MAX_FEEDBACK * flangerAmount
-        chorusMix[0] = MAX_MIX * chorusAmount
-        flangerMix[0] = MAX_MIX * flangerAmount
-        mix[0] = MAX_MIX * distortionAmount
+        /*
+         * **深さの2乗で混ぜる**（docs/adr/0072 決定3）。
+         *
+         * 等電力クロスフェードは `√m` を wet に掛けるので、`m = MAX_MIX·d` だと
+         * 深さ 2% で wet 振幅が 0.10 になる（実測 変化量 0.098）。
+         * **スライダーの最初の1割で音の変化の大半が起きていた。**
+         *
+         * `m = MAX_MIX·d²` にすると `√m = √MAX_MIX·d` で**深さに比例する。**
+         * 上端（d=1）は変わらない。
+         */
+        chorusMix[0] = MAX_MIX * chorusAmount * chorusAmount
+        flangerMix[0] = MAX_MIX * flangerAmount * flangerAmount
+
+        /** DISTORTION は線形で混ぜる（docs/adr/0072 決定2）。2乗にしない。 */
+        distortionMix[0] = distortionAmount
 
         echoFeedback[0] = ECHO_MAX_FEEDBACK * rack.echo.value
         echoMix[0] = ECHO_MAX_MIX * rack.echo.value
@@ -214,15 +234,39 @@ class VefxStage {
         val wet = flangerDelay.read(channel, delaySamples)
         val feedback = flangerFeedback[0]
         flangerDelay.write(channel, sample + feedback * wet)
-        // (1 - fb) を前置しないとコムの共振ピーク 1/(1-fb) をヘッドルームに献上する。
-        return crossfade(sample, (1f - feedback) * wet, flangerMix[0])
+
+        /*
+         * **共振ピークの補償を半分だけ掛ける**（docs/adr/0072 決定4）。
+         *
+         * コムの共振ピークは `1/(1-fb)`。`(1-fb)` を前置するとピークは収まるが、
+         * **平均まで一緒に削る。** 深さ最大（fb=0.7）で wet が 30% まで落ち、
+         * 振り切っても効かなかった（実測: 25% で 0.307、100% で 0.417）。
+         *
+         * `√(1-fb)` なら 0.55 まで戻り、ピークの献上も半分で済む。
+         * **完全には外さない。** 外すとピークがそのままヘッドルームを食う。
+         */
+        return crossfade(sample, sqrt(1f - feedback) * wet, flangerMix[0])
     }
 
+    /**
+     * DISTORTION（docs/07 §7.3、docs/adr/0072 決定1・2）。
+     *
+     * **入力を折り返し点（2/3）に収める。** 整形器は `|u| ≥ 2/3` を ±1.0 に潰すので、
+     * 素のまま通すと**ドライブを掛けていなくても**ピーク 0.7 の音楽が潰れる。
+     *
+     * **深さで原音と混ぜる。** 深さが動かすのがドライブ量だけだったころは、
+     * 2% でも出力が 100% 加工後になり「薄く掛ける」ができなかった
+     * （実測: 2% で +6.1 dB・変化量 1.081、100% で −0.9 dB・0.677 と**逆を向いていた**）。
+     */
     private fun distortion(sample: Float, channel: Int): Float {
-        val driven = sample * distortionDrive[0]
-        val shaped = softClip(driven) / sqrt(distortionDrive[0])
+        val drive = distortionDrive[0]
+        val driven = SHAPER_HEADROOM * drive * sample
+        val shaped = softClip(driven) / sqrt(drive)
         val blocked = dcBlocker.process(shaped, channel)
-        return antiAliasStates[channel].process(blocked, antiAlias)
+        val filtered = antiAliasStates[channel].process(blocked, antiAlias)
+
+        val m = distortionMix[0]
+        return (1f - m) * sample + m * filtered
     }
 
     private fun gargle(sample: Float): Float {
@@ -288,6 +332,15 @@ class VefxStage {
         const val MAX_MIX = 0.5f
 
         const val DISTORTION_MAX_DRIVE = 24f
+
+        /**
+         * 整形器へ入れる前に掛ける係数（docs/adr/0072 決定1）。
+         *
+         * **三次ソフトクリッパの折り返し点がちょうど 2/3 にある。**
+         * 入力 [−1,1] をそのまま通すと、ドライブ 1.0（深さ 0）でも
+         * 0.67 を超える音がハードクリップする。
+         */
+        const val SHAPER_HEADROOM = 2f / 3f
         const val ANTI_ALIAS_HZ = 16_000.0
 
         const val COMPRESSOR_MIN_THRESHOLD_DB = -6f
@@ -364,6 +417,17 @@ class VefxStage {
          *
          * [HEADROOM_DB] だけ残すのは、戻しきると後段の [OutputLimiter] が
          * 常時動き、**コンプの後ろでもう一段潰れる**ため（決定2）。
+         */
+        /**
+         * 潰したぶんを戻す量（docs/adr/0066）。
+         *
+         * **[HEADROOM_DB] は深さで薄めない**（docs/adr/0072 決定5 は撤回した）。
+         *
+         * 深さで薄めると、浅いうちは「潰した分をそのまま戻す」ことになるが、
+         * **包絡はピークではなくその少し下を漂うため、机上の計算より戻しすぎになる**
+         * （ADR-0066 が実測で見つけたのと同じ罠）。
+         * 実測では RMS が +4.1 dB まで持ち上がり、ピークが 25% からリミッターの
+         * 天井に張り付いた。固定 6 dB の方がよい。
          */
         fun makeupDb(thresholdDb: Float, ratio: Float): Float =
             (-thresholdDb * (1f - 1f / ratio) - HEADROOM_DB).coerceIn(0f, MAX_MAKEUP_DB)

@@ -126,6 +126,9 @@ fun EffectPane(
             readout = "${(settings.intensity.value * 100).toInt()}%",
             onChange = presenter::setIntensity,
             onSettled = onSettled,
+            // **戻す先は 100%。** ここだけ 0 が「既定」ではない（0% は効果が全部外れる）。
+            resetTo = 1f,
+            parse = { it.toFloatOrNull()?.div(100f) },
         )
         Text(
             // ADR-0014 の要点。ここを取り違えると「音量つまみが2つある」ことになる。
@@ -220,10 +223,19 @@ private fun VefxColumn(
             )
         }
 
-        Text(
-            text = "${(value * 100).toInt()}%",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        /*
+         * 深さは % で打つ（`45` と打てば 45%）。
+         * **内部は 0..1 なので 100 で割る。** 打つ側に 0.45 を要求しない。
+         */
+        ValueReadout(
+            value = value,
+            format = { "${(it * 100).toInt()}%" },
+            range = 0f..1f,
+            parse = { text -> text.toFloatOrNull()?.div(100f) },
+            resetTo = 0f,
+            onChange = onChange,
+            onSettled = onSettled,
+            width = 44.dp,
         )
     }
 }
@@ -293,6 +305,10 @@ private fun LabeledSlider(
     readout: String,
     onChange: (Float) -> Unit,
     onSettled: () -> Unit,
+    /** 「0」ボタンで戻す先。EQ は 0 dB、Filter は中央（docs/adr/0071 の続き）。 */
+    resetTo: Float = 0f,
+    /** 打ち込まれた文字列を値にする。読めなければ null。 */
+    parse: (String) -> Float? = { it.toFloatOrNull() },
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
         Text(
@@ -308,12 +324,18 @@ private fun LabeledSlider(
             onValueChangeFinished = onSettled,
             modifier = Modifier.width(320.dp),
         )
-        Text(
-            text = readout,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 12.dp).width(72.dp),
-        )
+        Row(modifier = Modifier.padding(start = 12.dp)) {
+            // ダブルクリックで直打ち、「0」で1本だけ戻す（2026-12-11 の要望）。
+            ValueReadout(
+                value = value,
+                format = { readout },
+                range = range,
+                parse = parse,
+                resetTo = resetTo,
+                onChange = onChange,
+                onSettled = onSettled,
+            )
+        }
     }
 }
 

@@ -498,6 +498,23 @@ tasks.register<JavaExec>("probePlaylist") {
 }
 
 /**
+ * つまみの深さに対して各段がどれだけ効くかを測る（docs/adr/0072）。
+ *
+ *   ./gradlew :desktopApp:probeEffectSweep
+ *
+ * **音は鳴らない。** 音声デバイスを開かず、EffectChain にバッファを通すだけ。
+ * `nutaudio.dll` も要らない。
+ */
+tasks.register<JavaExec>("probeEffectSweep") {
+    group = "verification"
+    description = "VEFX 8 段が深さに対してどう効くかを測る（音は鳴らない）"
+    mainClass.set("com.mixednuts.nutplayer.desktop.audio.EffectSweepProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("-Dstdout.encoding=UTF-8")
+}
+
+/**
  * 手元のフォルダを歩いて Track が作れるかを実データで確かめる（docs/adr/0070 の宿題）。
  *
  *   ./gradlew :desktopApp:probeLocalScan -Pmusic=<dir>
