@@ -467,25 +467,43 @@ powershell native/build.ps1                  # 先に nutaudio.dll を作る
 ./gradlew :desktopApp:packageInstaller
 ```
 
-### 難読化
+### 難読化はしない（2026-12-11 から）
 
-**配布物は ProGuard で難読化する**（→ [ADR-0060](adr/0060-obfuscate-the-windows-distributable.md)）。
-Android の R8 と揃える。材料は `createReleaseDistributable`
-（`createDistributable` は素のまま出るので**配布に使わない**）。
+**ProGuard も R8 も通さない**（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定6）。
+リポジトリを公開したので、配布物の名前を隠しても意味がない。
+[ADR-0060](adr/0060-obfuscate-the-windows-distributable.md) は破棄した。
 
-規則は `desktopApp/proguard-rules.pro`。**名前で引いているものを keep する。**
+縮小（未使用コードの削除）も同時に外してある。**配布物は大きくなった。**
 
-| keep するもの | 落とすと |
+| | 縮小あり（〜2026-12-11） | いま |
+|---|---|---|
+| Android APK | 3.12 MB | **16.21 MB** |
+| Windows インストーラ | 37.5 MB | **51.0 MB** |
+
+代わりに **keep 規則の取りこぼしで配布物だけが壊れる罠が消えた。**
+FFM とリフレクションで名前を引いている箇所が多く、あの罠は実際に2度踏んでいる
+（ADR-0060 の背景・ADR-0069）。**スタックトレースもそのまま読める。**
+
+大きさを取り戻すなら、`isMinifyEnabled = true` と `-dontobfuscate` の組み合わせに戻す
+（ADR-0074 決定6 の代替案）。その場合は keep 規則を書き直すこと。
+
+材料は `createDistributable`（素の経路）。`createReleaseDistributable` は使わない。
+
+### ライセンスの同梱（2026-12-11 から）
+
+インストーラは同意画面にライセンスを出し、アプリ本体にも置く
+（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定3）。
+
+| | |
 |---|---|
-| `RemoteAudioBytes.read` / `.seek` | `MiniAudioStreamSource` が `findVirtual` で名前引きしており、**ストリーム再生だけが落ちる** |
-| `remote/api` の interface | Retrofit がプロキシを作れず通信が全滅 |
-| `@Serializable` の生成物 | 設定・セッション・プレイリストが読めなくなる |
+| 同意画面 | `LicenseFile`。`writeInstallerLicense` が [LICENSE](../LICENSE) と [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) を束ねて作る |
+| インストール先 | `LICENSE.txt` と `THIRD-PARTY-NOTICES.md`。スタートメニューに「ライセンス」も置く |
+| 同梱 JRE | `runtime\legal\` 以下。**jpackage が置き、Inno Setup が丸ごと取り込む** |
 
-**行番号は残す**（`-keepattributes SourceFile,LineNumberTable`）。
-消すと不具合報告のトレースから原因を追えない（ADR-0060 決定4）。
+**手で書いた写しを置かない。** 2枚になると必ず片方が古くなる。
 
-`mapping.txt` は `desktopApp/build/compose/tmp/proguard/` に出る。
-**手元に控え、置き場へは上げない。**
+`build-windows.ps1` は `runtime\legal\java.base\LICENSE` と `ASSEMBLY_EXCEPTION` の
+存在を検査する。**GPLv2 の条項を満たせないものを配らない**ための機械的な歯止め。
 
 **DLL を作らずに走らせると止まる。** 無いまま包むと、起動して初めて
 「見つからない」で落ちるインストーラができ上がるため、意図的に落としてある。
@@ -500,7 +518,8 @@ powershell scripts/publish-to-server.ps1 -Android
 powershell scripts/publish-to-server.ps1 -Windows -Android
 ```
 
-置き場は `<配信ルート>/App/NutPlayer/{Windows,Android}`。
+置き場は `$env:NUTPLAYER_PUBLISH_ROOT/{Windows,Android}`。
+**実パスは書かない**（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定4）。環境変数で渡す。
 版は build ファイルから読むので、**名前を手で打つ経路が無い。**
 
 | する | しない |

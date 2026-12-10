@@ -27,8 +27,15 @@ data class AppSettings(
         /**
          * ServerSetup 画面の初期表示に使う候補。既定値ではない
          * （未設定であることは [isServerConfigured] で判定する）。
+         *
+         * **空にしてある**（docs/adr/0074 決定4）。
+         * 公開版に特定のサーバを焼き込まない。接続先は利用者が自分で持つもので、
+         * こちらが示唆するものではない（docs/adr/0022 と同じ考え方）。
+         *
+         * 自分のサーバを既定にしたい場合はここを書き換える。**空でも壊れない。**
+         * 未設定の判定は [isServerConfigured] が別に持っている。
          */
-        const val SUGGESTED_SERVER_BASE_URL: String = "https://<公開ドメイン>"
+        const val SUGGESTED_SERVER_BASE_URL: String = ""
 
         val Empty: AppSettings = AppSettings(
             serverBaseUrl = "",

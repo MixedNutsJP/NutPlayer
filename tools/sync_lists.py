@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nas_lib import ROOT  # noqa: E402
+from nas_lib import ROOT, resolve_root  # noqa: E402
 
 AUDIO = (".flac", ".mp3", ".wav", ".m4a")
 SKIP_STEMS = {"夏への扉 Never end ver.", "夏への扉 Never end ver"}
@@ -32,8 +32,9 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=ROOT)
     args = ap.parse_args()
 
-    nas = {norm(str(p.relative_to(args.root)))
-           for p in args.root.rglob("*")
+    root = resolve_root(args.root)
+    nas = {norm(str(p.relative_to(root)))
+           for p in root.rglob("*")
            if p.is_file() and p.suffix.lower() in AUDIO}
     srv = set()
     for line in args.server_inventory.read_text(encoding="utf-8").splitlines():

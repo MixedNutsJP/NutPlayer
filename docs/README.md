@@ -1,6 +1,14 @@
 # NutPlayer 設計文書
 
-自宅 LAN の音楽ライブラリ（1,943 曲 / 82 GB）を Android から再生する自作アプリ。
+手元の音楽を Windows と Android で鳴らす自作プレイヤー。
+サーバ（NutStream）を建てれば、NAS 上のライブラリ（1,943 曲 / 82 GB）を外からも聴ける。
+
+**2026-12-11 にリポジトリを公開した**（MIT。→ [ADR-0074](adr/0074-make-the-repository-publishable.md)）。
+実ホスト名と内部アドレスはこの文書群からも外してある。`<公開ドメイン>` のような
+記号は各自の環境で埋まる値。
+
+利用者向けの説明は [README.md](../README.md)、
+ライセンスは [LICENSE](../LICENSE) と [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
 
 ## 読む順序
 

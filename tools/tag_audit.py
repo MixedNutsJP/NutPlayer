@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from nas_lib import (  # noqa: E402
     ROOT,
+    resolve_root,
     folder_artist,
     has_replacement_char,
     is_held,
@@ -366,12 +367,13 @@ def main() -> None:
 
     rows: list[Row] = []
     held = scanned = 0
-    for i, path in enumerate(iter_audio(args.root), 1):
-        if is_held(path, args.root):
+    root = resolve_root(args.root)
+    for i, path in enumerate(iter_audio(root), 1):
+        if is_held(path, root):
             held += 1
             continue
         scanned += 1
-        rows.extend(plan_for_file(path, args.root))
+        rows.extend(plan_for_file(path, root))
         if i % 400 == 0:
             print(f"  {i} ...", flush=True)
 

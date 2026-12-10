@@ -1037,6 +1037,26 @@ class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, privat
 [05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
 旧版に戻したときに EQ 設定まで消えないようにするため。
 
+#### ライセンス表記（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定8）
+
+文言は **`shared` に1つだけ**置く（[`about/LicenseNotice.kt`](../shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/about/LicenseNotice.kt)）。
+**Android と Windows で同じものを出す。** 片方だけ直すと食い違う。
+
+| | 出し方 |
+|---|---|
+| Android | 設定の「使い方」の隣に行を足し、[`ui/screen/about/LicenseScreen.kt`](../androidApp/src/main/java/com/mixednuts/nutplayer/ui/screen/about/LicenseScreen.kt) へ入る |
+| Windows | 設定の一番下に「このアプリについて」節（`SettingsPane.AboutSection`）。**版の表示もここで初めて入った** |
+
+**版は画面側が渡す。** 情報源は1つずつ（Android は `BuildConfig.VERSION_NAME`、
+Windows は `InstalledVersion.current`）。`LicenseNotice` には**書き写さない**。
+
+**同梱 JRE は Windows だけに出す。** あれは installer にしか入らず、
+ライセンスも GPL 系で性質が違うので、一覧とは分けて最後に置く
+（`LicenseNotice.works` には含めない。試験で縛ってある）。
+
+状態を持たないので ViewModel は置かない（docs/06 §2。`UserGuideScreen` と同じ）。
+中身は純粋なデータなので **JVM のテストで検める**（`LicenseNoticeTest`）。
+
 #### 壊れたキャッシュに気づいて落とし直す（→ [ADR-0073](adr/0073-detect-a-bad-audio-cache-and-refetch.md)）
 
 デコーダが途中で尽きるのと、曲が鳴り終わるのは、`AudioPump` から見ると

@@ -204,42 +204,56 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 
 ### 公開エンドポイント
 
+**具体の値はこの文書に書かない**（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定4）。
+接続先は利用者がそれぞれ持つもので、**アプリに焼き込まない**
+（→ [ADR-0022](adr/0022-do-not-bake-in-the-server-url.md)）。
+
 | 項目 | 状態 |
 |---|---|
-| ドメイン | `<公開ドメイン>` |
-| A レコード | 登録済み → <公開 IP> |
-| TLS 証明書 | **取得済み**（Let's Encrypt / CN=YE1、2026-08-02 時点の有効期限 2026-10-29） |
+| ドメイン | 利用者が用意する。`AppSettings.SUGGESTED_SERVER_BASE_URL` は**空** |
+| TLS 証明書 | Let's Encrypt。**HTTPS が前提** |
+| 到達経路 | Cloudflare Tunnel（2026-08-11 以降。§8 を参照） |
 
-**リリースビルドは HTTPS で本番へ接続できる。**
-debug ビルドのみ、LAN 内の限定した宛先（`<LAN のサーバ>` / `localhost` / `10.0.2.2`）へ
-cleartext を許可してある。証明書が無かった頃の名残ではなく、
-**サーバ直結での疎通確認とローカルのスタブ用**として残している。
+**リリースビルドは HTTPS でのみ接続する。**
+debug ビルドだけ `localhost` と `10.0.2.2`（エミュレータからホストを指す既定アドレス）へ
+cleartext を許可してある。**サーバ直結での疎通確認とローカルのスタブ用。**
+自分の LAN のサーバを足すときは
+[`network_security_config.xml`](../androidApp/src/debug/res/xml/network_security_config.xml) に書く。
 
 ---
 
 ## 4. 全体構成
 
+**実アドレスとドメインは書かない**（[ADR-0074](adr/0074-make-the-repository-publishable.md) 決定4）。
+`<...>` は各自の環境で埋まる値。
+
 ```
-   [NAS <NAS の機種> <NAS>]        ← 正本。タグ整備済み
-     \\<NAS>\online\MUSIC
+   [NAS（SMB 共有）]                      ← 正本。タグ整備済み
+     <ライブラリのルート>
               │ 同期済み（1,943ファイル完全一致）
               ▼
-   [Linux Server <LAN のサーバ>]
-     <配信ルート>/Music  ─────┬─── nutbox_backend    アップロード/管理UI
+   [Linux Server]
+     <配信ルート>/Music  ────────────┬─── nutbox_backend    アップロード/管理UI
                                       │
-                                      └─── nutplayer-api     ★ 新規
-                                             ├ scanner (mutagen) → PostgreSQL nutstream_db
+                                      └─── nutplayer-api
+                                             ├ scanner (mutagen) → PostgreSQL
                                              ├ /api/v1/*            ライブラリ・認証
                                              └ /api/v1/stream/{id}  → nginx X-Accel-Redirect
                                       ▲
                               nginx-proxy (HTTPS / Let's Encrypt)
                                       ▲
+                              Cloudflare Tunnel
+                                      ▲
                               <公開ドメイン>
                                       ▲
-   [Android]  NutPlayer  ── Bearer token ──┘
+   [Android / Windows]  NutPlayer ── Bearer token ──┘
 ```
 
-VPN は必須ではない。サーバは既に公開 HTTPS を持つため、外出先からそのまま利用できる。
+VPN は必須ではない。サーバが公開 HTTPS を持つため、外出先からそのまま利用できる。
+
+**サーバは必須でもない。** 手元の音源だけで鳴らせる
+（→ [ADR-0070](adr/0070-play-a-local-library-without-the-server.md)）。
+上の図はオンラインの出所を選んだときの経路。
 
 ---
 

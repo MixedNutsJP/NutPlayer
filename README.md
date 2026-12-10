@@ -1,102 +1,140 @@
 # NutPlayer
 
-自宅 LAN の音楽ライブラリを Android から再生する、自作の音楽プレイヤーです。
+**手元の音楽を、気持ちよく鳴らすためのプレイヤーです。** Windows と Android で動きます。
 
-サーバ側の **NutStream** が NAS 上のライブラリ（1,943 曲 / 82 GB）を配信し、
-本アプリがそのクライアントになります。**会員制で、未認証では何も見えません。**
+**サーバは要りません。** 音源の入ったフォルダを選べば、それだけで鳴ります。
+自分でサーバ（[NutStream](#サーバを建てて使う任意) — 別リポジトリ）を建てれば、
+同じライブラリを外出先から聴くこともできます。
 
-## 主な機能
+```
+音源のフォルダを選ぶ  →  鳴る
+```
+
+## できること
 
 | | |
 |---|---|
-| **ライブラリ** | アーティスト / アルバム / フォルダ（NAS の実階層）/ プレイリストの4タブ。**スワイプでタブ移動** |
-| **再生** | バックグラウンド再生・通知コントロール・Bluetooth 操作・シーク・ギャップレス |
+| **ハイレゾをそのまま出す** | Windows は WASAPI を直接叩き、**96kHz / 24bit を落とさずに**出します。排他モードにも対応 |
+| **並べ方は4通り** | アーティスト / アルバム / フォルダ（実際の階層）/ プレイリスト |
+| **8種のエフェクト** | ECHO・REVERB・COMPRESSOR・REVERB EX・CHORUS・FLANGER・GARGLE・DISTORTION が**同時に掛かります**。深さはつまみごとに決められます |
+| **イコライザ** | 4バンド EQ とフィルタ。自前の DSP なので Windows と Android で同じ音になります |
 | **再生モード** | 順再生 / 全曲リピート / 1曲リピート / シャッフル / シャッフル+リピート を1ボタンで巡回 |
-| **イコライザ / エフェクト** | 4バンド EQ・Filter・効果量・VEFX 5種を自前 DSP で実装 |
-| **プレイリスト** | 作成・並べ替え・M3U の入出力（端末ローカル保持） |
-| **ストリーム音質** | 接続種別で自動的に出し分け。既定は **Wi-Fi = 原音 / モバイル = mp3 320kbps** |
-| **引き継ぎログイン** | 招待リンク（`nutplayer://login?code=…`）からパスワード入力なしで参加 |
-| **アプリ更新** | 設定画面からサーバの最新版を確認・ダウンロード・インストール |
-| **キャッシュ** | ライブラリと音声を端末に保持。上限は設定画面から変更可能 |
+| **プレイリスト** | 作成・並べ替え・M3U の読み書き |
+| **キュー** | 次に鳴るものを一覧で見て、好きな曲から始められます |
+| **ギャップレス再生** | 曲間で切れません |
 
-折りたたみ端末に対応しています（Galaxy Z Fold6 / Flip6 のカバー画面を含む）。
+Android ではバックグラウンド再生・通知からの操作・Bluetooth 操作・折りたたみ端末
+（Galaxy Z Fold6 / Flip6 のカバー画面）に対応しています。
 
-## 構成
+対応している音声形式は **FLAC / MP3 / WAV** です。
 
-```
-NutPlayer (Android)  ──HTTPS──>  NutStream (API)  ──>  NAS の音楽ライブラリ
-```
+## 入れ方
 
-- **クライアント（本リポジトリ）**: Kotlin + Jetpack Compose + Media3、Clean Architecture
-- **サーバ（別リポジトリ・別担当）**: 契約は [docs/04-api-design.md](docs/04-api-design.md) のみ
+### Windows
 
-| | |
-|---|---|
-| 言語 / ビルド | Kotlin 2.0.21 / AGP 8.10.1 |
-| 対応 OS | Android 8.0 (API 26) 以上 |
-| 主要ライブラリ | Media3 1.4.1 / Hilt / Room / Retrofit + OkHttp / DataStore / Coil |
+[Releases](../../releases) からインストーラ（`NutPlayer_v<版>_setup.exe`）を落として実行します。
 
-### Windows 版（着手済み・未完成）
+- **Java は要りません。** 実行環境を同梱しています
+- ユーザー単位でインストールするので、管理者権限は要りません
+- **署名していないので、初回に SmartScreen の警告が出ます。**
+  「詳細情報」→「実行」で進めてください
 
-Kotlin Multiplatform + Compose Multiplatform で **同じリポジトリに同居**させます。
-domain 層と DSP は Android 版と共有し、音声出力だけを差し替える方針です
-（→ [ADR-0033](docs/adr/0033-build-windows-with-kmp.md)）。
+### Android
 
-```
-shared/       共有する domain・DSP・M3U・通信層・フェイク（Android 非依存）
-androidApp/   Android アプリ（data・playback・ui・di）
-desktopApp/   Windows アプリ。ライブラリはフェイク、**再生は実動**
-native/       nutaudio（miniaudio 同梱）。WASAPI 共有 / 排他
-```
+[Releases](../../releases) から APK を落として入れます（Android 8.0 / API 26 以上）。
 
-domain・DSP・M3U・通信層の共有と、音声出力までできています
-（→ [ADR-0037](docs/adr/0037-draw-the-shared-module-boundary.md) /
-[ADR-0038](docs/adr/0038-share-the-network-layer.md) /
-[ADR-0034](docs/adr/0034-implement-audio-output-with-miniaudio.md)）。
+## 使い方
 
-**Android では 16bit に落ちていたハイレゾが、Windows では 96kHz/24bit のまま出ます。**
-イコライザは Android 版と同じ DSP がそのまま動きます。
+初回に**オンラインとオフラインのどちらで使うか**を選びます。あとから設定で変えられます。
 
-一覧から曲を選んで再生・一時停止・シーク・曲送りができます
-（→ [ADR-0040](docs/adr/0040-drive-desktop-playback-through-the-shared-controller.md)）。
+### オフライン（手元の音源だけで鳴らす）
 
-```bash
-powershell native/build.ps1              # nutaudio.dll（音声に必要）
-./gradlew :desktopApp:run -Pmusic=<音源のルート>
-```
+音源の入ったフォルダを選ぶと、タグを読んで一覧を作ります。
+**1,900 曲ほどで数秒**です（2回目以降は索引が効いて、もっと速くなります）。
 
-JDK 22 以上が要ります（FFM を使うため）。手元に無ければ Gradle が調達します。
+フォルダ構成に決まりはありません。タグ（ARTIST / ALBUM / TITLE / TRACKNUMBER）を
+読んで並べるので、**フォルダを作り替える必要はありません。**
 
-## ビルド
+> いまのところ Windows 版だけの機能です。
+
+### サーバを建てて使う（任意）
+
+自分で **NutStream**（別リポジトリ）を建てると、NAS 上のライブラリを
+HTTPS 経由で配信できます。クライアントは設定画面で接続先を入れるだけです。
+
+**接続先はアプリに焼き込んでいません。** 自分のサーバのアドレスを入れてください。
+
+受け取った音源は端末に貯めて2回目から使い回します。
+貯めたものは**端末ごとの鍵で暗号化**されるので、ファイルを取り出しても再生できません。
+
+## 開発に参加する
+
+PR を歓迎します。**ライセンスは MIT** なので、改変も再配布も自由です。
+
+### ビルド
 
 リポジトリ直下で実行します。
 
 ```bash
+# Windows 版
+powershell native/build.ps1                  # nutaudio.dll（音声に必要）
+./gradlew :desktopApp:run -Pmusic=<音源のフォルダ>
+
+# Android 版
 ./gradlew :androidApp:assembleDebug
 ```
 
-リリースビルドには署名設定が必要です。`keystore.properties.example` を
+**Windows 版は JDK 22 以上が必要です**（音声出力に FFM を使います）。
+手元に無ければ Gradle が調達します。
+
+リリースビルドには署名設定が要ります。`keystore.properties.example` を
 `keystore.properties` にコピーして値を埋めてください（**このファイルはコミットしません**）。
 
-```bash
-./gradlew :androidApp:assembleRelease      # → NutPlayer_v<version>.apk
-```
+### テスト
 
-テストは JVM 上で完結します（`androidTest` は使っていません）。
+すべて JVM 上で完結します（`androidTest` と Robolectric は使っていません）。
 
 ```bash
-./gradlew :shared:jvmTest                  # domain / DSP / M3U
+./gradlew :shared:jvmTest                  # domain / DSP / M3U / タグ / 通信層
 ./gradlew :androidApp:testDebugUnitTest    # data / playback / ui
+./gradlew :desktopApp:test                 # Windows 版の純粋ロジック
 ```
 
-## ドキュメント
+音を鳴らさずに動きを確かめる `probe*` タスクがあります
+（`probePlayback` / `probeLibrary` / `probeDevices` / `probePlaylist` など）。
+**画面の検証を合成クリックでやらない**ための仕組みです。
 
-設計文書は [`docs/`](docs/) にあります。読む順序は [docs/README.md](docs/README.md) を参照してください。
+### 構成
 
-設計判断の経緯は [`docs/adr/`](docs/adr/) に ADR として残しています。
-**却下した案とその理由も併記**しているので、「なぜこうしなかったか」を辿れます。
+```
+shared/      domain・DSP・M3U・タグ読み・通信層（Android を一切 import しない）
+androidApp/  Android アプリ
+desktopApp/  Windows アプリ（Compose Desktop）
+native/      nutaudio（miniaudio 同梱）。WASAPI 共有 / 排他
+docs/        設計文書。**仕様の source of truth**
+tools/       NAS 上のライブラリを整備する Python スクリプト（アプリのビルドには不要）
+```
 
-## 補足
+### PR を出す前に
 
-`tools/` は NAS 上のライブラリを整備するための Python スクリプト群です
-（タグの監査・重複解消・同期差分の確認など）。アプリのビルドには不要です。
+| | |
+|---|---|
+| **設計文書** | [docs/README.md](docs/README.md) が索引。実装前に該当箇所を読んでください |
+| **判断の経緯** | [docs/adr/](docs/adr/) に ADR として残しています。**却下した案とその理由も**書いてあるので、「なぜこうしなかったか」を辿れます |
+| **コーディング規約** | [docs/06-coding-standards.md](docs/06-coding-standards.md)。`Any` と `var` を原則使いません（§1）。違反は §6 の grep で機械的に洗えます |
+
+大きな変更や、設計の判断を伴う変更は、**先に issue で相談**してください。
+ADR を起こすべきかどうかも、そこで決めましょう。
+
+小さな修正（打ち間違い・文言・明らかな不具合）は、そのまま PR で構いません。
+
+## ライセンス
+
+本体は **MIT License** です（[LICENSE](LICENSE)）。
+
+利用している第三者成果物とそのライセンスは
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にあります。
+Windows 版のインストーラは Java 実行環境（Eclipse Temurin / GPLv2 + Classpath Exception）を
+同梱しており、そのライセンス文はインストール先の `runtime\legal\` 以下に入ります。
+
+**楽曲は各自で用意してください。** このリポジトリにも配布物にも音源は含まれません。

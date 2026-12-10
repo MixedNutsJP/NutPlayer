@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nas_lib import ROOT, read_tags, write_fields  # noqa: E402
+from nas_lib import ROOT, read_tags, resolve_root, write_fields  # noqa: E402
 
 
 # tag_audit records `current` as the value physically stored in the file, so
@@ -65,7 +65,7 @@ def main() -> None:
     for rel, rows in sorted(grouped.items()):
         if args.only and not rel.startswith(args.only):
             continue
-        path = args.root / rel
+        path = resolve_root(args.root) / rel
         if not path.exists():
             print(f"MISSING  {rel}")
             stats["missing"] += 1

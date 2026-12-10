@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.BuildConfig
+import com.mixednuts.nutplayer.about.LicenseNotice
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.model.StreamQualityPreference
@@ -59,6 +60,7 @@ fun SettingsScreen(
     onServerClick: () -> Unit,
     onAudioEffectClick: () -> Unit,
     onUserGuideClick: () -> Unit,
+    onLicenseClick: () -> Unit,
     onLoggedOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     updateViewModel: AppUpdateViewModel = hiltViewModel(),
@@ -236,6 +238,21 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
+            // ライセンス（docs/adr/0074 決定8）。
+            // **配布物の中で帰属を果たす。** README は入れた人に届かない。
+            ListItem(
+                modifier = Modifier.clickable { onLicenseClick() },
+                headlineContent = { Text(LicenseNotice.HEADING) },
+                supportingContent = { Text(LicenseNotice.APP_LICENSE) },
+                trailingContent = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+            )
+            HorizontalDivider()
+
             TextButton(
                 onClick = viewModel::onLogOut,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -333,7 +350,7 @@ private fun AppInfoFooter() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "© $COPYRIGHT_YEAR MixedNuts",
+            text = LicenseNotice.COPYRIGHT,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
@@ -415,4 +432,3 @@ internal val CACHE_LIMIT_CHOICES: List<Long> =
     listOf(1L * GIB, 2L * GIB, 4L * GIB, 8L * GIB, 16L * GIB)
 
 /** 初版を出した年。以後は「2026-2030」のように範囲で書き足す。 */
-private const val COPYRIGHT_YEAR = "2026"

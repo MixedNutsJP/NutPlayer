@@ -121,10 +121,13 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 - 契約は [docs/04-api-design.md](docs/04-api-design.md) **1本のみ**。サーバへ依頼するときはこれを渡す
 - **サーバは自分で操作しない。** 調査目的の読み取りは可、**変更は依頼プロンプトを書いて渡す**。
   例外は `scripts/publish-to-server.ps1` **1本だけ**（2026-08-13 に許可）。
-  `<配信ルート>/App/NutPlayer/{Windows,Android}` へ配布物を置く。
+  `$env:NUTPLAYER_PUBLISH_ROOT/{Windows,Android}` へ配布物を置く
+  （**実パスは書かない**。→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md) 決定4）。
   **公開（publish）はしない**し、設定にも DB にも触らない
 - **NAS の空き容量が逼迫しているため、削除作業は極力行わない**（ゴミ箱に入るため）
-- 2026-08-11 から NutStream は **Cloudflare Tunnel 経由**（DNS 非公開・ルータの 80/443 は閉鎖済み）。
+- 2026-08-11 から NutStream は **Cloudflare Tunnel 経由**（ルータの 80/443 は閉鎖済み）。
+  **2026-12-11 にリポジトリを公開したので、ドメインは「非公開」ではなくなった**
+  （→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md)）。文書とコードから実ホスト名は外してある。
   **Bot 対策を有効にすると okhttp が弾かれる**ためサーバ側で無効に保たれている。
   理由不明の 403 / 429 / 503（HTML ボディ）を見たら Cloudflare を疑う
 - **DNS が返した値を「サーバの設定」と決めつけない。** リゾルバのキャッシュかもしれない。

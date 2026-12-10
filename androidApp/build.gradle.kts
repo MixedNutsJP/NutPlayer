@@ -111,12 +111,20 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
+
+            /*
+             * **R8 は通さない**（docs/adr/0074 決定6。docs/adr/0060 を撤回）。
+             *
+             * リポジトリを公開したので、名前を隠しても意味がない。
+             * 縮小も同時に外した — **APK は 3.12 MB から 16.19 MB になる**（実測）。
+             * 代償は承知のうえで、keep 規則の取りこぼしで
+             * **配布物だけが壊れる罠**を無くす方を採った。
+             *
+             * 大きさを取り戻すなら `isMinifyEnabled = true` と
+             * `-dontobfuscate` の組み合わせに戻す。ADR-0074 決定6 の代替案。
+             */
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
         debug {
             applicationIdSuffix = ".debug"

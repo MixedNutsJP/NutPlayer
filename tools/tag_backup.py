@@ -17,7 +17,14 @@ from pathlib import Path
 import mutagen
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nas_lib import ROOT, iter_audio, read_flac_raw, read_tags, write_fields  # noqa: E402
+from nas_lib import (  # noqa: E402
+    ROOT,
+    iter_audio,
+    read_flac_raw,
+    read_tags,
+    resolve_root,
+    write_fields,
+)
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "fixes"
 
@@ -73,11 +80,11 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.mode == "dump":
-        dump(args.root)
+        dump(resolve_root(args.root))
     else:
         if not args.backup:
             ap.error("restore needs a backup file")
-        restore(args.root, args.backup, args.apply)
+        restore(resolve_root(args.root), args.backup, args.apply)
 
 
 if __name__ == "__main__":

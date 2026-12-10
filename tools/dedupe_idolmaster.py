@@ -23,10 +23,24 @@ import os
 import sys
 import collections
 from datetime import datetime, timezone
+from pathlib import Path
 
 from mutagen.flac import FLAC
 
-NAS_ROOT = "\\\\<NAS>\\online\\MUSIC\\THE IDOLM@STER"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nas_lib import resolve_root  # noqa: E402
+
+
+def nas_root() -> str:
+    """対象フォルダ。
+
+    ライブラリのルートは環境変数 `NUTPLAYER_LIBRARY_ROOT` から取る
+    （docs/adr/0074 決定5）。**直書きしない** — 走らせる人ごとに違うパスで、
+    このリポジトリは公開されている。
+
+    呼ぶのを `main` の中に留めるのは、`--help` を環境変数なしで出せるようにするため。
+    """
+    return str(resolve_root(None) / "THE IDOLM@STER")
 MANIFEST_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixes")
 
 TAG_KEYS = ("album", "albumartist", "artist", "discnumber", "tracknumber", "title", "date")
@@ -61,7 +75,8 @@ def main():
     parser.add_argument("--apply", action="store_true", help="実際に削除する")
     args = parser.parse_args()
 
-    files = scan(NAS_ROOT)
+    root = nas_root()
+    files = scan(root)
     roots = [f for f in files if f["rel"] == "."]
     subs = [f for f in files if f["rel"] != "."]
     print(f"直下 {len(roots)} ファイル / サブフォルダ {len(subs)} ファイル / 計 {len(files)}")
@@ -112,7 +127,7 @@ def main():
     manifest_path = os.path.join(MANIFEST_DIR, f"dedupe_idolmaster_{stamp}.json")
     manifest = {
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "nas_root": NAS_ROOT,
+        "nas_root": root,
         "reason": "THE IDOLM@STER 直下のベタ置きがサブフォルダ側と音声 MD5 で一致する二重置きだったため",
         "removed": [
             {
@@ -147,7 +162,7 @@ def main():
         removed += 1
     print(f"削除した: {removed} ファイル")
 
-    after = scan(NAS_ROOT)
+    after = scan(root)
     print()
     print("=== 削除後の状態 ===")
     per = collections.Counter(f["rel"] for f in after)

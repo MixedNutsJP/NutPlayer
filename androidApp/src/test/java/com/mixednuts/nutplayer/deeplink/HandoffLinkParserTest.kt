@@ -92,12 +92,12 @@ class HandoffLinkParserTest {
     @Test
     fun `符号化された server を取り出す`() {
         val link = HandoffLinkParser.parse(
-            "nutplayer://login?code=abc123&server=https%3A%2F%2F<公開ドメイン>",
+            "nutplayer://login?code=abc123&server=https%3A%2F%2Fmusic.example.invalid",
         )
 
         assertEquals("abc123", link?.code?.value)
-        assertEquals("https://<公開ドメイン>", link?.server?.value)
-        assertEquals("<公開ドメイン>", link?.server?.host)
+        assertEquals("https://music.example.invalid", link?.server?.value)
+        assertEquals("music.example.invalid", link?.server?.host)
     }
 
     /** 古い招待リンクには server が入っていない。**そこを弾くと従来の経路が死ぬ。** */

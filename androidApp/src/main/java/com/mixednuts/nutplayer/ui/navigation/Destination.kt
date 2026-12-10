@@ -92,4 +92,9 @@ sealed interface Destination {
     data object UserGuide : Destination {
         override val route: String = "user-guide"
     }
+
+    /** ライセンス（docs/adr/0074 決定8）。設定から開く。 */
+    data object License : Destination {
+        override val route: String = "license"
+    }
 }

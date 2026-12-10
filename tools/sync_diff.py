@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nas_lib import ROOT  # noqa: E402
+from nas_lib import ROOT, resolve_root  # noqa: E402
 
 AUDIO_EXT = (".flac", ".mp3", ".wav", ".m4a")
 
@@ -50,7 +50,7 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=ROOT)
     args = ap.parse_args()
 
-    nas = nas_inventory(args.root)
+    nas = nas_inventory(resolve_root(args.root))
     srv = load_server(args.server_inventory)
     print(f"NAS   : {len(nas)} files, {sum(nas.values())/2**30:.1f} GB")
     print(f"Server: {len(srv)} files, {sum(srv.values())/2**30:.1f} GB")

@@ -19,6 +19,12 @@
 #ifndef OutputDir
   #define OutputDir "."
 #endif
+#ifndef LicenseFile
+  #error LicenseFile を /DLicenseFile=… で渡すこと（writeInstallerLicense の出力）
+#endif
+#ifndef NoticesFile
+  #error NoticesFile を /DNoticesFile=… で渡すこと（THIRD-PARTY-NOTICES.md）
+#endif
 
 [Setup]
 ; **この GUID は永久に変えない。** 変えると Windows から見て別のアプリになり、
@@ -28,6 +34,12 @@ AppName=NutPlayer
 AppVersion={#AppVersion}
 AppVerName=NutPlayer {#AppVersion}
 AppPublisher=MixedNuts
+AppCopyright=Copyright (C) 2026 MixedNuts
+
+; **同意画面に出す文面**（docs/adr/0074 決定3）。
+; LICENSE と THIRD-PARTY-NOTICES.md を束ねたもので、Gradle の
+; `writeInstallerLicense` が作る。**手で書いた写しを置かない。**
+LicenseFile={#LicenseFile}
 VersionInfoVersion={#AppVersion}
 
 ; **ユーザー単位で入れる**（docs/adr/0053 決定5）。
@@ -74,9 +86,17 @@ Name: "desktopicon"; Description: "デスクトップにショートカットを
 ; **runtime/ が同梱の JRE**。利用者に Java を入れさせない。
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; ライセンスと第三者成果物の告知（docs/adr/0074 決定3）。
+; **入れた人が後から読める場所に置く。** 同意画面は一度しか出ない。
+; 同梱 JRE（GPLv2 + Classpath Exception）の文面は jpackage が
+; `runtime\legal\` へ置いており、上の行がまるごと取り込んでいる。
+Source: "{#LicenseFile}"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#NoticesFile}"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.md"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\NutPlayer"; Filename: "{app}\NutPlayer.exe"
 Name: "{group}\NutPlayer をアンインストール"; Filename: "{uninstallexe}"
+Name: "{group}\ライセンス"; Filename: "{app}\LICENSE.txt"
 Name: "{autodesktop}\NutPlayer"; Filename: "{app}\NutPlayer.exe"; Tasks: desktopicon
 
 [Run]

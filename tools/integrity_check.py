@@ -21,7 +21,7 @@ import mutagen
 from mutagen.flac import FLAC
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nas_lib import ROOT, iter_audio  # noqa: E402
+from nas_lib import ROOT, iter_audio, resolve_root  # noqa: E402
 
 
 def structural(path: Path) -> str | None:
@@ -74,12 +74,13 @@ def main() -> None:
     print("=== structural scan ===", flush=True)
     bad = []
     total = 0
-    for i, path in enumerate(iter_audio(args.root), 1):
+    root = resolve_root(args.root)
+    for i, path in enumerate(iter_audio(root), 1):
         total += 1
         err = structural(path)
         if err:
             bad.append((path, err))
-            print(f"  BAD  {path.relative_to(args.root)}\n       {err}", flush=True)
+            print(f"  BAD  {path.relative_to(root)}\n       {err}", flush=True)
         if i % 400 == 0:
             print(f"  {i} ...", flush=True)
     print(f"scanned {total}, structural failures: {len(bad)}")
@@ -91,7 +92,7 @@ def main() -> None:
               flush=True)
         failures = 0
         for rel in targets:
-            path = args.root / rel
+            path = root / rel
             if not path.exists():
                 print(f"  MISSING  {rel}")
                 failures += 1

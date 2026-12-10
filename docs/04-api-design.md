@@ -3,8 +3,9 @@
 Android クライアント **NutPlayer** と サーバ **nutplayer-api** の唯一の契約。
 サーバ実装は別担当。本書に無いものをクライアントは前提にしない。
 
-- ベース URL: `https://<公開ドメイン>`
-  （A レコード登録済み → <公開 IP>。**証明書取得済み** / Let's Encrypt）
+- ベース URL: `https://<公開ドメイン>`（HTTPS / Let's Encrypt。Cloudflare Tunnel 経由）
+  **具体の値は書かない**（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定4）。
+  アプリにも焼き込まない（→ [ADR-0022](adr/0022-do-not-bake-in-the-server-url.md)）
 - プレフィックス: `/api/v1`
 - 文字コード: UTF-8
 - 日時: ISO 8601（例 `2026-07-31T05:12:33.284Z`）
@@ -14,7 +15,7 @@ Android クライアント **NutPlayer** と サーバ **nutplayer-api** の唯�
 ## 1. 前提と実測値
 
 音源は整備済み。**ファイルには一切手を加えないこと**
-（NAS `\\<NAS>\online\MUSIC` を正本としてサーバへ同期済み）。
+（NAS の SMB 共有を正本としてサーバへ同期済み）。
 
 ```
 <配信ルート>/Music   2,035 ファイル / 84.7 GB

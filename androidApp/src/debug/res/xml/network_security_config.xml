@@ -2,18 +2,19 @@
 <!--
   デバッグビルド専用。
 
-  <公開ドメイン> の証明書は取得済みで、本番は HTTPS で繋がる。
-  それでも平文を許すのは、**LAN 直結での疎通確認とローカルのスタブ**のため
-  （nginx を経由せずサーバへ直接当てたい場面、adb reverse したスタブへ当てたい場面）。
+  本番は HTTPS で繋がる。それでも平文を許すのは、
+  **LAN 直結での疎通確認とローカルのスタブ**のため
+  （リバースプロキシを経由せずサーバへ直接当てたい場面、adb reverse したスタブへ当てたい場面）。
 
   Android 9 (API 28) 以降は cleartext が既定で遮断されるため、接続先を限定して許可する。
 
   リリースビルドにはこの設定を入れないこと。src/debug に置いているのはそのため。
+
+  **自分の LAN のサーバを足すときはここへ書く**（docs/adr/0074 決定4 で実アドレスを外した）。
+  このファイルは debug ビルドにしか入らないので、書き換えて困るのは手元だけ。
 -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
-        <!-- サーバセグメントの Linux Server -->
-        <domain includeSubdomains="false"><LAN のサーバ></domain>
         <!-- エミュレータからホストを指す既定アドレス -->
         <domain includeSubdomains="false">10.0.2.2</domain>
         <domain includeSubdomains="false">localhost</domain>

@@ -76,15 +76,6 @@ val javaRuntime22 = javaToolchains.launcherFor {
 val desktopAppVersion = "1.7.2"
 
 /**
- * 難読化に使う ProGuard（docs/adr/0060）。
- *
- * **Compose Desktop 1.7.3 が同梱するのは 7.2.2 で、Java 18 までしか読めない。**
- * FFM のために JDK 22 で出している以上、こちらで版を上げる必要がある。
- * Compose の版を上げるときは、同梱版がここを追い越していないか見ること。
- */
-val proguardVersion = "7.7.0"
-
-/**
  * `nutaudio.dll` をアプリへ同梱する置き場（docs/adr/0053 決定3）。
  *
  * Compose はここの `windows/` 配下を配布物の `app/resources` へ写し、
@@ -120,29 +111,61 @@ val copyNativeLibrary by tasks.registering(Copy::class) {
 }
 
 /**
- * 難読化の対応表の出し先（docs/adr/0060 決定4）。
+ * インストーラの同意画面に出す文面を作る（docs/adr/0074 決定3）。
  *
- * **これが無いとスタックトレースを戻せない。** 版ごとに手元へ控えること。
- * `-printmapping` は絶対パスで渡す必要があり、ProGuard の作業ディレクトリが
- * どこになるか当てにできないため、規則ファイルを**ここで生成する**。
+ * **[LICENSE] を手で写さない。** 2枚になると必ず片方が古くなる。
+ * リポジトリ直下の [LICENSE] と [THIRD-PARTY-NOTICES.md] を読み、
+ * Inno Setup の `LicenseFile` が受け取れる1枚の txt に束ねる。
  *
- * **置き場へは上げない**（上げると難読化の意味が無くなる）。
+ * 同梱 JRE（GPLv2 + Classpath Exception）の在りかもここで案内する。
+ * 条項そのものは jpackage が `runtime/legal/` へ置いて満たしている。
  */
-val proguardMappingFile: Provider<RegularFile> = layout.buildDirectory.file("proguard/mapping.txt")
+val licenseSourceFile: String = rootProject.file("LICENSE").absolutePath
+val noticesSourceFile: String = rootProject.file("THIRD-PARTY-NOTICES.md").absolutePath
+val installerLicenseFile: Provider<RegularFile> =
+    layout.buildDirectory.file("installer/LICENSE.txt")
 
-val writeProguardMappingRule by tasks.registering {
-    description = "難読化の対応表を出す -printmapping 規則を作る"
+val writeInstallerLicense by tasks.registering {
+    group = "distribution"
+    description = "インストーラの同意画面に出すライセンス文面を束ねる"
 
-    // **パスは文字列に畳んでから握る。** タスクの中から layout を触ると
-    // スクリプトごと直列化しようとして設定キャッシュに乗らない。
-    val target = proguardMappingFile.get().asFile.absolutePath.replace('\\', '/')
-    val rule = layout.buildDirectory.file("proguard/printmapping.pro")
-    outputs.file(rule)
+    // **パスは文字列に畳んでから握る。** タスクの中から layout や rootProject を
+    // 触るとスクリプトごと直列化しようとして設定キャッシュに乗らない。
+    val license = licenseSourceFile
+    val notices = noticesSourceFile
+    val target = installerLicenseFile
+
+    inputs.file(license).withPropertyName("LICENSE")
+    inputs.file(notices).withPropertyName("THIRD-PARTY-NOTICES.md")
+    outputs.file(target)
 
     doLast {
-        val file = rule.get().asFile
-        file.parentFile.mkdirs()
-        file.writeText("-printmapping \"" + target + "\"\n")
+        val out = target.get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(
+            buildString {
+                appendLine("NutPlayer")
+                appendLine()
+                appendLine(File(license).readText().trim())
+                appendLine()
+                appendLine("=".repeat(70))
+                appendLine()
+                appendLine("第三者成果物について")
+                appendLine()
+                appendLine("本アプリは Kotlin / Compose Multiplatform / OkHttp / miniaudio など")
+                appendLine("の成果物を利用しています。一覧と各ライセンスは、インストール後の")
+                appendLine("THIRD-PARTY-NOTICES.md にあります。")
+                appendLine()
+                appendLine("同梱の Java 実行環境（Eclipse Temurin）は GNU General Public")
+                appendLine("License version 2 with the Classpath Exception で提供されています。")
+                appendLine("ライセンス文と第三者成果物の告知は、インストール後の")
+                appendLine("runtime/legal/ 以下にあります。")
+                appendLine()
+                appendLine("=".repeat(70))
+                appendLine()
+                appendLine(File(notices).readText().trim())
+            },
+        )
     }
 }
 
@@ -177,42 +200,16 @@ compose.desktop {
         jvmArgs += "-Dnutplayer.version=$desktopAppVersion"
 
         /*
-         * **配布物を難読化する**（docs/adr/0060）。
+         * **ProGuard は通さない**（docs/adr/0074 決定6。docs/adr/0060 を撤回）。
          *
-         * `obfuscate` の既定は **false**。ProGuard を通すだけでは縮小と最適化に留まり、
-         * クラス名もメソッド名も残る。それでは目的を達しない。
+         * リポジトリを公開したので、名前を隠しても意味がない。
+         * 縮小も同時に外した — 配布物は 15 MB ほど大きくなるが、
+         * **keep 規則の取りこぼしで配布物だけが壊れる罠が消える。**
+         * FFM とリフレクションで名前を引いている箇所が多く、
+         * あの罠は ADR-0060 の背景でも ADR-0069 でも実際に踏んでいる。
          *
-         * 効くのは `createReleaseDistributable` の側だけ。`createDistributable`
-         * （`run` が使う素の経路）は素通しのままで、**配布に使わない**。
-         *
-         * 名前で引いているものは `proguard-rules.pro` で keep する。
-         * **書き漏らすと配布物でだけ落ちる。**
+         * 配布に使うのは `createDistributable`（素の経路）。
          */
-        buildTypes.release.proguard {
-            /*
-             * **同梱の 7.2.2 では読めない。**
-             * あれは class 62（Java 18）までで、こちらは FFM のため JDK 22 で
-             * 出しているので class 66。そのままだと
-             * 「Unsupported version number [66.0]」で止まる。
-             */
-            version.set(proguardVersion)
-            obfuscate.set(true)
-
-            /*
-             * **最適化は切る。** 欲しいのは難読化であって速度ではない。
-             *
-             * FFM の呼び出しは `MethodHandle.invokeExact` で、
-             * **呼び出し側の記述子がそのまま意味を持つ**（signature-polymorphic）。
-             * 最適化器がここを書き換えると実行時に壊れるが、
-             * 落ちるのは配布物で音を鳴らしたときだけになる。
-             * 同梱 JRE が大半を占めるので、切っても大きさはほとんど変わらない。
-             */
-            optimize.set(false)
-            configurationFiles.from(
-                project.file("proguard-rules.pro"),
-                layout.buildDirectory.file("proguard/printmapping.pro"),
-            )
-        }
 
         nativeDistributions {
             /*
@@ -270,11 +267,6 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach {
     dependsOn(copyNativeLibrary)
 }
 
-// 規則ファイルは ProGuard が読む前に用意する。
-tasks.matching { it.name == "proguardReleaseJars" }.configureEach {
-    dependsOn(writeProguardMappingRule)
-}
-
 /**
  * Inno Setup のコンパイラ（docs/adr/0053 決定2）。
  *
@@ -306,8 +298,10 @@ val installerOutputDir: Provider<Directory> = layout.buildDirectory.dir("install
 val packageInstaller by tasks.registering(Exec::class) {
     group = "distribution"
     description = "Inno Setup で配布用のインストーラ（JRE 同梱）を作る"
-    // **素の `createDistributable` を使わない。** あちらは難読化されない（ADR-0060）。
-    dependsOn("createReleaseDistributable")
+    // **素の `createDistributable` を使う**（docs/adr/0074 決定6 で ProGuard を外した）。
+    dependsOn("createDistributable")
+    // 同意画面の文面（docs/adr/0074 決定3）。
+    dependsOn(writeInstallerLicense)
 
     /*
      * **引数は文字列に畳んでから渡す。**
@@ -315,17 +309,23 @@ val packageInstaller by tasks.registering(Exec::class) {
      * 設定キャッシュに乗らない（`copyNativeLibrary` の `doFirst` と同じ罠）。
      */
     val appImagePath = layout.buildDirectory
-        .dir("compose/binaries/main-release/app/NutPlayer").get().asFile.absolutePath
+        .dir("compose/binaries/main/app/NutPlayer").get().asFile.absolutePath
     val outputPath = installerOutputDir.get().asFile.absolutePath
 
     // **無いことを実行時まで黙らせない。** 入れ忘れは一番よくある失敗。
     executable = innoSetupCompiler
         ?: "ISCC.exe が見つからない。`winget install JRSoftware.InnoSetup` で入れるか -Piscc=<path> で渡すこと"
 
+    val licensePath = installerLicenseFile.get().asFile.absolutePath
+    val noticesPath = noticesSourceFile
+
     args(
         "/DAppVersion=$desktopAppVersion",
         "/DAppDir=$appImagePath",
         "/DOutputDir=$outputPath",
+        // 同意画面に出す文面と、アプリへ同梱する告知（docs/adr/0074 決定3）。
+        "/DLicenseFile=$licensePath",
+        "/DNoticesFile=$noticesPath",
         installerScript,
     )
 
@@ -338,6 +338,8 @@ val packageInstaller by tasks.registering(Exec::class) {
      */
     inputs.dir(appImagePath).withPropertyName("アプリ一式")
     inputs.file(installerScript).withPropertyName("Inno Setup のスクリプト")
+    inputs.file(licensePath).withPropertyName("同意画面の文面")
+    inputs.file(noticesPath).withPropertyName("第三者成果物の告知")
     inputs.property("version", desktopAppVersion)
 
     outputs.dir(installerOutputDir)

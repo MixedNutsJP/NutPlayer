@@ -17,6 +17,7 @@ import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.ui.component.MiniPlayer
 import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
 import com.mixednuts.nutplayer.ui.screen.effect.AudioEffectScreen
+import com.mixednuts.nutplayer.ui.screen.about.LicenseScreen
 import com.mixednuts.nutplayer.ui.screen.guide.UserGuideScreen
 import com.mixednuts.nutplayer.ui.screen.artist.ArtistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
@@ -58,7 +59,9 @@ fun NutPlayerNavHost(
             current == Destination.Splash.route ||
             // 使い方はログイン前から読める（docs/adr/0027）。
             // ここに入れないと、読んでいる最中にセッションが切れて画面が消える。
-            current == Destination.UserGuide.route
+            current == Destination.UserGuide.route ||
+            // ライセンスも同じ（docs/adr/0074 決定8）。**認証と関係のない表示。**
+            current == Destination.License.route
         if (session is Session.Unauthenticated && !onAuthScreen && root is RootUiState.Routed) {
             navController.navigate(Destination.Login.route) {
                 popUpTo(0) { inclusive = true }
@@ -290,6 +293,10 @@ fun NutPlayerNavHost(
             UserGuideScreen(onBack = navController::popBackStack)
         }
 
+        composable(Destination.License.route) {
+            LicenseScreen(onBack = navController::popBackStack)
+        }
+
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = navController::popBackStack,
@@ -300,6 +307,7 @@ fun NutPlayerNavHost(
                     navController.navigate(Destination.AudioEffect.route)
                 },
                 onUserGuideClick = openUserGuide,
+                onLicenseClick = { navController.navigate(Destination.License.route) },
                 onLoggedOut = {
                     navController.navigate(Destination.Login.route) {
                         popUpTo(0) { inclusive = true }

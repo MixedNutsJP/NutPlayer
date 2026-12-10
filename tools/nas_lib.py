@@ -1,10 +1,17 @@
-"""Shared helpers for auditing and fixing tags on the NAS music library.
+r"""Shared helpers for auditing and fixing tags on a music library.
 
-Canonical library: \\\\<NAS>\\online\\MUSIC
+The library root comes from the NUTPLAYER_LIBRARY_ROOT environment variable
+(see docs/adr/0074 decision 5). It is never hardcoded: the path is specific to
+whoever runs these scripts, and this repository is public.
+
+    PowerShell:  $env:NUTPLAYER_LIBRARY_ROOT = "\\nas\share\MUSIC"
+    sh:          export NUTPLAYER_LIBRARY_ROOT=/mnt/nas/MUSIC
+
 All scripts here read/write UTF-8 and never rename files or folders.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -12,7 +19,30 @@ import mutagen
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TPE2, TPOS, TRCK
 
-ROOT = Path(r"\\<NAS>\online\MUSIC")
+LIBRARY_ROOT_ENV = "NUTPLAYER_LIBRARY_ROOT"
+
+#: Library root, or None when the environment variable is unset.
+#: Scripts pass this as the argparse default and then call resolve_root(),
+#: so an unset variable fails loudly instead of silently scanning the cwd.
+ROOT: Path | None = (
+    Path(os.environ[LIBRARY_ROOT_ENV]) if os.environ.get(LIBRARY_ROOT_ENV) else None
+)
+
+
+def resolve_root(value: Path | None) -> Path:
+    """Return the library root, or exit with a readable message.
+
+    Never fall back to the current directory: these scripts write tags, and a
+    wrong root would rewrite the wrong files.
+    """
+    if value is not None:
+        return value
+    raise SystemExit(
+        f"{LIBRARY_ROOT_ENV} is not set. Point it at the music library root, "
+        f"or pass --root explicitly."
+    )
+
+
 AUDIO_EXT = (".flac", ".mp3")
 
 # Folders excluded from every automatic fix (see plan: unresolved items).
@@ -35,22 +65,22 @@ NUMERIC = {
 # --------------------------------------------------------------------------
 # iteration
 # --------------------------------------------------------------------------
-def iter_audio(root: Path = ROOT):
-    for p in sorted(root.rglob("*")):
+def iter_audio(root: Path | None = ROOT):
+    for p in sorted(resolve_root(root).rglob("*")):
         if p.suffix.lower() in AUDIO_EXT:
             yield p
 
 
-def rel_parts(path: Path, root: Path = ROOT) -> tuple[str, ...]:
-    return path.relative_to(root).parts
+def rel_parts(path: Path, root: Path | None = ROOT) -> tuple[str, ...]:
+    return path.relative_to(resolve_root(root)).parts
 
 
-def is_held(path: Path, root: Path = ROOT) -> bool:
+def is_held(path: Path, root: Path | None = ROOT) -> bool:
     parts = rel_parts(path, root)
     return any(parts[: len(pref)] == pref for pref in HOLD_PREFIXES)
 
 
-def folder_artist(path: Path, root: Path = ROOT) -> str:
+def folder_artist(path: Path, root: Path | None = ROOT) -> str:
     """Top-level directory name, used as the series / fallback artist."""
     return rel_parts(path, root)[0]
 

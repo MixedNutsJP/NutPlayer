@@ -222,11 +222,11 @@ class RootViewModelTest {
     fun `未設定の端末に server つきが届いたら確認を出す`() = runTest {
         val settings = unconfigured()
         val model = viewModel(settings = settings)
-        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        receiver.offer(link("abc123", "https://music.example.invalid"))
         advanceUntilIdle()
 
         assertEquals(
-            HandoffStatus.ConfirmingServer("<公開ドメイン>"),
+            HandoffStatus.ConfirmingServer("music.example.invalid"),
             model.handoff.value,
         )
         // **確認前に交換も保存もしない。**
@@ -238,13 +238,13 @@ class RootViewModelTest {
     fun `接続を承諾したら保存してから交換する`() = runTest {
         val settings = unconfigured()
         val model = viewModel(settings = settings)
-        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        receiver.offer(link("abc123", "https://music.example.invalid"))
         advanceUntilIdle()
 
         model.onServerConfirmed()
         advanceUntilIdle()
 
-        assertEquals(listOf("https://<公開ドメイン>"), settings.savedServerUrls)
+        assertEquals(listOf("https://music.example.invalid"), settings.savedServerUrls)
         assertEquals(listOf("abc123"), auth.exchangedCodes)
         assertEquals(HandoffStatus.Succeeded, model.handoff.value)
     }
@@ -253,7 +253,7 @@ class RootViewModelTest {
     fun `やめたら保存も交換もしない`() = runTest {
         val settings = unconfigured()
         val model = viewModel(settings = settings)
-        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        receiver.offer(link("abc123", "https://music.example.invalid"))
         advanceUntilIdle()
 
         model.onServerRejected()
@@ -269,7 +269,7 @@ class RootViewModelTest {
     fun `やめた後に承諾しても何も起きない`() = runTest {
         val settings = unconfigured()
         val model = viewModel(settings = settings)
-        receiver.offer(link("abc123", "https://<公開ドメイン>"))
+        receiver.offer(link("abc123", "https://music.example.invalid"))
         advanceUntilIdle()
 
         model.onServerRejected()

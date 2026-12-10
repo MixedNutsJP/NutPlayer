@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import com.mixednuts.nutplayer.desktop.data.DirectoryChooser
+import com.mixednuts.nutplayer.about.LicenseNotice
+import com.mixednuts.nutplayer.desktop.update.InstalledVersion
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,7 +119,73 @@ fun SettingsPane(
 
             AccountSection(presenter)
         }
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        Spacer(Modifier.height(24.dp))
+
+        AboutSection()
     }
+}
+
+/**
+ * このアプリについて（docs/adr/0074 決定8）。
+ *
+ * **版の表示がこれまで無かった。** 不具合の連絡をもらったときに
+ * 「どの版か」を利用者に確かめてもらう場所が要る（Android 版には前からある）。
+ *
+ * ライセンスは [LicenseNotice] が持つ。**Android 版と同じものを出す。**
+ * 片方だけ直すと食い違うので、文言は `shared` に1つだけ置いてある。
+ *
+ * **一番下に置く。** 読むのは困ったときだけで、普段の操作には要らない。
+ */
+@Composable
+private fun AboutSection() {
+    SectionTitle("このアプリについて")
+
+    /*
+     * **版は [InstalledVersion] から取る。** 情報源は
+     * `build.gradle.kts` の `desktopAppVersion` 一つ（docs/09-release.md §5）。
+     * 開発ツリーから起動したときも同じ値が入る。
+     *
+     * 読めないことがある（`-Dnutplayer.version` が渡っていないとき）。
+     * **「不明」と出す。** 0.0.0 と埋めると、それが版だと読まれる。
+     */
+    val version = InstalledVersion.current?.name ?: "不明"
+
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = "NutPlayer $version",
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+        text = "${LicenseNotice.COPYRIGHT} — ${LicenseNotice.APP_LICENSE}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Spacer(Modifier.height(16.dp))
+    Text(
+        text = LicenseNotice.LEAD,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    // 同梱の Java 実行環境は**最後に、一覧とは分けて出す**。
+    // ライセンスが GPL 系で性質が違い、Windows だけに入るもの。
+    (LicenseNotice.works + LicenseNotice.bundledRuntime).forEach { work ->
+        Text(
+            text = "${work.name} — ${work.license}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Hint(LicenseNotice.WHERE_TO_READ_WINDOWS)
 }
 
 /**

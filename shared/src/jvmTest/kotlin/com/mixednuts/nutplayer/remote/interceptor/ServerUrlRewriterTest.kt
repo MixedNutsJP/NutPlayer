@@ -16,10 +16,10 @@ class ServerUrlRewriterTest {
     @Test
     fun `仮ベースへのリクエストを設定先へ移す`() {
         assertEquals(
-            "https://<公開ドメイン>/api/v1/sync?limit=1000",
+            "https://music.example.invalid/api/v1/sync?limit=1000",
             rewrittenUrl(
                 "http://localhost/api/v1/sync?limit=1000",
-                "https://<公開ドメイン>",
+                "https://music.example.invalid",
             ),
         )
     }
@@ -27,8 +27,8 @@ class ServerUrlRewriterTest {
     @Test
     fun `末尾スラッシュがあってもパスが二重にならない`() {
         assertEquals(
-            "https://<公開ドメイン>/api/v1/auth/me",
-            rewrittenUrl("http://localhost/api/v1/auth/me", "https://<公開ドメイン>/"),
+            "https://music.example.invalid/api/v1/auth/me",
+            rewrittenUrl("http://localhost/api/v1/auth/me", "https://music.example.invalid/"),
         )
     }
 
@@ -43,18 +43,18 @@ class ServerUrlRewriterTest {
     @Test
     fun `ポート指定を引き継ぐ`() {
         assertEquals(
-            "http://<LAN のサーバ>:8080/api/v1/sync",
-            rewrittenUrl("http://localhost/api/v1/sync", "http://<LAN のサーバ>:8080"),
+            "http://192.168.0.2:8080/api/v1/sync",
+            rewrittenUrl("http://localhost/api/v1/sync", "http://192.168.0.2:8080"),
         )
     }
 
     @Test
     fun `クエリ文字列を保つ`() {
         assertEquals(
-            "https://<公開ドメイン>/api/v1/cover/abc?size=512",
+            "https://music.example.invalid/api/v1/cover/abc?size=512",
             rewrittenUrl(
                 "http://localhost/api/v1/cover/abc?size=512",
-                "https://<公開ドメイン>",
+                "https://music.example.invalid",
             ),
         )
     }
@@ -71,6 +71,6 @@ class ServerUrlRewriterTest {
         val original = requestTo("http://localhost/api/v1/sync")
 
         // スキームが無い。ここで例外を投げると全リクエストが落ちるため、素通しにする。
-        assertEquals(original.url, rewriter.rewrite(original, "<公開ドメイン>").url)
+        assertEquals(original.url, rewriter.rewrite(original, "music.example.invalid").url)
     }
 }

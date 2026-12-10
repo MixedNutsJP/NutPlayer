@@ -15,10 +15,10 @@ class HandoffServerUrlTest {
 
     @Test
     fun `https のホストを通す`() {
-        val url = HandoffServerUrl.of("https://<公開ドメイン>")
+        val url = HandoffServerUrl.of("https://music.example.invalid")
 
-        assertEquals("https://<公開ドメイン>", url?.value)
-        assertEquals("<公開ドメイン>", url?.host)
+        assertEquals("https://music.example.invalid", url?.value)
+        assertEquals("music.example.invalid", url?.host)
     }
 
     @Test
@@ -57,7 +57,7 @@ class HandoffServerUrlTest {
      */
     @Test
     fun `資格情報つきを弾く`() {
-        assertNull(HandoffServerUrl.of("https://<公開ドメイン>@evil.example"))
+        assertNull(HandoffServerUrl.of("https://music.example.invalid@evil.example"))
         assertNull(HandoffServerUrl.of("https://user:pass@evil.example"))
     }
 
