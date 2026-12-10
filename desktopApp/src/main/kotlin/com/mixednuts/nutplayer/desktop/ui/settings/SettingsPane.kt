@@ -101,7 +101,7 @@ fun SettingsPane(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Hint("変更するとその場で反映されます。")
+        Hint("変更は即時反映されます。")
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -162,7 +162,7 @@ private fun SourceSection(state: SettingsUiState, presenter: SettingsPresenter) 
         },
     )
     Spacer(Modifier.height(4.dp))
-    Hint("置き場を変えると取り込み直します。**プレイリストの曲は引き当て直せません**（id が変わるため）。")
+    Hint("置き場を変えると取り込み直します。**プレイリストの曲は引き当て直せません**。")
 }
 
 @Composable
@@ -274,7 +274,7 @@ private fun LibrarySection(state: SettingsUiState, presenter: SettingsPresenter)
     Hint("サーバに曲を足したときは、ここで取り込み直します。")
     Spacer(Modifier.height(12.dp))
     ActionButton(
-        label = if (running) "取り込んでいます…" else "いま同期する",
+        label = if (running) "取り込んでいます…" else "手動同期",
         enabled = !running,
         onClick = presenter::syncLibrary,
     )

@@ -8,6 +8,7 @@ import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
 import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.PlaybackMode
 import com.mixednuts.nutplayer.domain.playback.PlaybackOrder
@@ -21,6 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 
 /**
@@ -47,6 +49,13 @@ class DesktopPlayer(
     initialVolume: PlaybackVolume = PlaybackVolume.Full,
     initialOutput: OutputSettings = OutputSettings.Default,
     initialEffects: EffectSettings = EffectSettings.Default,
+    /**
+     * 壊れていた曲の置き場を捨てる（docs/adr/0073 決定2）。
+     *
+     * **再生エンジンは置き場を知らない。** 捨てる手は外から渡す
+     * （`AudioSourceFactory` と同じ考え方）。消せたかを返す。
+     */
+    private val discardCache: (TrackId) -> Boolean = { false },
 ) : PlaybackController, VolumeControl, OutputControl, EffectControl, AutoCloseable {
 
     private val commands = LinkedBlockingQueue<PlayerCommand>()
@@ -76,6 +85,24 @@ class DesktopPlayer(
 
     private val _outputSettings = MutableStateFlow(initialOutput)
     override val outputSettings: StateFlow<OutputSettings> = _outputSettings.asStateFlow()
+
+    /**
+     * 再生まわりの知らせ（docs/adr/0073 決定3）。
+     *
+     * **出力の失敗（[outputError]）とは別物。** あちらは機器が開けなかったとき、
+     * こちらは音源が読めなかったとき。混ぜると、どちらの話か分からなくなる。
+     */
+    private val _playbackNotice = MutableStateFlow<String?>(null)
+
+    val playbackNotice: StateFlow<String?> = _playbackNotice.asStateFlow()
+
+    /**
+     * 一度だけ落とし直した曲（docs/adr/0073 決定2）。
+     *
+     * **同じ曲で何度も落とし直さない。** 落とし直しても駄目なら、
+     * 原因はキャッシュではない（サーバか音源そのもの）。
+     */
+    private val refetched = AtomicReference<TrackId?>(null)
 
     private val _outputStatus = MutableStateFlow<OutputStatus?>(null)
     override val outputStatus: StateFlow<OutputStatus?> = _outputStatus.asStateFlow()
@@ -847,8 +874,53 @@ class DesktopPlayer(
         }
     }
 
-    /** 1曲流し終えたときの遷移。モードによって次が変わる（docs/adr/0019）。 */
-    private fun onSourceFinished(engine: Engine): Engine = when (_mode.value.repeat) {
+    /**
+     * 1曲流し終えたときの遷移。モードによって次が変わる（docs/adr/0019）。
+     *
+     * **診断（2026-12-11・一時的）**。「効果を触ると次の曲へ飛ぶ」という報告の切り分け用。
+     * 本当に音源を読み切ったのか、途中で読めなくなったのかをここで分ける。
+     * 原因が分かったら消す。
+     */
+    private fun onSourceFinished(engine: Engine): Engine {
+        val track = engine.track
+        val played = (engine.output?.framesPlayed ?: 0L) - engine.baseFrames
+        val expected = engine.source?.totalFrames ?: 0L
+
+        // **「読めなくなった」と「鳴り終わった」を区別する**（docs/adr/0073 決定1）。
+        val tooShort = track != null && expected > 0L && played < expected * READ_SHORT_RATIO
+        if (!tooShort) {
+            _playbackNotice.value = null
+            return advanceAfterFinish(engine)
+        }
+
+        println(
+            "[cache] ${track!!.id.value}: $played / $expected フレームで尽きた" +
+                "（${(played * 100 / expected)}%）",
+        )
+
+        // **2度目は落とし直さない**（docs/adr/0073 決定2）。
+        if (refetched.get() == track.id) {
+            println("[cache] ${track.id.value}: 落とし直しても直らなかった")
+            _playbackNotice.value = "音源を読み取れませんでした。取り直しても直りません。"
+            return advanceAfterFinish(engine)
+        }
+
+        refetched.set(track.id)
+        _playbackNotice.value = "音源を読み取れませんでした。取り直しています。"
+
+        /*
+         * **先に音源を閉じてから捨てる。** Windows は開いたままのファイルを
+         * 消せないので、閉じる前に捨てると消えないまま同じものを読み直す。
+         */
+        val released = releaseSource(engine)
+        val discarded = discardCache(track.id)
+        println("[cache] ${track.id.value}: 置き場を捨てた=$discarded。落とし直す")
+
+        // 同じ並び位置へ入り直す。揃ったものが無いので落としながら鳴らす経路になる。
+        return moveTo(released, released.orderIndex, wrap = false)
+    }
+
+    private fun advanceAfterFinish(engine: Engine): Engine = when (_mode.value.repeat) {
         RepeatMode.ONE -> {
             engine.output?.flush()
             engine.source?.seekToFrame(0L)
@@ -937,6 +1009,16 @@ class DesktopPlayer(
     }
 
     private companion object {
+
+        /**
+         * ここを下回って尽きたら「読めなくなった」とみなす（docs/adr/0073 決定1）。
+         *
+         * **緩くする。** 曲の長さは秒単位で、末尾の無音の扱いもエンコーダ次第。
+         * 「ほぼ鳴った」を異常と呼ばない方を優先する。
+         * 実際に踏んだ例は 1.7% だったので、半分でも十分に捕まる。
+         */
+        const val READ_SHORT_RATIO = 0.5
+
 
         /** 停止中に要求を待つ間隔。 */
         const val PARK_MS = 10L

@@ -217,7 +217,12 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         initialOutput = settings.outputSettings,
         // 効果も引き継ぐ（docs/adr/0051）。
         initialEffects = settings.effects,
+        // 壊れていた曲を捨てて落とし直す（docs/adr/0073 決定2）。
+        discardCache = audioCache::discard,
     )
+
+    /** 音源が読めなかったときの知らせ（docs/adr/0073 決定3）。 */
+    val playbackNotice get() = player.playbackNotice
 
     val controller: PlaybackController get() = player
 

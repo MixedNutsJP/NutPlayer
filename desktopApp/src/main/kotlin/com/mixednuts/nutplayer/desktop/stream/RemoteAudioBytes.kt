@@ -102,14 +102,33 @@ class RemoteAudioBytes private constructor(
     }
 
     /**
-     * [position] から読める分が出るまで待つ。返すのは読める長さ（最大 [wanted]）。
-     * 待ち切れなければ 0。
+     * [position] から [wanted] バイト**すべて**揃うまで待つ。待ち切れなければ 0。
+     *
+     * ## 足りないぶんを返してはいけない
+     *
+     * **miniaudio の VFS は「要求より少ない＝終端」と解釈する**
+     * （`native/nutaudio.c` の `nut_stream_on_read`）。
+     *
+     * ```c
+     * *pBytesRead = (size_t)read;
+     * return (read == 0) ? MA_AT_END : MA_SUCCESS;
+     * ```
+     *
+     * 短く返すと、**落とし手が一瞬追いつかなかっただけで
+     * デコーダが曲の終わりと判断し、次の曲へ飛ぶ。**
+     * 読み出し側は失敗していないので、どこにも異常が出ない。
+     *
+     * 2026-12-11 に実際に踏んだ。ADR-0069 でキャッシュを捨てた結果、
+     * 全曲が落としながらの再生になって露見した
+     * （それまでは揃った曲をファイルとして直接開いていた）。
+     *
+     * [wanted] は呼び出し側で**残り長さに丸めてある**ので、
+     * 本当の終端では「残り全部」を待つことになり、止まらない。
      */
     private tailrec fun awaitAvailable(position: Long, wanted: Int, waitedMs: Long = 0L): Int {
         if (closed.get()) return 0
 
-        val available = cache.availableFrom(position)
-        if (available > 0L) return minOf(available, wanted.toLong()).toInt()
+        if (cache.availableFrom(position) >= wanted) return wanted
 
         if (waitedMs >= MAX_WAIT_MS) return 0
         if (needsRedirect(position)) redirect.set(position)

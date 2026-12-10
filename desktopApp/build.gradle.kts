@@ -498,6 +498,24 @@ tasks.register<JavaExec>("probePlaylist") {
 }
 
 /**
+ * 保存されている暗号文が正しく復号できるかを実ファイルで確かめる（2026-12-11 の追跡）。
+ *
+ *   ./gradlew :desktopApp:probeCacheDump -Ptrack=1576
+ *
+ * **音も通信も無い。** 置き場のファイルを読んで復号するだけ。
+ */
+tasks.register<JavaExec>("probeCacheDump") {
+    group = "verification"
+    description = "暗号化した音声キャッシュが復号できるかを確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.stream.CacheDumpProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+    systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
+    (findProperty("track") as String?)?.let { args(it) }
+}
+
+/**
  * つまみの深さに対して各段がどれだけ効くかを測る（docs/adr/0072）。
  *
  *   ./gradlew :desktopApp:probeEffectSweep

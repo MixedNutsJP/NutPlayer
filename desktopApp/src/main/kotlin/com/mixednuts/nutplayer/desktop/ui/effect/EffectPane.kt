@@ -77,7 +77,7 @@ fun EffectPane(
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("VEFX", "8種類が同時に掛かります。0 の段は掛かりません")
+        SectionTitle("VEFX")
         VefxRackRow(settings = settings, presenter = presenter, onSettled = onSettled)
 
         Spacer(Modifier.height(12.dp))
@@ -87,7 +87,7 @@ fun EffectPane(
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Spacer(Modifier.height(24.dp))
 
-        SectionTitle("イコライザ", "中央が 0 dB。上下に ±${GainDb.MAX_ABS_DB.toInt()} dB")
+        SectionTitle("イコライザ")
         EqualizerBand.entries.forEach { band ->
             val decibels = band.decibelsOf(settings.equalizer)
             LabeledSlider(
@@ -104,7 +104,7 @@ fun EffectPane(
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Spacer(Modifier.height(24.dp))
 
-        SectionTitle("フィルタ", "左でローパス、右でハイパス。中央は素通し")
+        SectionTitle("フィルタ", "中央でバイパス")
         LabeledSlider(
             label = "LOW ← → HIGH",
             value = settings.filter.value,
@@ -256,12 +256,12 @@ private fun BypassRow(
 
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip(
-            label = "素通し（EQ も止める）",
+            label = "すべて初期値",
             selected = bypassed,
             onClick = { presenter.setBypass(!bypassed); onSettled() },
         )
         Chip(
-            label = "VEFX を全部 0",
+            label = "VEFX をすべて初期値",
             selected = !bypassed && settings.vefx.rack.isSilent,
             onClick = { presenter.clearVefx(); onSettled() },
         )
@@ -340,7 +340,7 @@ private fun LabeledSlider(
 }
 
 @Composable
-private fun SectionTitle(title: String, hint: String) {
+private fun SectionTitle(title: String, hint: String = "") {
     Row(verticalAlignment = Alignment.Bottom) {
         Text(
             text = title,
@@ -348,12 +348,15 @@ private fun SectionTitle(title: String, hint: String) {
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 10.dp),
-        )
+        // 添え書きが無ければ出さない。空の `Text` を置くと余白だけ残る。
+        if (hint.isNotBlank()) {
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+        }
     }
 }
 

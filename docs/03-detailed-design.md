@@ -152,6 +152,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── CachedAudioBytes           揃ったキャッシュを復号しながら読む（ADR-0069 決定4）
 │   ├── CacheCipher                AES-256-CTR。nonce は先頭16バイト（ADR-0069 決定2・3）
 │   └── AudioCache                 置き場と上限。**使っている曲を押さえる**（ADR-0045）
+│                                   `discard(id)` で1曲だけ捨てる（ADR-0073 決定2）
 ├── data/
 │   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
 │   ├── DataProtection             DPAPI を FFM で呼ぶ（ADR-0069 決定1）
@@ -1035,6 +1036,33 @@ class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, privat
 保存形式の前方互換規則（**未知の `vefx` は `OFF` に落とし、EQ / Filter / Volume は保持する**）は
 [05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
 旧版に戻したときに EQ 設定まで消えないようにするため。
+
+#### 壊れたキャッシュに気づいて落とし直す（→ [ADR-0073](adr/0073-detect-a-bad-audio-cache-and-refetch.md)）
+
+デコーダが途中で尽きるのと、曲が鳴り終わるのは、`AudioPump` から見ると
+**どちらも `Step.EndOfSource`。** 区別しないと、中身の壊れたキャッシュを掴んだ曲が
+**黙って次へ飛ぶ**（2026-12-11 に実際に起きた）。
+
+`DesktopPlayer.onSourceFinished` で**鳴らせた長さを期待と比べる。**
+
+```
+鳴らせたフレーム < 期待フレーム × READ_SHORT_RATIO（= 0.5）  → 異常
+```
+
+| 判定 | すること |
+|---|---|
+| 期待どおり鳴った | 次の曲へ（従来どおり）。知らせを消す |
+| 短すぎた。**初回** | 音源を閉じ → `AudioCache.discard(id)` → **同じ並び位置へ入り直す** |
+| 短すぎた。**2度目** | 落とし直しても直らないので次の曲へ。画面に残す |
+
+**閉じる順番を守る。** Windows は開いたままのファイルを消せないので、
+`releaseSource` を通してから `discard` を呼ぶ。逆だと消えず、同じものを読み直す。
+
+落とし直した曲は `AtomicReference<TrackId?>` に1件だけ覚える。
+**同じ曲で何度も通信しない**（ADR-0073 決定2）。
+
+知らせは `playbackNotice` で流す。**`outputStatus` の失敗とは別の口**
+（あちらは機器が開けなかったとき）。`LibraryScreen` が同期失敗の行と並べて出す。
 
 #### Windows 側の秘匿値（→ [ADR-0069](adr/0069-encrypt-what-the-app-leaves-on-the-device.md)）
 

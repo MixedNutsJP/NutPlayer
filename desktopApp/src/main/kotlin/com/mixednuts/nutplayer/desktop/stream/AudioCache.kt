@@ -83,6 +83,23 @@ class AudioCache(
     /** 落としかけの置き場。 */
     fun partialFileOf(id: TrackId): Path = Path.of("${completeFileOf(id)}$PARTIAL_SUFFIX")
 
+    /**
+     * **その1曲だけを捨てる**（docs/adr/0073 決定2）。
+     *
+     * 中身が壊れていたときに落とし直すために使う。
+     * 落としかけ（`.part`）も一緒に捨てる。**半端なものを残さない。**
+     *
+     * **開いたままでは消せない**（Windows）。呼ぶ側が先に閉じること。
+     * 消せたかを返すので、消せなければ落とし直しても同じものを読む。
+     */
+    fun discard(id: TrackId): Boolean {
+        val complete = completeFileOf(id)
+        val partial = partialFileOf(id)
+        val removed = runCatching { Files.deleteIfExists(complete) }.getOrDefault(false)
+        runCatching { Files.deleteIfExists(partial) }
+        return removed
+    }
+
     /** 使った印を押す。捨てる順を決める基準。 */
     fun touch(path: Path) {
         runCatching { Files.setLastModifiedTime(path, FileTime.fromMillis(System.currentTimeMillis())) }

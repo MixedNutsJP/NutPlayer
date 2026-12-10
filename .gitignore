@@ -4,6 +4,8 @@
 .gradle/
 .kotlin/
 build/
+# Eclipse / IDE が吐く出力。**生成物なのでコミットしない**
+bin/
 captures/
 local.properties
 .externalNativeBuild/

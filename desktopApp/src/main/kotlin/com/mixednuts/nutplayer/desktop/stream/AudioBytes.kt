@@ -29,9 +29,26 @@ interface AudioBytes : AutoCloseable {
     val totalBytes: Long
 
     /**
-     * [buffer] へ最大 [bytesToRead] バイト読む。読めた数を返す。0 は終端、負は異常。
+     * [buffer] へ [bytesToRead] バイト読む。読めた数を返す。0 は終端、負は異常。
      *
      * **C から呼び戻される。例外を投げ返さない。**
+     *
+     * ## 要求より少なく返してよいのは、本当の終端だけ
+     *
+     * **miniaudio の VFS は「要求より少ない＝終端」と解釈する**
+     * （`native/nutaudio.c` の `nut_stream_on_read`）。
+     *
+     * ```c
+     * *pBytesRead = (size_t)read;
+     * return (read == 0) ? MA_AT_END : MA_SUCCESS;
+     * ```
+     *
+     * **まだ手元に無いだけ、という理由で短く返してはいけない。**
+     * デコーダが曲の終わりと判断して次の曲へ飛ぶ。
+     * しかも読み出し側は失敗していないので、**どこにも異常が出ない。**
+     *
+     * 2026-12-11 に [RemoteAudioBytes] で実際に踏んだ。
+     * 落とし手が追いつくまで待つこと。待ち切れないなら負を返す（異常として扱われる）。
      */
     fun read(buffer: MemorySegment, bytesToRead: Int): Int
 

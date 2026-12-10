@@ -78,7 +78,6 @@ fun AudioEffectScreen(
 
             HorizontalDivider()
             SectionTitle("VEFX")
-            Caption("8種類が同時に掛かります。0 の段は掛かりません")
 
             /*
              * **1種類1行の横スライダーにする**（docs/adr/0071 決定8 の宿題への答え）。
@@ -188,12 +187,12 @@ private fun VefxModeChips(
         FilterChip(
             selected = isBypassed,
             onClick = onToggleBypass,
-            label = { Text("素通し（EQ も止める）") },
+            label = { Text("すべて初期値") },
         )
         FilterChip(
             selected = !isBypassed && isSilent,
             onClick = onClear,
-            label = { Text("VEFX を全部 0") },
+            label = { Text("VEFX をすべて初期値") },
         )
     }
 }

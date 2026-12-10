@@ -85,7 +85,25 @@ fun ValueReadout(
     var editing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
+    /**
+     * 一度でも焦点が当たったか。
+     *
+     * **これが無いと入力欄が開いた瞬間に閉じる。**
+     * `BasicTextField` は最初の composition で `isFocused = false` を1回流すので、
+     * 「焦点が外れたら取り消す」をそのまま書くと、
+     * [FocusRequester.requestFocus] が走る前に自分で閉じてしまう。
+     */
+    var hasFocused by remember { mutableStateOf(false) }
+
     val focusRequester = remember { FocusRequester() }
+
+    // 入力欄になった瞬間に焦点を当てる。**開くたびに1回**（`Unit` だと2度目が走らない）。
+    androidx.compose.runtime.LaunchedEffect(editing) {
+        if (editing) {
+            hasFocused = false
+            focusRequester.requestFocus()
+        }
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (editing) {
@@ -114,8 +132,16 @@ fun ValueReadout(
                     /*
                      * **焦点が外れたら取り消す。** 確定にすると、
                      * 打ちかけで別の場所を触っただけで値が変わる。
+                     *
+                     * **一度当たってから**でないと見ない（[hasFocused]）。
                      */
-                    .onFocusChanged { if (!it.isFocused) editing = false }
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            hasFocused = true
+                        } else if (hasFocused) {
+                            editing = false
+                        }
+                    }
                     .onPreviewKeyEvent { event ->
                         when {
                             event.type != KeyEventType.KeyDown -> false
@@ -138,8 +164,6 @@ fun ValueReadout(
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
 
-            // 入力欄になった瞬間に焦点を当てる。クリックし直させない。
-            androidx.compose.runtime.LaunchedEffect(Unit) { focusRequester.requestFocus() }
         } else {
             Text(
                 text = format(value),

@@ -98,6 +98,8 @@ fun LibraryScreen(
     savedQueuePane: QueuePaneSettings,
     onQueuePaneSettled: (QueuePaneSettings) -> Unit,
     syncNotice: String? = null,
+    /** 音源が読めなかったときの知らせ（docs/adr/0073 決定3）。 */
+    playbackNotice: kotlinx.coroutines.flow.StateFlow<String?>? = null,
 ) {
     val state by presenter.uiState.collectAsState()
 
@@ -120,6 +122,23 @@ fun LibraryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // 同期が失敗していても一覧は出す。**理由を黙って隠さない**（docs/adr/0042）。
             syncNotice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+
+            /*
+             * 音源が読めなかったときの知らせ（docs/adr/0073 決定3）。
+             *
+             * **曲が黙って飛ぶのをやめる。** 落とし直して鳴ったなら
+             * それ以上は言わないので、出たままにはならない。
+             */
+            val readNotice by (playbackNotice ?: kotlinx.coroutines.flow.MutableStateFlow(null))
+                .collectAsState()
+            readNotice?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
