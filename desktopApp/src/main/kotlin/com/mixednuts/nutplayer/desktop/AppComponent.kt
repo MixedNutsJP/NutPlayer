@@ -32,7 +32,6 @@ import com.mixednuts.nutplayer.domain.usecase.ExportPlaylistUseCase
 import com.mixednuts.nutplayer.domain.usecase.ImportPlaylistUseCase
 import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayPlaylistUseCase
-import com.mixednuts.nutplayer.desktop.update.DesktopAppUpdateRepository
 import com.mixednuts.nutplayer.desktop.update.InstallerDownload
 import com.mixednuts.nutplayer.desktop.update.InstallerLauncher
 import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
@@ -45,6 +44,8 @@ import com.mixednuts.nutplayer.desktop.ui.root.RootPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
 import com.mixednuts.nutplayer.domain.library.LibrarySource
+import com.mixednuts.nutplayer.domain.model.AppPlatform
+import com.mixednuts.nutplayer.update.GitHubAppUpdateRepository
 import com.mixednuts.nutplayer.local.LocalLibraryRepository
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.QueueStarter
@@ -63,6 +64,9 @@ import com.mixednuts.nutplayer.remote.mapper.UserDtoMapper
 import com.mixednuts.nutplayer.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.repository.ServerLibraryRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.nio.file.Path
 import kotlin.random.Random
 
@@ -358,22 +362,43 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
     )
 
     /**
-     * 更新（docs/adr/0054）。
+     * 更新（docs/adr/0054、経路は docs/adr/0075 決定5）。
      *
      * **アプリを終わらせる手は外から渡す。** ここで `exitProcess` を呼ぶと
      * 再生中のデバイスを閉じずに落ちる。`Main` が窓を畳む経路へ繋ぐ。
+     *
+     * **素のクライアントを差す**（`network.updateClient`）。
+     * 認証付きを渡すと NutStream のトークンが GitHub へ飛ぶ（docs/adr/0075 決定6）。
      */
     fun updatePresenter(quit: () -> Unit): UpdatePresenter = UpdatePresenter(
-        repository = DesktopAppUpdateRepository(network.api, network.errorMapper),
+        repository = GitHubAppUpdateRepository(
+            api = network.gitHubReleaseApi,
+            platform = AppPlatform.WINDOWS,
+            fetchText = { url -> fetchUpdateText(url) },
+        ),
         download = InstallerDownload(
-            client = network.streamingClient,
-            // **保存済みの値を都度読む。** 接続先は設定画面から変えられる。
-            serverBaseUrl = { settings.settings.value.serverBaseUrl },
+            client = network.updateClient,
             directory = DesktopStorage.directory.resolve(UPDATE_DIRECTORY),
         ),
         launcher = InstallerLauncher(quit),
         scope = scope,
     )
+
+    /**
+     * `SHA256SUMS` を読む（docs/adr/0075 決定8）。
+     *
+     * **取れなくても更新は進める。** 上げ忘れた版で誰も更新できなくなるより、
+     * 照合を省くほうがまだよい（大きさの確認は残る）。
+     */
+    private suspend fun fetchUpdateText(url: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder().url(url).build()
+                network.updateClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) response.body?.string() else null
+                }
+            }.getOrNull()
+        }
 
     /** 再生の起点。**アルバムからもフォルダからも同じものを通す**（docs/adr/0047）。 */
     private val queueStarter = QueueStarter(controller, Random.Default)

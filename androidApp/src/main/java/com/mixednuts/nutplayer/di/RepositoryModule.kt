@@ -1,6 +1,6 @@
 package com.mixednuts.nutplayer.di
 
-import com.mixednuts.nutplayer.data.repository.AppUpdateRepositoryImpl
+import com.mixednuts.nutplayer.data.repository.AndroidAppUpdateRepository
 import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
@@ -67,10 +67,11 @@ abstract class RepositoryModule {
         impl: PlaybackModeRepositoryImpl,
     ): PlaybackModeRepository
 
+    /** 更新は GitHub Releases から取る（docs/adr/0075 決定5）。 */
     @Binds
     @Singleton
     abstract fun bindAppUpdateRepository(
-        impl: AppUpdateRepositoryImpl,
+        impl: AndroidAppUpdateRepository,
     ): AppUpdateRepository
 
     @Binds

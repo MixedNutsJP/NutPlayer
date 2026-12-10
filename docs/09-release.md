@@ -510,34 +510,58 @@ FFM とリフレクションで名前を引いている箇所が多く、あの�
 
 **アプリが起動していると止まる。** `nutaudio.dll` は起動中に置き換えられない。
 
-### サーバの置き場へ写す
+### GitHub Releases へ上げる
+
+**配布物と自動更新は Releases に一本化してある**
+（→ [ADR-0075](adr/0075-ship-from-github-and-keep-the-decision-record-local.md) 決定5）。
+自前サーバへの publish はもう使わない。
 
 ```powershell
-powershell scripts/publish-to-server.ps1 -Windows
-powershell scripts/publish-to-server.ps1 -Android
-powershell scripts/publish-to-server.ps1 -Windows -Android
+# タグと資産の名前は仕様（ADR-0075 決定7）。書式を外すと更新が届かない
+gh release create v1.7.2 `
+    desktopApp\build\installer\NutPlayer_v1.7.2_setup.exe `
+    androidApp\build\outputs\apk\release\NutPlayer_v1.7.2.apk `
+    SHA256SUMS `
+    --title "v1.7.2" --notes "直した点"
 ```
 
-置き場は `$env:NUTPLAYER_PUBLISH_ROOT/{Windows,Android}`。
-**実パスは書かない**（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定4）。環境変数で渡す。
-版は build ファイルから読むので、**名前を手で打つ経路が無い。**
+| | 書式 | 外すと |
+|---|---|---|
+| タグ | `v<x.y.z>` | **版が読めず、更新が届かない**（`ReleaseAssets.versionOf` が null を返す） |
+| Windows | `NutPlayer_v<x.y.z>_setup.exe` | Windows 版に更新が届かない |
+| Android | `NutPlayer_v<x.y.z>.apk` | Android 版に更新が届かない |
+| 照合値 | `SHA256SUMS` | **照合されなくなる**（大きさの確認だけ残る） |
 
-| する | しない |
-|---|---|
-| sha256 を送る前と後で突き合わせる | **publish はしない**（利用者の操作） |
-| `.part` で送り、通ってから改名する | 同じ版の差し替え（`-Force` が要る） |
-| 既に同じものがあれば何もしない | debug の APK を置く |
+**各桁は 0〜99。** `AppVersion` が 100 進の位取りで `versionCode` を導くため。
 
-**中身が違う同じ版を黙って上書きしない。** 落とし済みの利用者は `sha256` で
-照合するので、バイトだけ変わると「壊れたファイル」として弾かれる
-（→ [ADR-0054](adr/0054-update-windows-from-the-server.md)）。
+**資産の名前はタグの版と揃えること。** `ReleaseAssets` は
+**版まで込みの名前で引く**ので、食い違うと「更新なし」になる
+（古い版の置き直しやデバッグ版を掴まないための作り）。
 
-**置いただけでは公開されない。** `/api/v1/app/latest` が拾うのは publish の後
-（→ [04 §7](04-api-design.md)）。
+#### `SHA256SUMS` を作る
 
-> **これは NutStream を触る唯一の script。** 「サーバは自分で操作しない」の例外として
-> 2026-08-13 に利用者が明示的に許可した。置き場へ写すだけで、設定にも DB にも触らない。
+```powershell
+Get-FileHash -Algorithm SHA256 <ファイル> |
+    ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) }
+```
 
+**上げ忘れても更新は止まらない**（ADR-0075 決定8）。
+止めると、忘れた版で誰も更新できなくなる。代わりに**照合が静かに省かれる**ので、
+インストーラは大きさだけを見て実行する。
+
+#### **下書きと事前公開は配られない**
+
+`ReleaseAssets` が `draft` と `prerelease` を見て落とす。
+**出来たものを確かめてから publish する**のに使える。
+
+#### **private のままでは更新が届かない**
+
+無認証の GitHub API は private リポジトリに 404 / 401 を返す。
+クライアントはそれを「更新なし」に畳むので、**赤字は出ないが更新も来ない。**
+公開してから確かめること。
+
+無認証のレート制限は **60回/時 / IP**。
+枯れても「更新なし」に畳むので、利用者には失敗として見えない。
 ### 手元で動かす（配布物ではない）
 
 ```powershell

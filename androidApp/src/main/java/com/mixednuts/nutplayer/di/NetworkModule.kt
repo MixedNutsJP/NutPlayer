@@ -7,6 +7,8 @@ import com.mixednuts.nutplayer.remote.api.NutPlayerApi
 import com.mixednuts.nutplayer.remote.authenticator.TokenAuthenticator
 import com.mixednuts.nutplayer.remote.interceptor.AuthInterceptor
 import com.mixednuts.nutplayer.remote.interceptor.ServerUrlInterceptor
+import com.mixednuts.nutplayer.update.GitHubReleaseApi
+import com.mixednuts.nutplayer.update.UpdateSource
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Binds
 import dagger.Module
@@ -58,6 +60,40 @@ object NetworkModule {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
+
+    /**
+     * **アプリの更新だけに使う、素のクライアント**（docs/adr/0075 決定6）。
+     *
+     * インターセプタを1つも載せない。
+     *
+     * | 載せると | 起きること |
+     * |---|---|
+     * | `AuthInterceptor` | **NutStream のトークンが GitHub へ飛ぶ** |
+     * | `ServerUrlInterceptor` | GitHub 宛が利用者のサーバへ書き換わる |
+     *
+     * **リダイレクトの追従は既定のまま残す。** 資産の URL は
+     * `objects.githubusercontent.com` へ 302 する。
+     */
+    @Provides
+    @Singleton
+    @ForUpdate
+    fun provideUpdateClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    /** GitHub Releases の読み取り（docs/adr/0075 決定5）。**宛先は固定。** */
+    @Provides
+    @Singleton
+    fun provideGitHubReleaseApi(
+        @ForUpdate client: OkHttpClient,
+        json: Json,
+    ): GitHubReleaseApi = Retrofit.Builder()
+        .baseUrl(UpdateSource.API_BASE_URL)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(GitHubReleaseApi::class.java)
 
     /**
      * 認証系のログはボディを出さない。パスワードとトークンが記録されるため

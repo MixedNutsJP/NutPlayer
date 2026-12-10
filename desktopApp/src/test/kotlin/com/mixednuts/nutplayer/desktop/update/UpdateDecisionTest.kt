@@ -68,6 +68,7 @@ class UpdateDecisionTest {
     private fun release(code: Int, name: String) = AppRelease(
         versionCode = code,
         versionName = name,
+        downloadUrl = "https://example.invalid/NutPlayer_v$name" + "_setup.exe",
         notes = null,
         sha256 = null,
         sizeBytes = null,

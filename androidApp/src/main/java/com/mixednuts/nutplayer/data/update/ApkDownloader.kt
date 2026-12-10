@@ -1,8 +1,7 @@
 package com.mixednuts.nutplayer.data.update
 
 import android.content.Context
-import com.mixednuts.nutplayer.data.preference.SettingsDataStore
-import com.mixednuts.nutplayer.di.Authenticated
+import com.mixednuts.nutplayer.di.ForUpdate
 import com.mixednuts.nutplayer.domain.model.AppRelease
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -17,16 +16,19 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 更新用 APK を落とす（docs/adr/0031）。
+ * 更新用 APK を落とす（docs/adr/0031、経路は docs/adr/0075 決定5）。
  *
- * **data 層と同じ認証付き OkHttpClient を使う。** `PlayerDataSourceFactory` と同じ理由で、
- * トークンの付与とリフレッシュをここで作り直さない。
+ * 取得元は **GitHub Releases の資産**。以前は接続先 + `/api/v1/app/download` を
+ * 組み立てていたが、**資産の URL はリリースごとに変わる**ので
+ * 応答が持ってきた [AppRelease.downloadUrl] を使う。
+ *
+ * **素のクライアントを使う**（docs/adr/0075 決定6）。認証付きだと
+ * NutStream のトークンが GitHub へ飛び、宛先も利用者のサーバへ書き換わる。
  */
 @Singleton
 class ApkDownloader @Inject constructor(
     @ApplicationContext private val context: Context,
-    @Authenticated private val okHttpClient: OkHttpClient,
-    private val settings: SettingsDataStore,
+    @ForUpdate private val okHttpClient: OkHttpClient,
 ) {
 
     /**
@@ -40,8 +42,7 @@ class ApkDownloader @Inject constructor(
         onProgress: (Float) -> Unit,
     ): AppResult<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val base = settings.readServerBaseUrl().trimEnd('/')
-            val request = Request.Builder().url("$base$DOWNLOAD_PATH").build()
+            val request = Request.Builder().url(release.downloadUrl).build()
 
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -99,7 +100,6 @@ class ApkDownloader @Inject constructor(
     }
 
     private companion object {
-        const val DOWNLOAD_PATH = "/api/v1/app/download"
         const val DIR_NAME = "update"
         const val FILE_NAME = "NutPlayer-update.apk"
         const val BUFFER_BYTES = 64 * 1024

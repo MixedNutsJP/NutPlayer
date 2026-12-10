@@ -12,8 +12,14 @@ import org.junit.Test
  */
 class AppReleaseTest {
 
-    private fun release(code: Int, name: String = "x") =
-        AppRelease(code, name, notes = null, sha256 = null, sizeBytes = null)
+    private fun release(code: Int, name: String = "x") = AppRelease(
+        versionCode = code,
+        versionName = name,
+        downloadUrl = "https://example.invalid/NutPlayer.apk",
+        notes = null,
+        sha256 = null,
+        sizeBytes = null,
+    )
 
     @Test
     fun `大きければ新しい`() {

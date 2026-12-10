@@ -11,6 +11,8 @@ import com.mixednuts.nutplayer.remote.authenticator.TokenAuthenticator
 import com.mixednuts.nutplayer.remote.interceptor.AuthInterceptor
 import com.mixednuts.nutplayer.remote.interceptor.ServerUrlInterceptor
 import com.mixednuts.nutplayer.remote.interceptor.ServerUrlRewriter
+import com.mixednuts.nutplayer.update.GitHubReleaseApi
+import com.mixednuts.nutplayer.update.UpdateSource
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -77,6 +79,35 @@ class DesktopNetwork(
 
     /** 音声とジャケットの取得に使う。Retrofit を通さず直接叩く。 */
     val streamingClient: OkHttpClient = authenticatedClient
+
+    /**
+     * **アプリの更新だけに使う、素のクライアント**（docs/adr/0075 決定6）。
+     *
+     * 更新は GitHub Releases を見るので、上の2つは**どちらも使えない。**
+     *
+     * | 載っていると | 起きること |
+     * |---|---|
+     * | [AuthInterceptor] | **NutStream のトークンが GitHub へ飛ぶ** |
+     * | [ServerUrlInterceptor] | GitHub 宛が利用者のサーバへ書き換わる |
+     * | [TokenAuthenticator] | 401 でトークンを更新しに行く（筋合いが無い） |
+     *
+     * **リダイレクトの追従は既定のまま残す。** 資産の URL は
+     * `objects.githubusercontent.com` へ 302 する。
+     *
+     * ログも載せない。**GitHub への通信は利用者のサーバと関係が無い。**
+     */
+    val updateClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    /** GitHub Releases の読み取り（docs/adr/0075 決定5）。**宛先は固定。** */
+    val gitHubReleaseApi: GitHubReleaseApi = Retrofit.Builder()
+        .baseUrl(UpdateSource.API_BASE_URL)
+        .client(updateClient)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(GitHubReleaseApi::class.java)
 
     private fun buildRetrofit(client: OkHttpClient): Retrofit = Retrofit.Builder()
         // 実際の宛先は ServerUrlInterceptor が毎リクエスト差し替える。

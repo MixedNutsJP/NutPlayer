@@ -18,10 +18,20 @@ import kotlin.io.path.fileSize
  * **照合に通らなければ実行しない。** インストーラは任意のコードを走らせるので、
  * 音源のキャッシュ（docs/adr/0043）より厳しく扱う。壊れたものを走らせるより、
  * 更新できないほうがまだよい。
+ *
+ * 取得元は **GitHub Releases の資産**（docs/adr/0075 決定5）。
+ * 以前は接続先 + `/api/v1/app/download` を組み立てていたが、
+ * **資産の URL はリリースごとに変わる**ので応答が持ってきた値を使う。
  */
 class InstallerDownload(
+    /**
+     * **素のクライアントを渡すこと**（docs/adr/0075 決定6）。
+     *
+     * `AuthInterceptor` が載っていると NutStream のトークンが GitHub へ飛び、
+     * `ServerUrlInterceptor` が載っていると宛先が利用者のサーバへ書き換わる。
+     * **リダイレクトの追従は要る**（資産 URL は 302 する）。
+     */
     private val client: OkHttpClient,
-    private val serverBaseUrl: () -> String,
     private val directory: Path,
 ) {
     /**
@@ -43,9 +53,7 @@ class InstallerDownload(
         val partial = directory.resolve("${target.fileName}.part")
         partial.deleteIfExists()
 
-        val request = Request.Builder()
-            .url(serverBaseUrl().trimEnd('/') + DOWNLOAD_PATH)
-            .build()
+        val request = Request.Builder().url(release.downloadUrl).build()
 
         val digest = MessageDigest.getInstance("SHA-256")
 
@@ -99,7 +107,7 @@ class InstallerDownload(
     /**
      * **大きさと sha256 の両方を見る。**
      *
-     * サーバが `sha256` を省くこともある（契約上は任意）。
+     * `sha256` は `SHA256SUMS` を上げ忘れると無い（docs/adr/0075 決定8）。
      * その場合でも大きさは見る。**何も確かめずに実行しない。**
      */
     private fun verify(file: Path, release: AppRelease, digest: MessageDigest): Boolean {
@@ -120,7 +128,6 @@ class InstallerDownload(
     }
 
     private companion object {
-        const val DOWNLOAD_PATH = "/api/v1/app/download?platform=windows"
         const val BUFFER_BYTES = 1 shl 16
     }
 }

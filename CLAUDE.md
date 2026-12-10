@@ -11,8 +11,8 @@ NutPlayer/
 ├ androidApp/    Android アプリ（data / playback / ui / di）
 ├ desktopApp/    Windows アプリ（Compose Desktop 1.7.3）。**実サーバに繋ぎ、実動**
 ├ native/        nutaudio（miniaudio 0.11.21 同梱）。`native/build.ps1` で DLL を作る
-├ docs/          設計文書。仕様の source of truth
-├ scripts/       配布物を作り、置き場へ写し、手元で起動する
+├ docs/          設計文書。仕様の source of truth。**adr/ は公開していない**（ADR-0075）
+├ scripts/       配布物を作り、手元で起動する。**公開していない**（ADR-0075 決定1）
 ├ fixes/ tools/  NAS ライブラリ整備用（アプリのビルドには不要）
 └ settings.gradle.kts, gradlew, ...   Gradle ルートはリポジトリ直下
 ```
@@ -72,8 +72,9 @@ ADR を起こして承認を得る。**「明らかだから」で飛ばさな�
 
 powershell scripts/build-android.ps1       # APK を作る（検証つき）。-Debug / -SkipTests
 powershell scripts/build-windows.ps1       # インストーラを作る（検証つき）。-SkipTests
-powershell scripts/publish-to-server.ps1 -Windows   # 出来たものをサーバの置き場へ写す
-                                           #   -Android / -Force。**publish はしない**
+gh release create v<版> <installer> <apk> SHA256SUMS   # 配布は GitHub Releases
+                                           #   タグと資産名は docs/09 の書式に従う（ADR-0075）
+                                           #   scripts/publish-to-server.ps1 は使わなくなった
 
 powershell native/build.ps1                # nutaudio.dll（音声を触る前に必要）
 powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから起動する
@@ -120,10 +121,9 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 
 - 契約は [docs/04-api-design.md](docs/04-api-design.md) **1本のみ**。サーバへ依頼するときはこれを渡す
 - **サーバは自分で操作しない。** 調査目的の読み取りは可、**変更は依頼プロンプトを書いて渡す**。
-  例外は `scripts/publish-to-server.ps1` **1本だけ**（2026-08-13 に許可）。
-  `$env:NUTPLAYER_PUBLISH_ROOT/{Windows,Android}` へ配布物を置く
-  （**実パスは書かない**。→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md) 決定4）。
-  **公開（publish）はしない**し、設定にも DB にも触らない
+  設定にも DB にも触らない。
+  **配布は GitHub Releases に移した**ので、サーバへ写す作業そのものが無くなった
+  （→ [ADR-0075](docs/adr/0075-ship-from-github-and-keep-the-decision-record-local.md) 決定5）
 - **NAS の空き容量が逼迫しているため、削除作業は極力行わない**（ゴミ箱に入るため）
 - 2026-08-11 から NutStream は **Cloudflare Tunnel 経由**（ルータの 80/443 は閉鎖済み）。
   **2026-12-11 にリポジトリを公開したので、ドメインは「非公開」ではなくなった**
@@ -144,6 +144,23 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 - **再生を伴うテストの後は必ず停止する**（`adb -s <serial> shell input keyevent 127`）
 - **端末に入っている版を当てにしない。** ユーザーが自分でサーバへ publish して端末を更新するため、
   不具合報告を受けたらまず `dumpsys package` で実際の `versionName` を確認する
+
+## 公開の境界（2026-12-11 以降）
+
+リポジトリは `MixedNuts-Dev/NutPlayer`。**ライセンスは MIT**
+（→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md) / [ADR-0075](docs/adr/0075-ship-from-github-and-keep-the-decision-record-local.md)）。
+
+- **private → public の切り替えはユーザーが行う。** `gh repo edit --visibility` も
+  Web の設定も**こちらから絶対に触らない**
+- **公開しないもの**は `.git/info/exclude` で管理する（`.gitignore` ではない。
+  あれは追跡されるので「何を隠したか」が読める）
+  - `docs/adr/` — 判断の記録。**外から見れば雑音**。必要なことは `docs/01`〜`09` に書く
+  - `scripts/` — ビルドと配布の手順
+  - `fixes/` — NAS 整備の作業記録（蔵書目録そのもの）
+- **実ホスト名・LAN アドレス・配信パス・公開 IP を書かない。** `<公開ドメイン>` のように記号化する。
+  テストは `example.invalid`（RFC 2606 の予約）
+- **難読化も縮小もしていない**（ADR-0074 決定6 で ADR-0060 を撤回）
+- 新しく ADR を書いたら**索引（`docs/adr/README.md`）も手元だけ**で足りる
 
 ## コミット
 

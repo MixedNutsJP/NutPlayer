@@ -598,6 +598,16 @@ curl -H "Authorization: Bearer $TOKEN" ".../api/v1/sync?since=<server_time>" | j
 
 ## 7. アプリ更新（v1.2.0 で追加 / v1.3 で Windows 対応）
 
+> **2026-12-11 以降、クライアントはこの節の口を呼びません**
+> （→ [ADR-0075](adr/0075-ship-from-github-and-keep-the-decision-record-local.md) 決定5）。
+>
+> 配布物と自動更新は **GitHub Releases** に一本化しました。
+> `/api/v1/app/latest` と `/api/v1/app/download` は**こちらから叩かなくなります。**
+>
+> **サーバ側で消す必要はありません。** 止めるかどうかはサーバの判断で、
+> 本書はクライアントとの契約なので、**こちらが使わなくなったことだけを記します。**
+> 以下は、その口が何を約束していたかの記録として残します。
+
 自前配布のため Play の更新経路が無い。**配布物と版情報を NutStream が配る**
 （→ [ADR-0031](adr/0031-update-the-app-from-the-server.md) /
 [ADR-0054](adr/0054-update-windows-from-the-server.md)）。
