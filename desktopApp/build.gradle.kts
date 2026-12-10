@@ -498,6 +498,59 @@ tasks.register<JavaExec>("probePlaylist") {
 }
 
 /**
+ * 手元のフォルダを歩いて Track が作れるかを実データで確かめる（docs/adr/0070 の宿題）。
+ *
+ *   ./gradlew :desktopApp:probeLocalScan -Pmusic=<dir>
+ *
+ * **音も通信も無く、読み取りだけで何も書かない。** スキャン時間も測る。
+ */
+tasks.register<JavaExec>("probeLocalScan") {
+    group = "verification"
+    description = "手元のフォルダを歩き、タグの読み取りと id の安定を確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.data.LocalScanProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("-Dstdout.encoding=UTF-8")
+    (findProperty("music") as String?)?.let { args(it) }
+}
+
+/**
+ * 暗号化したキャッシュが再生開始をどれだけ遅らせるかを測る（docs/adr/0069 の宿題2）。
+ *
+ *   ./gradlew :desktopApp:probeCache
+ *
+ * **音は鳴らない。** 音声デバイスを開かず、デコーダだけを開いて読む。
+ * 通信もしない（手元のキャッシュを材料にする）。
+ */
+tasks.register<JavaExec>("probeCache") {
+    group = "verification"
+    description = "暗号化したキャッシュの開きとデコードを、直接開きと比べる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.stream.CacheProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+    systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
+    (findProperty("file") as String?)?.let { args(it) }
+}
+
+/**
+ * DPAPI が FFM から呼べるかを確かめる（docs/adr/0069 の宿題1）。
+ *
+ *   ./gradlew :desktopApp:probeProtection
+ *
+ * **音も通信も無く、ファイルも書かない。** 見たいのは往復と解放漏れ。
+ * `nutaudio.dll` も要らない（叩くのは `crypt32.dll` と `kernel32.dll`）。
+ */
+tasks.register<JavaExec>("probeProtection") {
+    group = "verification"
+    description = "DPAPI の暗号化と復号が FFM から往復するかを確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.data.ProtectionProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+}
+
+/**
  * 再生モードの絵柄を PNG に焼く。
  *
  *   ./gradlew :desktopApp:probeIcons

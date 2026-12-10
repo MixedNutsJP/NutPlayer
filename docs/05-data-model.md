@@ -440,6 +440,28 @@ BASIC は URL を出すため、クエリに載せる契約だったら debug �
 `isHighResolution` を永続化しないのは、判定規則が変わったときに
 **再同期なしで挙動を変えられる**ようにするため。
 
+### 5.1 オフラインの ID（→ [ADR-0070](adr/0070-play-a-local-library-without-the-server.md)）
+
+オフラインでは**サーバが id をくれない**ので、こちらで作る。
+
+| | 作り方 |
+|---|---|
+| `TrackId` | `md5(相対パス)` の**先頭 8 バイトを符号付き Long** として読む |
+| `AlbumId` | `md5(album_artist + "\x1f" + album)` の**先頭 16 桁**（**サーバと同じ規則**） |
+
+**連番にしない。** 連番だと再スキャンのたびに id が変わり、
+プレイリスト（素の `Long` を持つ。§1.2）が**別の曲を指す。**
+黙って違う曲が鳴るので、気づけない。
+
+`AlbumId` をサーバと同じ規則にしてあるのは、M3U をまたいだ行き来で
+照合の段2（`album_id` 一致）を効かせるため（[ADR-0017](adr/0017-m3u-dialect-and-matching.md)）。
+
+> **オンラインの id と衝突しないのか。** する可能性はあるが、**問題にならない。**
+> 両者は[入れ物ごと分かれている](adr/0070-play-a-local-library-without-the-server.md)ので、
+> 同じ数が同じ表に並ぶことが無い。
+
+**相対パスは音源ルートからの相対。** ルートを変えると id が全部変わる。
+
 ---
 
 ## 6. 文字列正規化
@@ -468,7 +490,8 @@ BASIC は URL を出すため、クエリに載せる契約だったら debug �
 
 | データ | 保存先 | 理由 |
 |---|---|---|
-| アクセストークン / リフレッシュトークン | EncryptedSharedPreferences | Room に置かない。バックアップ対象外（`allowBackup=false`） |
+| アクセストークン / リフレッシュトークン | Android: EncryptedSharedPreferences<br>Windows: `session.json`（**DPAPI で暗号化**。→ [ADR-0069](adr/0069-encrypt-what-the-app-leaves-on-the-device.md)） | Room に置かない。バックアップ対象外（`allowBackup=false`） |
+| 落とした音源（音声キャッシュ） | Windows: `%LOCALAPPDATA%\NutPlayer\audio\<trackId>`（**AES-256-CTR で暗号化**） | 捨ててよいもの。鍵（`cache.key`）を失ったら丸ごと捨てて落とし直す。**nonce は各ファイルの先頭16バイト**（ADR-0069 決定3） |
 | `User` | 保持しない | 起動時に `GET /auth/me` で取り直す。古い権限で動かないため |
 | `EffectSettings` | DataStore | 端末ごとの好み。サーバと同期しない |
 | `PlaybackMode` | DataStore | 同上。**Room には置かない**（再生キューと違い、1つの列挙値で足りる） |

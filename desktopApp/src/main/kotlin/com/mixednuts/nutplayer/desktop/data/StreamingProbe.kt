@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.OutputTransport
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
+import com.mixednuts.nutplayer.desktop.stream.CacheCipher
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.model.AlbumFilter
 import com.mixednuts.nutplayer.domain.model.AlbumId
@@ -87,10 +88,19 @@ object StreamingProbe {
         val limitBytes = args.getOrNull(1)?.toLongOrNull()?.times(1024 * 1024)
             ?: DesktopSettingsStore.DEFAULT_AUDIO_CACHE_LIMIT_BYTES
         val cache = AudioCache(DesktopStorage.directory.resolve("audio")) { limitBytes }
+
+        /*
+         * **画面と同じ鍵を使う**（docs/adr/0069 決定3）。ここで別の鍵を作ると、
+         * アプリが落としたものをこの検証が読めず、逆も同じになる。
+         */
+        val cacheKey = CacheKeyStore().loadOrCreate()
+        if (cacheKey.isFresh) println("  鍵を作った（手元のキャッシュは読めないので捨てられる）")
+
         val sources = HttpAudioSourceFactory(
             client = network.streamingClient,
             serverUrls = settings,
             cache = cache,
+            cipher = CacheCipher(cacheKey.secret),
         )
         println("キャッシュ上限: ${limitBytes / 1024 / 1024} MB")
 

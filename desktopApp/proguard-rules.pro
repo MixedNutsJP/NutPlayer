@@ -20,7 +20,16 @@
 # **一番たちが悪い。** MiniAudioStreamSource が `MethodHandles.findVirtual` で
 # "read" / "seek" を**文字列で**引いている。改名されると NoSuchMethodException だが、
 # 落ちるのは**曲をストリームした瞬間**で、起動もログインも一覧も通ってしまう。
--keepclassmembers class com.mixednuts.nutplayer.desktop.stream.RemoteAudioBytes {
+#
+# 引いているのは**インターフェース**（docs/adr/0069 決定4）。実装が2つに増えたので、
+# 口と実装の**両方**を残す。インターフェースだけ残しても、実装側が改名されれば
+# 呼び先が無くなる。
+-keep interface com.mixednuts.nutplayer.desktop.stream.AudioBytes {
+    public int read(java.lang.foreign.MemorySegment, int);
+    public int seek(long);
+}
+
+-keepclassmembers class * implements com.mixednuts.nutplayer.desktop.stream.AudioBytes {
     public int read(java.lang.foreign.MemorySegment, int);
     public int seek(long);
 }

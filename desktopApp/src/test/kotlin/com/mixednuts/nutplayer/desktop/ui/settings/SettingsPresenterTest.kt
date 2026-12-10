@@ -1,8 +1,10 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
 import com.mixednuts.nutplayer.desktop.data.EditableSettings
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
+import com.mixednuts.nutplayer.desktop.ui.root.SourceSwitcher
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.usecase.SyncLibraryUseCase
 import com.mixednuts.nutplayer.domain.repository.SyncSummary
@@ -248,10 +250,17 @@ class SettingsPresenterTest {
             settings = settings,
             cache = AudioCache(directory) { settings.audioCacheLimitBytes },
             sessionEnder = sessionEnder,
+            // この試験は出所を切り替えない。**呼ばれたら記録だけする。**
+            sourceSwitcher = RecordingSourceSwitcher,
             syncLibrary = SyncLibraryUseCase(library),
             library = library,
             scope = scope,
         )
+    }
+
+    /** 出所の切り替えは別の試験で見る。ここでは呼ばれないことが前提。 */
+    private object RecordingSourceSwitcher : SourceSwitcher {
+        override fun switchSource(source: LibrarySource) = Unit
     }
 
     private val scopes = mutableListOf<CoroutineScope>()
@@ -298,6 +307,19 @@ class SettingsPresenterTest {
             limit.set(bytes)
             writes.incrementAndGet()
         }
+
+        /** 出所（docs/adr/0070 決定1）。**この試験では切り替えない。** */
+        private val source = AtomicReference<LibrarySource?>(LibrarySource.Online)
+
+        override val librarySource: LibrarySource? get() = source.get()
+
+        override fun setLibrarySource(source: LibrarySource) {
+            order.add("setLibrarySource")
+            this.source.set(source)
+        }
+
+        override val offlineRoot: String
+            get() = (source.get() as? LibrarySource.Offline)?.root.orEmpty()
     }
 
     /**

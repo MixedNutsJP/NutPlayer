@@ -32,6 +32,8 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │   │                PlaybackController, PlaybackState, PlaybackMode,
 │   │                RepeatMode, QueueStarter, StreamUrlResolver
 │   │                ★ 再生の契約。Media3 も接続先の設定も知らない
+│   ├── library/     LibrarySource   ★ オンラインかオフラインか（ADR-0070 決定1）
+│   ├── tag/         TagReader, TrackTags, EmbeddedPicture   ★ 契約と、読み取った生の値
 │   ├── file/        DocumentGateway   ★ 契約のみ。実装は androidApp
 │   ├── network/     NetworkStateProvider, ServerUrlProvider   ★ 同上
 │   │                ServerUrlInput   ★ 接続先の整え方と断り方（ADR-0056 決定5）
@@ -53,6 +55,12 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │                    interceptor/{Auth, ServerUrl, ServerUrlRewriter},
 │                    authenticator/TokenAuthenticator, ErrorMapper
 │                    ★ docs/04 の契約の実装。Retrofit / OkHttp は JVM なのでそのまま動く
+├── tag/             FlacTagReader, Mp3TagReader, WavTagReader,
+│                    VorbisComment, Id3v2, RiffChunks, TagText
+│                    ★ **自前で読む**（ADR-0070 決定6）。TagText が CP932 を拾い直す（決定7）
+├── local/           LocalLibraryScanner, LocalIds, LocalLibraryRepository
+│                    ★ 手元のフォルダを歩いて Track を作る（ADR-0070）。
+│                      **永続化しない。起動のたびに歩く**（決定9）
 ├── repository/      ServerLibraryRepository, InMemoryLibrary, AuthRepositoryImpl
 │                    ★ **Room を持たない実装**。Windows 版が使う（ADR-0042）
 └── fake/            FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
@@ -137,15 +145,28 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 ├── stream/                        **落としながら鳴らす**ための層（ADR-0043）
 │   ├── ByteRanges                 手元にあるバイト区間。**穴の在り処を持つ**
 │   ├── PartialFileCache           `.part` への読み書きと、揃ったら本ファイルへ昇格
+│   ├── OfflineAudioSourceFactory  手元のファイルを開く（ADR-0070）。**暗号化もキャッシュも要らない**
+│   ├── PlayableFormats            **この版が鳴らせる形式**（ADR-0070 決定10）
 │   ├── RemoteAudioBytes           HTTP Range の要求と、読み出しの待ち合わせ
+│   ├── AudioBytes                 読み出しの受け口。**VFS へ渡すのはこの形**（ADR-0069 決定4）
+│   ├── CachedAudioBytes           揃ったキャッシュを復号しながら読む（ADR-0069 決定4）
+│   ├── CacheCipher                AES-256-CTR。nonce は先頭16バイト（ADR-0069 決定2・3）
 │   └── AudioCache                 置き場と上限。**使っている曲を押さえる**（ADR-0045）
 ├── data/
 │   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
+│   ├── DataProtection             DPAPI を FFM で呼ぶ（ADR-0069 決定1）
+│   ├── CacheKeyStore              キャッシュの鍵。DPAPI で保護して置く（ADR-0069 決定3）
+│   ├── LibrarySourceSwitch        出所ごとの部品を差し替える器（ADR-0070 決定1）
+│   ├── LibraryParts               その中身（library / audioSources / playlists）
+│   ├── DesktopScanIndexStore      scan-index.json。**ルートが違えば捨てる**（ADR-0070 決定9）
+│   ├── StoredScanIndex            その JSON 表現。**domain を直列化しない**
+│   ├── DirectoryChooser           音源の置き場を選ばせる（ADR-0070 決定5）
+│   ├── LocalScanProbe             手元の走査と時間を見る        ★ 検証用（音は鳴らない）
 │   ├── DesktopSettingsStore       接続先とキャッシュ上限。ServerUrlProvider の実装
 │   ├── EditableSettings           設定の面が読み書きする口（ADR-0046・0056）
 │   ├── QueuePaneSettings          キューの面の開閉と高さ（ADR-0062 決定2）
 │   ├── WindowSizeSettings         前回の窓の大きさ（ADR-0065）。**位置は持たない**
-│   ├── DesktopSessionStore        トークン。SessionStore の実装
+│   ├── DesktopSessionStore        トークン。SessionStore の実装。**DPAPI で暗号化**（ADR-0069）
 │   ├── DesktopNetwork             OkHttp / Retrofit の組み立て（Hilt 無し）
 │   ├── StoredEffects              効果設定の JSON 表現（ADR-0051）
 │   ├── FileStore                  読み書きの口。DesktopStorage が実装する
@@ -181,6 +202,8 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
     │                （並べ方の QueueGroup / QueueRow は `shared` にある。ADR-0067）
     ├── root/        RootScreen, RootPresenter, RootUiState（出す画面の選択）
     │                SessionEnder     ★ ログアウトの口（ADR-0056）
+    │                SourceSwitcher   ★ 出所を切り替える口（ADR-0070 決定5）
+    │                SourceChooserScreen  ★ オンライン／オフラインを選ぶ（ADR-0070 決定5）
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
     ├── player/      PlayerBar        ★ 常時表示。畳まない（ADR-0040 決定7）
     │                BitPerfectState   BP の点灯（要求と成否を分ける。ADR-0052）
@@ -1012,6 +1035,24 @@ class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, privat
 保存形式の前方互換規則（**未知の `vefx` は `OFF` に落とし、EQ / Filter / Volume は保持する**）は
 [05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
 旧版に戻したときに EQ 設定まで消えないようにするため。
+
+#### Windows 側の秘匿値（→ [ADR-0069](adr/0069-encrypt-what-the-app-leaves-on-the-device.md)）
+
+`EncryptedSharedPreferences` は Android の仕組みなので、Windows には持って来られない。
+代わりに **DPAPI（`CryptProtectData`）を FFM で呼び、利用者に紐づけて暗号化する。**
+
+| | Android | Windows |
+|---|---|---|
+| トークン | `EncryptedSharedPreferences` | `session.json` を DPAPI で暗号化 |
+| 音声キャッシュ | Media3 の `AesCipherDataSink`（予定） | AES-256-CTR。鍵は `cache.key` に DPAPI で保護して置く |
+
+スコープは**利用者**で、`CRYPTPROTECT_LOCAL_MACHINE` は使わない。
+マシンスコープにすると同じ PC の別利用者が復号でき、守ろうとしている相手がまさにそれになる。
+
+**守れる範囲を偽らないこと。** 鍵を持つのはアプリなので、
+**アプリを動かせる本人からは守れない**（ADR-0069 決定5）。
+防げるのは別アカウント・別権限のプログラム・バックアップソフト・手放したときの PC であって、
+本人が書いたスクリプトではない。
 
 ### 4.4 repository 実装
 

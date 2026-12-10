@@ -1,6 +1,6 @@
 package com.mixednuts.nutplayer.desktop.audio
 
-import com.mixednuts.nutplayer.desktop.stream.RemoteAudioBytes
+import com.mixednuts.nutplayer.desktop.stream.AudioBytes
 import com.mixednuts.nutplayer.domain.audio.AudioSource
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
@@ -16,18 +16,23 @@ import java.lang.invoke.MethodType
  * **バイトの出どころだけが違う。**
  *
  * ```
- * miniaudio ──(C の VFS)──▶ 呼び戻し ──▶ RemoteAudioBytes ──▶ HTTP Range + <id>.part
+ * miniaudio ──(C の VFS)──▶ 呼び戻し ──▶ AudioBytes ──▶ 暗号化したキャッシュ
  * ```
  *
  * 呼び戻しが走るのは **`read` を呼んだスレッド**、つまりデコードスレッド。
  * リアルタイムスレッドからは呼ばれないので、`nutaudio.h` 冒頭の約束は破っていない。
  *
- * 開いた [RemoteAudioBytes] は**この器が引き取る。** [close] で一緒に畳む。
+ * **出どころは [AudioBytes] が決める**（docs/adr/0069 決定4）。落としながら読む
+ * （`RemoteAudioBytes`）のか、揃ったものを読む（`CachedAudioBytes`）のかを
+ * ここは知らない。暗号化する前は揃ったものを [MiniAudioFileSource] で直接開いていたが、
+ * **miniaudio は暗号文を読めない**ので、どちらもこの経路に乗せた。
+ *
+ * 開いた [AudioBytes] は**この器が引き取る。** [close] で一緒に畳む。
  */
 class MiniAudioStreamSource private constructor(
     private val handle: MemorySegment,
     private val arena: Arena,
-    private val bytes: RemoteAudioBytes,
+    private val bytes: AudioBytes,
     override val sampleRateHz: Int,
     override val channelCount: Int,
     override val totalFrames: Long,
@@ -67,14 +72,22 @@ class MiniAudioStreamSource private constructor(
 
         private val lookup: MethodHandles.Lookup = MethodHandles.lookup()
 
+        /*
+         * **名前引きなので、改名すると静かに壊れる**（docs/adr/0060 決定2）。
+         * コンパイルも起動も通り、曲を鳴らした瞬間に `NoSuchMethodException` になる。
+         * 難読化する配布物では `proguard-rules.pro` の keep が要る。
+         *
+         * 引くのは**インターフェース**（docs/adr/0069 決定4）。実装が2つに増えたので、
+         * 具象クラスで引くと片方しか渡せない。
+         */
         private val readMethod: MethodHandle = lookup.findVirtual(
-            RemoteAudioBytes::class.java,
+            AudioBytes::class.java,
             "read",
             MethodType.methodType(Integer.TYPE, MemorySegment::class.java, Integer.TYPE),
         )
 
         private val seekMethod: MethodHandle = lookup.findVirtual(
-            RemoteAudioBytes::class.java,
+            AudioBytes::class.java,
             "seek",
             MethodType.methodType(Integer.TYPE, java.lang.Long.TYPE),
         )
@@ -87,7 +100,7 @@ class MiniAudioStreamSource private constructor(
          * [durationSeconds] は**サーバが持っている曲の長さ**。
          * デコーダに長さを聞かない理由は [totalFramesOf] を参照。
          */
-        fun open(bytes: RemoteAudioBytes, hintName: String, durationSeconds: Double): MiniAudioStreamSource? {
+        fun open(bytes: AudioBytes, hintName: String, durationSeconds: Double): MiniAudioStreamSource? {
             val arena = Arena.ofShared()
 
             val handle = runCatching {

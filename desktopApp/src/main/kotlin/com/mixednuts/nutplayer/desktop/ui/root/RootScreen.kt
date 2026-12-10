@@ -34,7 +34,14 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
     when (val current = state) {
         RootUiState.Starting -> Splash("起動しています…")
         RootUiState.Restoring -> Splash("前回のセッションを確かめています…")
-        RootUiState.Syncing -> Splash("ライブラリを同期しています…")
+        RootUiState.Syncing -> Splash("ライブラリを取り込んでいます…")
+
+        // 出所を選んでもらう（docs/adr/0070 決定5）。**既定でどちらにも寄せない。**
+        is RootUiState.ChoosingSource -> SourceChooserScreen(
+            error = current.error,
+            savedOfflineRoot = component.savedOfflineRoot,
+            onChoose = component.rootPresenter::chooseSource,
+        )
 
         is RootUiState.SignedOut -> LoginScreen(
             presenter = component.loginPresenter,

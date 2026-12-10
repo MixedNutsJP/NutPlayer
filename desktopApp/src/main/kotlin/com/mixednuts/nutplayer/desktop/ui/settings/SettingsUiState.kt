@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
+import com.mixednuts.nutplayer.domain.library.LibrarySource
+
 /**
  * 設定の面に出す値（docs/adr/0046・0056）。
  *
@@ -7,6 +9,15 @@ package com.mixednuts.nutplayer.desktop.ui.settings
  * （docs/03-detailed-design.md §3.6 と同じ扱い）。
  */
 data class SettingsUiState(
+    /**
+     * いま見ている出所（docs/adr/0070 決定5）。
+     *
+     * **null は「まだ選んでいない」。** 設定の面が出る時点では選ばれているが、
+     * 型としては同じものを使う（別の表し方を増やさない）。
+     */
+    val librarySource: LibrarySource?,
+    /** 保存済みの音源の置き場。**空なら未設定。** */
+    val offlineRoot: String,
     /** いま保存されている接続先。**打ち込み中の値ではない。** */
     val serverBaseUrl: String,
     /** 入力欄の中身。[serverBaseUrl] と違っていてよい（「保存」を押すまで効かない）。 */
@@ -23,7 +34,14 @@ data class SettingsUiState(
     val hasServerUrlEdit: Boolean get() = serverUrlDraft.trim().trimEnd('/') != serverBaseUrl
 
     companion object {
-        fun initial(serverBaseUrl: String, cacheLimitBytes: Long): SettingsUiState = SettingsUiState(
+        fun initial(
+            serverBaseUrl: String,
+            cacheLimitBytes: Long,
+            librarySource: LibrarySource?,
+            offlineRoot: String,
+        ): SettingsUiState = SettingsUiState(
+            librarySource = librarySource,
+            offlineRoot = offlineRoot,
             serverBaseUrl = serverBaseUrl,
             serverUrlDraft = serverBaseUrl,
             serverUrlStatus = ServerUrlStatus.Editing,

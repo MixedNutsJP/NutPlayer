@@ -1,6 +1,9 @@
 package com.mixednuts.nutplayer.desktop.audio
 
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
+import com.mixednuts.nutplayer.desktop.stream.CacheCipher
+import com.mixednuts.nutplayer.desktop.stream.CachedAudioBytes
+import com.mixednuts.nutplayer.desktop.stream.PartialFileCache
 import com.mixednuts.nutplayer.desktop.stream.RemoteAudioBytes
 import com.mixednuts.nutplayer.domain.audio.AudioSource
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
@@ -31,6 +34,8 @@ class HttpAudioSourceFactory(
     private val client: OkHttpClient,
     private val serverUrls: ServerUrlProvider,
     private val cache: AudioCache,
+    /** 置き場の暗号（docs/adr/0069 決定2）。落とすときも読むときも同じものを通す。 */
+    private val cipher: CacheCipher,
     /**
      * 取りに行く音質。
      *
@@ -61,12 +66,29 @@ class HttpAudioSourceFactory(
 
     private fun openClaimed(track: Track): AudioSource? {
         val complete = cache.completeFileOf(track.id)
-        val cached = complete.exists() && complete.fileSize() > 0
+
+        /*
+         * **nonce のぶんより大きいか**を見る（docs/adr/0069 決定3）。
+         * 中身が 0 バイトでも先頭16バイトは入っているので、
+         * `> 0` のままだと「揃っている」と誤って読みに行く。
+         */
+        val cached = complete.exists() && complete.fileSize() > PartialFileCache.HEADER_BYTES
         if (cached) cache.touch(complete)
 
         cache.trim()
 
-        if (cached) return MiniAudioFileSource.open(complete)
+        if (cached) {
+            // **揃っていても VFS 経由で読む**（docs/adr/0069 決定4）。暗号文は直接開けない。
+            val bytes = CachedAudioBytes.open(complete, cipher)
+            if (bytes != null) {
+                return MiniAudioStreamSource.open(
+                    bytes = bytes,
+                    hintName = hintNameOf(track),
+                    durationSeconds = track.durationSeconds,
+                )
+            }
+            // 開けなかった。落とし直す経路へ落ちる。
+        }
 
         val base = runBlocking { serverUrls.readServerBaseUrl() }
         if (base.isBlank()) return null
@@ -76,6 +98,7 @@ class HttpAudioSourceFactory(
             url = StreamUrls.stream(base, track.id, quality),
             partialPath = cache.partialFileOf(track.id),
             completePath = complete,
+            cipher = cipher,
         ) ?: return null
 
         return MiniAudioStreamSource.open(

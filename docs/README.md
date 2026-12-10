@@ -31,6 +31,7 @@
 | 依頼 | 内容 | 状態 |
 |---|---|---|
 | [Windows 版の更新配信](request-windows-app-update.md) | `app/latest` と `app/download` に `platform` を足す | **対応済み**（2026-08-13。実際の更新が通った） |
+| [ストリーム利用量の計測](request-stream-usage-monitoring.md) | 利用者ごと・単位時間ごとの呼び出し数／曲数／転送量を見られるようにする（→ [ADR-0069](adr/0069-encrypt-what-the-app-leaves-on-the-device.md) 決定6） | **未送付**（2026-12-10 作成） |
 
 **これまでの依頼はすべて完了している**（下表）。依頼書そのものは役目を終えたので
 リポジトリからは消してある。**必要なら git 履歴から取り出せる**（〜`1749fa2`）。

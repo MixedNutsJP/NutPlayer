@@ -40,7 +40,7 @@ class RemoteAudioBytes private constructor(
     private val client: OkHttpClient,
     private val url: String,
     private val cache: PartialFileCache,
-) : AutoCloseable {
+) : AudioBytes {
 
     private val total = AtomicLong(UNKNOWN)
 
@@ -61,7 +61,7 @@ class RemoteAudioBytes private constructor(
     private val downloader = Thread({ download() }, "nutplayer-stream").apply { isDaemon = true }
 
     /** 音源全体の大きさ。分からないうちは 0。 */
-    val totalBytes: Long get() = total.get().coerceAtLeast(0L)
+    override val totalBytes: Long get() = total.get().coerceAtLeast(0L)
 
     // ---- デコーダ側から呼ばれる（C の nut_read_proc / nut_seek_proc） ----
 
@@ -70,11 +70,11 @@ class RemoteAudioBytes private constructor(
      *
      * **C から呼び戻される。例外を投げ返さない。**
      */
-    fun read(buffer: MemorySegment, bytesToRead: Int): Int =
+    override fun read(buffer: MemorySegment, bytesToRead: Int): Int =
         runCatching { readInto(buffer, bytesToRead) }.getOrDefault(FAILED)
 
     /** 先頭からの絶対位置へ移る。成功なら 1。**C から呼び戻される。** */
-    fun seek(absoluteOffset: Long): Int {
+    override fun seek(absoluteOffset: Long): Int {
         if (closed.get() || absoluteOffset < 0L) return 0
         cursor.set(absoluteOffset)
         return 1
@@ -240,8 +240,9 @@ class RemoteAudioBytes private constructor(
             url: String,
             partialPath: Path,
             completePath: Path,
+            cipher: CacheCipher,
         ): RemoteAudioBytes? {
-            val bytes = RemoteAudioBytes(client, url, PartialFileCache(partialPath, completePath))
+            val bytes = RemoteAudioBytes(client, url, PartialFileCache(partialPath, completePath, cipher))
             bytes.downloader.start()
 
             val known = bytes.sized.await(SIZE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && bytes.total.get() > 0L

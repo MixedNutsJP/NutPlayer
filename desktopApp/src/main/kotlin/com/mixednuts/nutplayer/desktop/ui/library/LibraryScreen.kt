@@ -127,6 +127,25 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
+
+            /*
+             * 鳴らせない曲を押したときの知らせ（docs/adr/0070 決定10）。
+             *
+             * **押せば消える。** 出しっぱなしにすると、次に何を押しても
+             * 同じ文言が出ているように見える。
+             */
+            val notice by presenter.notice.collectAsState()
+            notice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = presenter::dismissNotice)
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
             Row(modifier = Modifier.weight(1f)) {
                 Sidebar(
                     selected = axis,

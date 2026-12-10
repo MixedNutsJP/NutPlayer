@@ -1,7 +1,9 @@
 package com.mixednuts.nutplayer.desktop.data
 
+import com.mixednuts.nutplayer.domain.library.LibrarySource
+
 /**
- * 設定の面が読み書きする範囲だけを切り出したもの（docs/adr/0046・0056）。
+ * 設定の面が読み書きする範囲だけを切り出したもの（docs/adr/0046・0056・0070）。
  *
  * [DesktopSettingsStore] をそのまま渡さないのは2つの理由から。
  *
@@ -28,4 +30,22 @@ interface EditableSettings {
     val audioCacheLimitBytes: Long
 
     fun setAudioCacheLimitBytes(bytes: Long)
+
+    /**
+     * ライブラリの出所（docs/adr/0070 決定1・5）。
+     *
+     * **null は「まだ選んでいない」。** 既定でどちらかに寄せない。
+     */
+    val librarySource: LibrarySource?
+
+    /**
+     * 出所を変える。
+     *
+     * **ここは書くだけ。** 再生の停止と曲目の破棄は呼び出し側が行う
+     * （docs/adr/0070 決定5。接続先の変更と同じ形）。
+     */
+    fun setLibrarySource(source: LibrarySource)
+
+    /** オフラインの音源ルート。**空なら未設定。** */
+    val offlineRoot: String
 }

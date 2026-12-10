@@ -4,6 +4,7 @@ import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.network.ServerUrlInput
 import com.mixednuts.nutplayer.domain.network.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,6 +131,37 @@ class DesktopSettingsStore(
         update(_settings.value.copy(audioCacheLimitBytes = bytes.coerceAtLeast(MINIMUM_CACHE_LIMIT_BYTES)))
     }
 
+    /**
+     * 前回選んだ出所（docs/adr/0070 決定1・5）。
+     *
+     * **まだ選んでいなければ null。** 既定でオンラインにしない。
+     * 選ばせる前に接続を試みると、オフラインで使いたい人に
+     * ログイン画面を見せることになる。
+     *
+     * 保存された値が壊れていても**選び直しに落ちるだけ。**
+     */
+    override val librarySource: LibrarySource?
+        get() = when (_settings.value.librarySource) {
+            SOURCE_ONLINE -> LibrarySource.Online
+            SOURCE_OFFLINE -> LibrarySource.Offline(_settings.value.offlineRoot)
+            else -> null
+        }
+
+    override fun setLibrarySource(source: LibrarySource) {
+        update(
+            when (source) {
+                LibrarySource.Online -> _settings.value.copy(librarySource = SOURCE_ONLINE)
+                is LibrarySource.Offline -> _settings.value.copy(
+                    librarySource = SOURCE_OFFLINE,
+                    offlineRoot = source.root,
+                )
+            },
+        )
+    }
+
+    /** オフラインの音源ルート。**出所を変えずに置き場だけ変えるときに使う。** */
+    override val offlineRoot: String get() = _settings.value.offlineRoot
+
     private fun update(stored: Stored) {
         _settings.value = stored
         DesktopStorage.write(FILE_NAME, json.encodeToString(Stored.serializer(), stored))
@@ -142,6 +174,23 @@ class DesktopSettingsStore(
 
     @Serializable
     data class Stored(
+        /**
+         * ライブラリの出所（docs/adr/0070 決定1・4）。
+         *
+         * **`LibrarySource` の名前をそのまま持たない。** 型を直列化すると、
+         * 名前を変えた瞬間に保存値が読めなくなる（`StoredEffects` と同じ考え方）。
+         * 未知の値は「まだ選んでいない」に落とす。
+         */
+        val librarySource: String = SOURCE_UNSET,
+
+        /**
+         * オフラインの音源ルート（docs/adr/0070 決定4）。
+         *
+         * **既定値を焼き込まない。** 適当な場所を既定にすると
+         * 「鳴らない理由が分からない」状態を作る（接続先 URL と同じ。docs/adr/0022）。
+         */
+        val offlineRoot: String = "",
+
         /** 未設定は空文字。**既定値を焼き込まない。** */
         val serverBaseUrl: String = "",
         val audioCacheLimitBytes: Long = DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
@@ -176,5 +225,14 @@ class DesktopSettingsStore(
         const val MINIMUM_CACHE_LIMIT_BYTES: Long = 512L * 1024 * 1024
 
         private const val FILE_NAME = "settings.json"
+
+        /**
+         * 出所の保存値（docs/adr/0070 決定1）。
+         *
+         * **まだ選んでいない**状態を空文字で表す。既定でどちらかに寄せない。
+         */
+        private const val SOURCE_UNSET = ""
+        private const val SOURCE_ONLINE = "online"
+        private const val SOURCE_OFFLINE = "offline"
     }
 }

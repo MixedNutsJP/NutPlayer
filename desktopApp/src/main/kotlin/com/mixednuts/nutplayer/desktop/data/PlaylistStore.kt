@@ -11,7 +11,19 @@ import kotlinx.serialization.json.Json
  * 書き込みは [DesktopStorage] の tmp + move に乗るので**原子的**。
  * 途中で落ちても、前の内容が丸ごと残るか新しい内容が丸ごと入るかのどちらか。
  */
-class PlaylistStore(private val storage: FileStore = DesktopStorage) {
+class PlaylistStore(
+    private val storage: FileStore = DesktopStorage,
+    /**
+     * **出所ごとに入れ物を分ける**（docs/adr/0070 決定2）。
+     *
+     * プレイリストは素の `track_id` を持っている（docs/05 §1.2）。
+     * オンラインとオフラインで id の作り方が違うので、同じファイルに混ぜると
+     * **オンラインで作った行がオフラインの別の曲を引き当てる。**
+     *
+     * 入れ物を分けておけば、それが起こり得ない。
+     */
+    private val fileName: String = ONLINE_FILE_NAME,
+) {
 
     private val json = Json {
         prettyPrint = true
@@ -27,7 +39,7 @@ class PlaylistStore(private val storage: FileStore = DesktopStorage) {
      * 空で上書きするより、手で救える形で残すほうがよい。
      */
     fun read(): StoredPlaylists {
-        val raw = storage.read(FILE_NAME) ?: return StoredPlaylists.Empty
+        val raw = storage.read(fileName) ?: return StoredPlaylists.Empty
 
         val parsed = runCatching { json.decodeFromString<StoredPlaylists>(raw) }.getOrNull()
         if (parsed == null) {
@@ -48,7 +60,7 @@ class PlaylistStore(private val storage: FileStore = DesktopStorage) {
     }
 
     fun write(playlists: StoredPlaylists) {
-        storage.write(FILE_NAME, json.encodeToString(StoredPlaylists.serializer(), playlists))
+        storage.write(fileName, json.encodeToString(StoredPlaylists.serializer(), playlists))
     }
 
     /**
@@ -64,12 +76,17 @@ class PlaylistStore(private val storage: FileStore = DesktopStorage) {
 
     /** 読めなかったものを隣へ退避する。**上書きで失わせない。** */
     private fun quarantine(raw: String, reason: String) {
-        val name = "$FILE_NAME.broken"
+        val name = "$fileName.broken"
         storage.write(name, raw)
-        println("[playlist] $FILE_NAME を $reason ため $name へ退避した")
+        println("[playlist] $fileName を $reason ため $name へ退避した")
     }
 
-    private companion object {
-        const val FILE_NAME = "playlists.json"
+    companion object {
+
+        /** オンラインのプレイリスト。**これまでの置き場をそのまま使う。** */
+        const val ONLINE_FILE_NAME = "playlists.json"
+
+        /** オフラインのプレイリスト（docs/adr/0070 決定2）。 */
+        const val OFFLINE_FILE_NAME = "playlists-offline.json"
     }
 }

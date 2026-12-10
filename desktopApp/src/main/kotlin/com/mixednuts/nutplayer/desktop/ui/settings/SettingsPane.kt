@@ -24,6 +24,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import com.mixednuts.nutplayer.desktop.data.DirectoryChooser
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
@@ -63,11 +66,20 @@ fun SettingsPane(
         )
 
         Spacer(Modifier.height(20.dp))
-        ServerSection(state = state, presenter = presenter)
+        SourceSection(state = state, presenter = presenter)
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Spacer(Modifier.height(24.dp))
+
+        // **オンラインのときだけ出す。** オフラインでは接続先に意味が無い。
+        if (state.librarySource == LibrarySource.Online) {
+            ServerSection(state = state, presenter = presenter)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            Spacer(Modifier.height(24.dp))
+        }
 
         LibrarySection(state = state, presenter = presenter)
 
@@ -97,11 +109,95 @@ fun SettingsPane(
 
         UpdateSection(updatePresenter)
 
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-        Spacer(Modifier.height(24.dp))
+        // **オフラインではアカウントを出さない。** ログアウトする相手がいない。
+        if (state.librarySource == LibrarySource.Online) {
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            Spacer(Modifier.height(24.dp))
 
-        AccountSection(presenter)
+            AccountSection(presenter)
+        }
+    }
+}
+
+/**
+ * 出所の切り替え（docs/adr/0070 決定5）。
+ *
+ * **語は「オンライン」「オフライン」の2つ。** スラッシュで繋がない。
+ *
+ * **一番上に置く。** ここが何を見ているかで、下の項目の意味が変わる
+ * （接続先はオンラインのときだけ、音源の置き場はオフラインのときだけ）。
+ */
+@Composable
+private fun SourceSection(state: SettingsUiState, presenter: SettingsPresenter) {
+    SectionTitle("ライブラリの出所")
+    Hint(
+        "オンラインとオフラインは混ざりません。" +
+            "一覧もプレイリストも別々に持ちます。",
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SourceChoice(
+        label = "オンライン",
+        description = "サーバのライブラリに繋ぎます。",
+        isSelected = state.librarySource == LibrarySource.Online,
+        onSelect = { presenter.switchSource(LibrarySource.Online) },
+    )
+
+    SourceChoice(
+        label = "オフライン",
+        description = state.offlineRoot.ifBlank { "音源の置き場が未設定です" },
+        isSelected = state.librarySource is LibrarySource.Offline,
+        // **置き場が無いうちは押せない。** 押しても進めないものを押させない。
+        enabled = state.offlineRoot.isNotBlank(),
+        onSelect = { presenter.switchSource(LibrarySource.Offline(state.offlineRoot)) },
+    )
+
+    Spacer(Modifier.height(8.dp))
+    ActionButton(
+        label = if (state.offlineRoot.isBlank()) "音源の置き場を選ぶ…" else "音源の置き場を変える…",
+        onClick = {
+            val chosen = DirectoryChooser.choose("音源の置き場を選ぶ", state.offlineRoot)
+            if (chosen != null) presenter.changeOfflineRoot(chosen)
+        },
+    )
+    Spacer(Modifier.height(4.dp))
+    Hint("置き場を変えると取り込み直します。**プレイリストの曲は引き当て直せません**（id が変わるため）。")
+}
+
+@Composable
+private fun SourceChoice(
+    label: String,
+    description: String,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val alpha = if (enabled) 1f else 0.4f
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled && !isSelected, onClick = onSelect)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+    ) {
+        RadioButton(selected = isSelected, onClick = null, enabled = enabled)
+        Column(modifier = Modifier.padding(start = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

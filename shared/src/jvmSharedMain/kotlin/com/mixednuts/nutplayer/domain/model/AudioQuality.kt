@@ -1,8 +1,19 @@
 package com.mixednuts.nutplayer.domain.model
 
+/**
+ * 音源の形式。
+ *
+ * **「鳴らせるか」はここでは決めない**（docs/adr/0070 決定10）。
+ * 再生できる形式はプラットフォームで違う（Windows は miniaudio、Android は Media3）。
+ * AAC は Android では鳴り、Windows では鳴らない。
+ */
 enum class AudioCodec {
     FLAC,
     MP3,
+    /** オフラインで読む（docs/adr/0070 決定6）。サーバは返さない。 */
+    WAV,
+    /** **Windows では鳴らない。** 一覧には出す（docs/adr/0070 決定10）。 */
+    AAC,
     UNKNOWN,
     ;
 
@@ -11,6 +22,22 @@ enum class AudioCodec {
         fun fromTag(value: String): AudioCodec = when (value.lowercase()) {
             "flac" -> FLAC
             "mp3", "mp3float" -> MP3
+            "wav", "pcm_s16le", "pcm_s24le" -> WAV
+            "aac", "alac", "m4a" -> AAC
+            else -> UNKNOWN
+        }
+
+        /**
+         * 拡張子から解決する（オフライン用。docs/adr/0070）。
+         *
+         * **タグが読めなくても形式だけは分かる。** 読み手を持たない形式を
+         * 一覧に出すために要る（決定10）。
+         */
+        fun fromExtension(extension: String): AudioCodec = when (extension.lowercase()) {
+            "flac" -> FLAC
+            "mp3" -> MP3
+            "wav", "wave" -> WAV
+            "m4a", "aac", "mp4" -> AAC
             else -> UNKNOWN
         }
     }

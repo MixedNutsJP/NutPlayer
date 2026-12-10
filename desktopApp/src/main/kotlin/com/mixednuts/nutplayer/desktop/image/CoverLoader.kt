@@ -35,6 +35,13 @@ class CoverLoader(
     /** **保存済みの値を都度読む。** 接続先は設定画面から変えられる。 */
     private val serverBaseUrl: () -> String,
     private val scope: CoroutineScope,
+    /**
+     * オフラインの絵の出どころ（docs/adr/0070 決定8）。
+     *
+     * **null ならサーバから取る。** 出所を切り替えると差し替わるので、
+     * 握らずに都度読む（接続先と同じ扱い）。
+     */
+    private val localSource: () -> LocalCoverSource? = { null },
     capacity: Int = DEFAULT_CAPACITY,
 ) {
     private val memory = CoverMemory<Cover>(capacity)
@@ -72,7 +79,17 @@ class CoverLoader(
      * 画像を持たないアルバムはサーバが 404 を返す（docs/04-api-design.md §5）。
      * 例外にして呼び出し側へ投げると、一覧の1行が落ちるだけで済まない。
      */
-    private fun fetch(key: CoverKey): Cover {
+    private suspend fun fetch(key: CoverKey): Cover {
+        /*
+         * **オフラインなら手元から取る**（docs/adr/0070 決定8）。
+         * 埋め込みの絵か、同じフォルダの cover.jpg。サーバには行かない。
+         */
+        localSource()?.let { local ->
+            val bytes = runCatching { local.load(key.albumId) }.getOrNull() ?: return Cover.Missing
+            return runCatching { Cover.Loaded(Image.makeFromEncoded(bytes).toComposeImageBitmap()) }
+                .getOrDefault(Cover.Missing)
+        }
+
         val base = serverBaseUrl()
         if (base.isEmpty()) return Cover.Missing
 

@@ -3,6 +3,8 @@ package com.mixednuts.nutplayer.desktop.ui.settings
 import com.mixednuts.nutplayer.desktop.data.EditableSettings
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
+import com.mixednuts.nutplayer.desktop.ui.root.SourceSwitcher
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.network.ServerUrlCheck
 import com.mixednuts.nutplayer.domain.network.ServerUrlInput
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
@@ -31,6 +33,8 @@ class SettingsPresenter(
     private val settings: EditableSettings,
     private val cache: AudioCache,
     private val sessionEnder: SessionEnder,
+    /** 出所を切り替える（docs/adr/0070 決定5）。**ログアウトとは別の口。** */
+    private val sourceSwitcher: SourceSwitcher,
     /** ライブラリを取り込み直す（docs/adr/0061）。Android 版と同じユースケース。 */
     private val syncLibrary: SyncLibraryUseCase,
     /** 取り込んだ後の総数を出すために読む。**同期そのものには関わらない。** */
@@ -41,6 +45,8 @@ class SettingsPresenter(
         SettingsUiState.initial(
             serverBaseUrl = settings.serverBaseUrl,
             cacheLimitBytes = settings.audioCacheLimitBytes,
+            librarySource = settings.librarySource,
+            offlineRoot = settings.offlineRoot,
         ),
     )
 
@@ -59,6 +65,9 @@ class SettingsPresenter(
                 serverUrlDraft = settings.serverBaseUrl,
                 serverUrlStatus = ServerUrlStatus.Editing,
                 isMeasuring = true,
+                // 出所は面を開くたびに読み直す。別経路で変わっていることがある。
+                librarySource = settings.librarySource,
+                offlineRoot = settings.offlineRoot,
             )
         }
         scope.launch {
@@ -176,5 +185,29 @@ class SettingsPresenter(
             val used = withContext(Dispatchers.IO) { cache.trim().sizeBytes }
             _uiState.update { it.copy(cacheUsedBytes = used, isMeasuring = false) }
         }
+    }
+
+    /**
+     * 出所を切り替える（docs/adr/0070 決定5）。
+     *
+     * **ここは呼ぶだけ。** 再生の停止・曲目の破棄・画面の切り替えは
+     * [SourceSwitcher] の実装（`RootPresenter`）が受け持つ。
+     * 設定の面が画面の行き先を決めると、経路ごとに行き先が増える。
+     */
+    fun switchSource(source: LibrarySource) {
+        if (source == settings.librarySource) return
+        sourceSwitcher.switchSource(source)
+    }
+
+    /**
+     * 音源の置き場だけを変える（出所はオフラインのまま）。
+     *
+     * **出所を変えるのと同じ経路を通す。** 置き場が変われば
+     * 相対パスが変わり、**id が全部変わる**（docs/adr/0070 決定3）。
+     * 取り込み直しと再生停止が要る点はまったく同じ。
+     */
+    fun changeOfflineRoot(root: String) {
+        if (root.isBlank()) return
+        sourceSwitcher.switchSource(LibrarySource.Offline(root))
     }
 }

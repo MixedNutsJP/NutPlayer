@@ -2,9 +2,14 @@ package com.mixednuts.nutplayer.desktop
 
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
+import com.mixednuts.nutplayer.desktop.audio.OfflineAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
+import com.mixednuts.nutplayer.desktop.data.CacheKeyStore
+import com.mixednuts.nutplayer.desktop.data.DesktopScanIndexStore
+import com.mixednuts.nutplayer.desktop.data.LibraryParts
+import com.mixednuts.nutplayer.desktop.data.LibrarySourceSwitch
 import com.mixednuts.nutplayer.desktop.data.DesktopNetwork
 import com.mixednuts.nutplayer.desktop.data.DesktopSessionStore
 import com.mixednuts.nutplayer.desktop.data.DesktopSettingsStore
@@ -16,6 +21,7 @@ import com.mixednuts.nutplayer.desktop.data.PlaylistStore
 import com.mixednuts.nutplayer.desktop.data.QueuePaneSettings
 import com.mixednuts.nutplayer.desktop.data.WindowSizeSettings
 import com.mixednuts.nutplayer.desktop.image.CoverLoader
+import com.mixednuts.nutplayer.desktop.image.LocalCoverSource
 import com.mixednuts.nutplayer.desktop.ui.playlist.PlaylistPresenter
 import com.mixednuts.nutplayer.domain.m3u.M3uCharset
 import com.mixednuts.nutplayer.domain.m3u.M3uParser
@@ -31,12 +37,15 @@ import com.mixednuts.nutplayer.desktop.update.InstallerDownload
 import com.mixednuts.nutplayer.desktop.update.InstallerLauncher
 import com.mixednuts.nutplayer.desktop.update.UpdatePresenter
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
+import com.mixednuts.nutplayer.desktop.stream.CacheCipher
 import com.mixednuts.nutplayer.desktop.ui.library.LibraryPresenter
 import com.mixednuts.nutplayer.desktop.ui.login.LoginPresenter
 import com.mixednuts.nutplayer.desktop.ui.effect.EffectPresenter
 import com.mixednuts.nutplayer.desktop.ui.root.RootPresenter
 import com.mixednuts.nutplayer.desktop.ui.settings.SettingsPresenter
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
+import com.mixednuts.nutplayer.domain.library.LibrarySource
+import com.mixednuts.nutplayer.local.LocalLibraryRepository
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
@@ -54,6 +63,7 @@ import com.mixednuts.nutplayer.remote.mapper.UserDtoMapper
 import com.mixednuts.nutplayer.repository.AuthRepositoryImpl
 import com.mixednuts.nutplayer.repository.ServerLibraryRepository
 import kotlinx.coroutines.CoroutineScope
+import java.nio.file.Path
 import kotlin.random.Random
 
 /**
@@ -98,12 +108,6 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         errorMapper = network.errorMapper,
     )
 
-    private val library: LibraryRepository = ServerLibraryRepository(
-        api = network.api,
-        mapper = TrackDomainMapper(),
-        errorMapper = network.errorMapper,
-    )
-
     /**
      * 落とした音源の置き場（docs/adr/0045）。
      *
@@ -115,14 +119,98 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         limit = settings::audioCacheLimitBytes,
     )
 
-    private val audioSources: AudioSourceFactory = HttpAudioSourceFactory(
-        client = network.streamingClient,
-        serverUrls = settings,
-        cache = audioCache,
+    /**
+     * 置き場の鍵（docs/adr/0069 決定3）。
+     *
+     * **作り直されたら手元のキャッシュは読めない。** 古い鍵で暗号化されているので、
+     * 新しい鍵で復号すると**雑音が鳴る**（落ちない）。捨てる方が速い。
+     */
+    private val cacheKey = CacheKeyStore().loadOrCreate().also {
+        if (it.isFresh) {
+            val dropped = audioCache.clear()
+            if (dropped.deletedCount > 0) {
+                println("[cache] 鍵が変わったので ${dropped.deletedCount} 件を捨てた")
+            }
+        }
+    }
+
+    private val cacheCipher = CacheCipher(cacheKey.secret)
+
+    /**
+     * 出所（docs/adr/0070 決定1）。**起動時にどちらか一方だけを組み立てる。**
+     *
+     * まだ選んでいなければオンラインの部品で仮に組む。
+     * 画面には選択画面が出るので、この部品は使われないまま差し替わる。
+     *
+     * **[audioCache] と [cacheCipher] より後ろに置くこと。**
+     * Kotlin は宣言順に初期化するので、前に置くと `onlineParts()` が
+     * まだ `null` のそれらを掴む。**コンパイルは通り、起動した瞬間に落ちる。**
+     */
+    private val sourceSwitch = LibrarySourceSwitch(
+        partsFor(settings.librarySource ?: LibrarySource.Online),
     )
 
+    private val library: LibraryRepository get() = sourceSwitch.library
+
+    /**
+     * 出所ごとの部品を組む（docs/adr/0070 決定1・2）。
+     *
+     * **ここだけが「オンラインかオフラインか」を知っている。**
+     * 再生エンジンも画面も、差し替えの器（[LibrarySourceSwitch]）越しに見る。
+     */
+    private fun partsFor(source: LibrarySource): LibraryParts = when (source) {
+        LibrarySource.Online -> onlineParts()
+        is LibrarySource.Offline -> offlineParts(source)
+    }
+
+    private fun onlineParts(): LibraryParts {
+        val library = ServerLibraryRepository(
+            api = network.api,
+            mapper = TrackDomainMapper(),
+            errorMapper = network.errorMapper,
+        )
+        return LibraryParts(
+            library = library,
+            // 落とした音源は暗号化した置き場へ（docs/adr/0069）。
+            audioSources = HttpAudioSourceFactory(
+                client = network.streamingClient,
+                serverUrls = settings,
+                cache = audioCache,
+                cipher = cacheCipher,
+            ),
+            playlists = DesktopPlaylistRepository(
+                store = PlaylistStore(fileName = PlaylistStore.ONLINE_FILE_NAME),
+                tracks = library.observeAllTracks(),
+            ),
+        )
+    }
+
+    /**
+     * 手元の音源（docs/adr/0070）。
+     *
+     * **通信もキャッシュも使わない。** 音源はもともと手元にあるので、
+     * 落としてくる経路も暗号化した置き場も要らない。
+     */
+    private fun offlineParts(source: LibrarySource.Offline): LibraryParts {
+        val root = Path.of(source.root)
+        val library = LocalLibraryRepository(
+            root = root,
+            // 歩くのは毎回、読むのは変わったものだけ（docs/adr/0070 決定9）。
+            index = DesktopScanIndexStore(),
+        )
+        return LibraryParts(
+            library = library,
+            audioSources = OfflineAudioSourceFactory(root),
+            playlists = DesktopPlaylistRepository(
+                // **入れ物を分ける**（docs/adr/0070 決定2）。id の作り方が違う。
+                store = PlaylistStore(fileName = PlaylistStore.OFFLINE_FILE_NAME),
+                tracks = library.observeAllTracks(),
+            ),
+        )
+    }
+
     private val player = DesktopPlayer(
-        sources = audioSources,
+        sources = sourceSwitch.audioSources,
         // 起動のたびに全開へ戻さない（docs/adr/0048）。
         initialVolume = settings.playbackVolume,
         // 前回選んだ機器と方式を引き継ぐ（docs/adr/0049）。
@@ -160,6 +248,12 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     val savedServerUrl: String get() = settings.settings.value.serverBaseUrl
 
+    /** 前回選んだ音源の置き場（docs/adr/0070 決定5）。**未設定なら空。** */
+    val savedOfflineRoot: String get() = settings.offlineRoot
+
+    /** いま見ている出所。設定の面が出す。 */
+    val currentSource: LibrarySource? get() = settings.librarySource
+
     /**
      * ジャケットの取得（docs/adr/0062 決定6）。
      *
@@ -170,7 +264,19 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         // **保存済みの値を都度読む。** 接続先は設定画面から変えられる。
         serverBaseUrl = { settings.settings.value.serverBaseUrl },
         scope = scope,
+        // オフラインのときだけ手元から取る（docs/adr/0070 決定8）。
+        localSource = { localCovers },
     )
+
+    /**
+     * オフラインの絵の出どころ（docs/adr/0070 決定8）。
+     *
+     * **オンラインでは null。** そのとき `CoverLoader` はサーバへ取りに行く。
+     */
+    private val localCovers: LocalCoverSource?
+        get() = (settings.librarySource as? LibrarySource.Offline)
+            ?.takeIf { it.isConfigured }
+            ?.let { LocalCoverSource(root = Path.of(it.root), library = library) }
 
     /** キューの面の前回の出し方（docs/adr/0062 決定2）。 */
     val savedQueuePane: QueuePaneSettings get() = settings.queuePane
@@ -202,12 +308,29 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     val rootPresenter = RootPresenter(
         auth = auth,
-        library = library,
+        // **都度読む。** 出所を変えると中身が入れ替わる。
+        library = { library },
         logOut = logOut,
         sessionStore = sessionStore,
         readServerUrl = settings::readServerBaseUrl,
+        readLibrarySource = { settings.librarySource },
+        onSourceChosen = ::applySource,
+        // **ログアウトではない。** トークンは捨てずに再生だけ止める（docs/adr/0070 決定5）。
+        stopPlayback = player::stopAndClear,
         scope = scope,
     )
+
+    /**
+     * 出所を保存して組み替える（docs/adr/0070 決定1・5）。
+     *
+     * **順序を守る。** 先に保存しないと、組み替えた後の
+     * `readLibrarySource()` が古い値を返して元へ戻る。
+     */
+    private suspend fun applySource(source: LibrarySource) {
+        settings.setLibrarySource(source)
+        sourceSwitch.current.library.clearCache()
+        sourceSwitch.replaceWith(partsFor(source))
+    }
 
     val loginPresenter = LoginPresenter(
         auth = auth,
@@ -221,6 +344,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         cache = audioCache,
         // ログアウトの後にログイン画面へ戻すのは root の仕事（docs/adr/0056）。
         sessionEnder = rootPresenter,
+        // 出所の切り替えも同じ（docs/adr/0070 決定5）。**行き先を1つに保つ。**
+        sourceSwitcher = rootPresenter,
         // 手で取り込み直す口（docs/adr/0061）。Android 版と同じユースケースを通す。
         syncLibrary = SyncLibraryUseCase(library),
         library = library,
@@ -254,10 +379,7 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
      * **保持だけが Windows 固有**で、照合もユースケースも `shared` のまま使う。
      * つまり Android 版が書き出した M3U を、同じ規則で取り込む。
      */
-    private val playlists: PlaylistRepository = DesktopPlaylistRepository(
-        store = PlaylistStore(),
-        tracks = library.observeAllTracks(),
-    )
+    private val playlists: PlaylistRepository get() = sourceSwitch.playlists
 
     private val documents = DesktopDocumentGateway()
 

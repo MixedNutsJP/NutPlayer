@@ -16,8 +16,11 @@ import com.mixednuts.nutplayer.domain.usecase.PlayArtistUseCase
 import com.mixednuts.nutplayer.domain.usecase.PlayFolderUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import com.mixednuts.nutplayer.desktop.audio.PlayableFormats
+import com.mixednuts.nutplayer.domain.result.AppResult
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -47,6 +50,15 @@ class LibraryPresenter(
     private val playFolderUseCase: PlayFolderUseCase,
     private val scope: CoroutineScope,
 ) {
+    /**
+     * 画面に1行だけ出す知らせ（docs/adr/0070 決定10）。
+     *
+     * いまは「非対応フォーマットです」だけが入る。
+     */
+    private val _notice = MutableStateFlow<String?>(null)
+
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
     private val selectedAlbum = MutableStateFlow<Album?>(null)
 
     /** 一覧を絞っているアーティスト。null なら全件（docs/adr/0047）。 */
@@ -141,7 +153,11 @@ class LibraryPresenter(
      * 違うのは注入されている `PlaybackController` の実装だけ。
      */
     fun play(albumId: AlbumId, startAt: TrackId) {
-        scope.launch { playAlbumUseCase(albumId, startAt = startAt) }
+        scope.launch {
+            // **鳴らせない形式は手前で断る**（docs/adr/0070 決定10）。
+            if (refuseIfUnsupported(startAt)) return@launch
+            playAlbumUseCase(albumId, startAt = startAt)
+        }
     }
 
     /**
@@ -170,7 +186,33 @@ class LibraryPresenter(
      * （[PlayFolderUseCase]）。ファイルブラウザとしての期待に合わせる。
      */
     fun playFolder(path: String, startAt: TrackId? = null, shuffled: Boolean = false) {
-        scope.launch { playFolderUseCase(path, startAt = startAt, shuffled = shuffled) }
+        scope.launch {
+            if (startAt != null && refuseIfUnsupported(startAt)) return@launch
+            playFolderUseCase(path, startAt = startAt, shuffled = shuffled)
+        }
+    }
+
+    /**
+     * 鳴らせない曲なら断って true（docs/adr/0070 決定10）。
+     *
+     * **押してから分かるのではなく、押した時点で理由を出す。**
+     * 黙って何も起きないと、壊れているのか対応していないのかが分からない。
+     *
+     * まとめ再生（アルバム・アーティスト・フォルダ）では**止めない。**
+     * 1曲が非対応でも残りは鳴るので、そこで止めると巻き添えになる
+     * （開けない曲は再生エンジンが飛ばす）。
+     */
+    private suspend fun refuseIfUnsupported(trackId: TrackId): Boolean {
+        val track = (library.getTrack(trackId) as? AppResult.Success)?.value ?: return false
+        if (PlayableFormats.supports(track)) return false
+
+        _notice.value = PlayableFormats.unsupportedMessage(track)
+        return true
+    }
+
+    /** 読んだら消す。**出しっぱなしにしない。** */
+    fun dismissNotice() {
+        _notice.value = null
     }
 
     /**
