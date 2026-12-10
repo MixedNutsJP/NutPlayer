@@ -93,6 +93,15 @@ sealed interface Destination {
         override val route: String = "user-guide"
     }
 
+    /**
+     * ライブラリの出所を選ぶ（docs/adr/0076 決定7）。
+     *
+     * **起動時の入口になりうる。** まだ選んでいなければここへ送る。
+     */
+    data object SourceChooser : Destination {
+        override val route: String = "source-chooser"
+    }
+
     /** ライセンス（docs/adr/0074 決定8）。設定から開く。 */
     data object License : Destination {
         override val route: String = "license"

@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.desktop.data
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.local.LocalLibraryScanner
+import com.mixednuts.nutplayer.local.PathAudioFileWalker
 import com.mixednuts.nutplayer.local.ScannedTrack
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
@@ -41,9 +42,11 @@ object LocalScanProbe {
         println()
 
         val scanner = LocalLibraryScanner()
+        // 歩き方はファイルシステム（docs/adr/0076 決定3）。
+        val walker = PathAudioFileWalker(root, LocalLibraryScanner.DEFAULT_EXTENSIONS)
 
         val scannedFirst: List<ScannedTrack>
-        val coldNanos = measureNanoTime { scannedFirst = scanner.scan(root) }
+        val coldNanos = measureNanoTime { scannedFirst = scanner.scan(walker) }
 
         /*
          * **2回目は索引を渡す**（docs/adr/0070 決定9）。
@@ -51,7 +54,7 @@ object LocalScanProbe {
          * 残るのは「歩く時間」だけになる。
          */
         val scannedSecond: List<ScannedTrack>
-        val warmNanos = measureNanoTime { scannedSecond = scanner.scan(root, scannedFirst) }
+        val warmNanos = measureNanoTime { scannedSecond = scanner.scan(walker, scannedFirst) }
 
         val first = scannedFirst.map { it.track }
         val second = scannedSecond.map { it.track }

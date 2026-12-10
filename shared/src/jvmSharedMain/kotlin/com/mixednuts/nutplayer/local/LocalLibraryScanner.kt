@@ -9,17 +9,9 @@ import com.mixednuts.nutplayer.domain.tag.TrackTags
 import com.mixednuts.nutplayer.tag.FlacTagReader
 import com.mixednuts.nutplayer.tag.Mp3TagReader
 import com.mixednuts.nutplayer.tag.WavTagReader
-import java.io.IOException
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
-import kotlin.io.path.extension
-import kotlin.io.path.nameWithoutExtension
 
 /**
- * 手元のフォルダを歩いて [Track] を作る（docs/adr/0070）。
+ * 歩いて見つけた音源から [Track] を作る（docs/adr/0070、歩き方は docs/adr/0076 決定3）。
  *
  * ```
  * ルート/シリーズ/アルバム/曲.flac
@@ -30,6 +22,13 @@ import kotlin.io.path.nameWithoutExtension
  * 速さが理由ではなく、**古くならない**のが理由。手元のファイルは
  * アプリの外で足され・消され・書き換えられる。
  *
+ * ## 歩き方は持たない
+ *
+ * **どう歩くかは [AudioFileWalker] に出した**（docs/adr/0076 決定3）。
+ * Windows はファイルシステム、Android は SAF で、**パスでは歩けない。**
+ * ここに残したのは「索引と突き合わせる」と「[Track] を組み立てる」の2つで、
+ * **そちらが本体。**
+ *
  * ## タグが無くても諦めない
  *
  * 読み手を持たない形式（`.m4a` など）や、タグが空のファイルでも
@@ -39,94 +38,51 @@ import kotlin.io.path.nameWithoutExtension
  */
 class LocalLibraryScanner(
     private val readers: List<TagReader> = listOf(FlacTagReader(), Mp3TagReader(), WavTagReader()),
-    /**
-     * 一覧に出す拡張子。**読み手を持たないものも含む**（決定10）。
-     *
-     * ここに無いものは音源ではないとみなして飛ばす（画像・歌詞・`.cue` など）。
-     */
-    private val audioExtensions: Set<String> = DEFAULT_EXTENSIONS,
 ) {
     private val readerByExtension: Map<String, TagReader> =
         readers.flatMap { reader -> reader.extensions.map { it to reader } }.toMap()
 
     /**
-     * [root] の下を歩く。**読めないファイルは飛ばし、投げない。**
+     * [walker] が返すものを [Track] にする。**読めないファイルは飛ばし、投げない。**
      *
      * **[previous] と一致したファイルはタグを読み直さない**（docs/adr/0070 決定9）。
      * 歩くのは毎回なので、足された・消えたファイルはその場で分かる。
      *
      * 返りの順序は決めない（並べるのは `InMemoryLibrary` の仕事）。
      */
-    fun scan(root: Path, previous: List<ScannedTrack> = emptyList()): List<ScannedTrack> {
-        if (!Files.isDirectory(root)) return emptyList()
-
+    fun scan(walker: AudioFileWalker, previous: List<ScannedTrack> = emptyList()): List<ScannedTrack> {
         val known = previous.associateBy { it.relativePath }
-        val found = mutableListOf<ScannedTrack>()
-
-        /*
-         * **`Files.walk` ではなく `walkFileTree` を使う**（2026-12-10 実測）。
-         *
-         * `walk` は `Path` しか渡してくれないので、大きさと更新時刻を取るのに
-         * `readAttributes` を**もう一度**呼ぶことになる。歩く側は既に属性を
-         * 取っているので、**同じ情報のために往復が2倍**になる。
-         * SMB 越しではそこが支配的で、実測で効く。
-         *
-         * `visitFile` は歩く過程で得た属性をそのまま渡してくれる。
-         */
-        Files.walkFileTree(
-            root,
-            object : SimpleFileVisitor<Path>() {
-                override fun visitFile(path: Path, attributes: BasicFileAttributes): FileVisitResult {
-                    if (attributes.isRegularFile && path.extension.lowercase() in audioExtensions) {
-                        runCatching { toScanned(root, path, attributes, known) }
-                            .getOrNull()
-                            ?.let(found::add)
-                    }
-                    return FileVisitResult.CONTINUE
-                }
-
-                /**
-                 * **1つ読めなくても歩き続ける。**
-                 * 権限の無いフォルダが1つあるだけで全部出ない、という状態を作らない。
-                 */
-                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult =
-                    FileVisitResult.CONTINUE
-            },
-        )
-
-        return found
+        return walker.walk()
+            .mapNotNull { file -> runCatching { toScanned(file, known) }.getOrNull() }
+            .toList()
     }
 
     /** 1ファイル。**前回と同じなら、タグを読まずに前回の値を返す。** */
-    private fun toScanned(
-        root: Path,
-        path: Path,
-        attributes: BasicFileAttributes,
-        known: Map<String, ScannedTrack>,
-    ): ScannedTrack {
-        val relativePath = root.relativize(path).toString().replace('\\', '/')
-        val sizeBytes = attributes.size()
-        val lastModifiedMillis = attributes.lastModifiedTime().toMillis()
-
-        known[relativePath]
-            ?.takeIf { it.matches(sizeBytes, lastModifiedMillis) }
+    private fun toScanned(file: WalkedFile, known: Map<String, ScannedTrack>): ScannedTrack {
+        known[file.relativePath]
+            ?.takeIf { it.matches(file.sizeBytes, file.lastModifiedMillis) }
             ?.let { return it }
 
         return ScannedTrack(
-            relativePath = relativePath,
-            sizeBytes = sizeBytes,
-            lastModifiedMillis = lastModifiedMillis,
-            track = toTrack(root, path),
+            relativePath = file.relativePath,
+            sizeBytes = file.sizeBytes,
+            lastModifiedMillis = file.lastModifiedMillis,
+            track = toTrack(file),
         )
     }
 
-    private fun toTrack(root: Path, path: Path): Track {
-        // **区切りを `/` に揃える。** id の素になるので、OS で変わってはいけない。
-        val relativePath = root.relativize(path).toString().replace('\\', '/')
+    private fun toTrack(file: WalkedFile): Track {
+        val relativePath = file.relativePath
         val parts = relativePath.split('/')
 
-        val extension = path.extension.lowercase()
-        val tags = readerByExtension[extension]?.read(path)
+        /*
+         * **拡張子は [WalkedFile.ref] のファイル名から取る**（docs/adr/0076 決定3）。
+         *
+         * 相対パスの最後の点から後ろを取ると、`μ's Complete BEST BOX Chapter.07/…`
+         * のような**点を含むフォルダ名**で `07/…` を掴む。
+         */
+        val extension = file.ref.fileName.substringAfterLast('.', "").lowercase()
+        val tags = readerByExtension[extension]?.read(file.ref)
             ?: TrackTags.empty(AudioCodec.fromExtension(extension))
 
         /*
@@ -148,7 +104,7 @@ class LocalLibraryScanner(
 
         return Track(
             id = LocalIds.trackId(relativePath),
-            title = tags.title?.takeIf { it.isNotBlank() } ?: path.nameWithoutExtension,
+            title = tags.title?.takeIf { it.isNotBlank() } ?: file.ref.fileName.substringBeforeLast('.'),
             artist = tags.artist?.takeIf { it.isNotBlank() } ?: albumArtist.value,
             albumId = LocalIds.albumId(albumArtist, albumTitle),
             albumTitle = albumTitle,
@@ -179,6 +135,7 @@ class LocalLibraryScanner(
          *
          * **鳴らせるかとは別。** `m4a` は Windows では鳴らないが、
          * 一覧には出して「非対応フォーマットです」と言う（docs/adr/0070 決定10）。
+         * **Android では鳴る**（docs/adr/0076 決定8）。
          */
         val DEFAULT_EXTENSIONS: Set<String> = setOf("flac", "mp3", "wav", "wave", "m4a", "aac", "mp4")
 

@@ -103,7 +103,7 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
 **手動の切り替えは置かない。** 切り替え忘れがそのまま通信量になるため、
 接続種別は端末に判定させる。
 
-### v8 で追加（2026-12-10・Windows 先行）
+### v8 で追加（2026-12-10 Windows / 2026-12-11 Android）
 
 | 機能 | 内容 |
 |---|---|
@@ -118,8 +118,32 @@ v1 では EQ / FX の**差し込み口だけ**を確保していた
 
 タグは**自前で読む**（FLAC / MP3 / WAV）。鳴らせない形式も一覧には出し、
 押したときに「非対応フォーマットです」と出す（ADR-0070 決定10）。
+**Android では AAC も鳴る**（Media3）ので、非対応の判定は platform ごと
+（→ [ADR-0076](adr/0076-play-a-local-library-on-android.md) 決定8）。
 
-**まず Windows のみ。** Android は後続。
+#### Android も対応した（2026-12-11・→ [ADR-0076](adr/0076-play-a-local-library-on-android.md)）
+
+**音源の読み方だけが違う。** Android はスコープドストレージのため
+`java.nio.file` で歩けない（コンパイルは通るが読めない）。
+**SAF でフォルダを選んでもらい**、`DocumentsContract` で歩く（決定1・3）。
+**権限ダイアログは出さない** — 選んだフォルダ以外は読めない。
+
+| | Windows | Android |
+|---|---|---|
+| 歩き方 | `Files.walkFileTree` | `DocumentsContract`（1ディレクトリ1クエリ） |
+| 音源を開く | `Files.newInputStream` | `contentResolver.openInputStream` |
+| 再生 | miniaudio | Media3（`content://` を `ContentDataSource` で開く） |
+| 索引 | `%LOCALAPPDATA%` の JSON | `filesDir` の JSON |
+
+**タグ読みと `Track` の組み立ては共有。** `TagReader` が受けるのを
+パスから「音源1件」の抽象（`AudioFileRef`）へ変えて、
+`shared/tag/` の3つは中身を変えずに両方で動く（決定2）。
+
+**ID も共有の規則。** 選んだ根からの相対パスの md5 なので、
+同じ音源を両方に入れれば**同じ ID になり M3U が相互に読める**（決定4）。
+
+実測（Flip6 / 内部ストレージ / 13 曲）: **初回 717 ms / 2回目 64 ms**。
+**1,900 曲での初回は未測定。**
 
 ### Windows 版（2026-08-11 着手・未完成）
 

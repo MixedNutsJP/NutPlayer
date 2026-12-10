@@ -18,6 +18,7 @@ import com.mixednuts.nutplayer.ui.component.MiniPlayer
 import com.mixednuts.nutplayer.ui.screen.album.AlbumDetailScreen
 import com.mixednuts.nutplayer.ui.screen.effect.AudioEffectScreen
 import com.mixednuts.nutplayer.ui.screen.about.LicenseScreen
+import com.mixednuts.nutplayer.ui.screen.source.SourceChooserScreen
 import com.mixednuts.nutplayer.ui.screen.guide.UserGuideScreen
 import com.mixednuts.nutplayer.ui.screen.artist.ArtistDetailScreen
 import com.mixednuts.nutplayer.ui.screen.library.LibraryScreen
@@ -50,6 +51,9 @@ fun NutPlayerNavHost(
 
     val start = (root as? RootUiState.Routed)?.start ?: Destination.Splash
 
+    // 前に選んだフォルダ（docs/adr/0076 決定7）。選び直さずに済ませられるように出す。
+    val savedOfflineRoot by rootViewModel.savedOfflineRoot.collectAsStateWithLifecycle()
+
     // リフレッシュ失敗などでセッションを失ったらログイン画面へ戻す。
     // 判定は Root に集約してあり、各画面では行わない。
     LaunchedEffect(session) {
@@ -61,7 +65,10 @@ fun NutPlayerNavHost(
             // ここに入れないと、読んでいる最中にセッションが切れて画面が消える。
             current == Destination.UserGuide.route ||
             // ライセンスも同じ（docs/adr/0074 決定8）。**認証と関係のない表示。**
-            current == Destination.License.route
+            current == Destination.License.route ||
+            // 出所の選択も認証の前（docs/adr/0076 決定7）。
+            // **オフラインを選ぼうとしている人をログイン画面へ送らない。**
+            current == Destination.SourceChooser.route
         if (session is Session.Unauthenticated && !onAuthScreen && root is RootUiState.Routed) {
             navController.navigate(Destination.Login.route) {
                 popUpTo(0) { inclusive = true }
@@ -297,6 +304,20 @@ fun NutPlayerNavHost(
             LicenseScreen(onBack = navController::popBackStack)
         }
 
+        /*
+         * 出所の選択（docs/adr/0076 決定7）。
+         *
+         * **選んだら `RootViewModel` が振り分け直す。** ここで遷移先を
+         * 決めないのは、オフラインなら Library・オンラインなら接続先か
+         * ログインへ、と判定が分かれるため（判定を1か所に集める）。
+         */
+        composable(Destination.SourceChooser.route) {
+            SourceChooserScreen(
+                onChoose = rootViewModel::onSourceChosen,
+                savedOfflineRoot = savedOfflineRoot,
+            )
+        }
+
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = navController::popBackStack,
@@ -308,6 +329,8 @@ fun NutPlayerNavHost(
                 },
                 onUserGuideClick = openUserGuide,
                 onLicenseClick = { navController.navigate(Destination.License.route) },
+                // 出所を選び直す（docs/adr/0076 決定7）。
+                onSourceClick = { navController.navigate(Destination.SourceChooser.route) },
                 onLoggedOut = {
                     navController.navigate(Destination.Login.route) {
                         popUpTo(0) { inclusive = true }

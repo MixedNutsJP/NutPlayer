@@ -2,11 +2,10 @@ package com.mixednuts.nutplayer.tag
 
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.tag.EmbeddedPicture
+import com.mixednuts.nutplayer.domain.tag.AudioFileRef
 import com.mixednuts.nutplayer.domain.tag.TagReader
 import com.mixednuts.nutplayer.domain.tag.TrackTags
 import java.io.DataInputStream
-import java.nio.file.Files
-import java.nio.file.Path
 
 /**
  * FLAC を読む（docs/adr/0070 決定6）。
@@ -35,8 +34,8 @@ class FlacTagReader : TagReader {
 
     override val extensions: Set<String> = setOf("flac")
 
-    override fun read(path: Path): TrackTags? = runCatching {
-        Files.newInputStream(path).buffered().use { stream ->
+    override fun read(file: AudioFileRef): TrackTags? = runCatching {
+        file.openStream().buffered().use { stream ->
             val input = DataInputStream(stream)
 
             val magic = ByteArray(MAGIC.size)

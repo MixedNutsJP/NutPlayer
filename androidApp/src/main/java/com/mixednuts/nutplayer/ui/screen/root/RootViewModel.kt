@@ -6,6 +6,8 @@ import com.mixednuts.nutplayer.deeplink.HandoffLink
 import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.domain.library.LibrarySource
+import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -60,6 +63,13 @@ sealed interface HandoffStatus {
 class RootViewModel @Inject constructor(
     private val restoreSession: RestoreSessionUseCase,
     private val settingsRepository: SettingsRepository,
+    /**
+     * ライブラリの出所（docs/adr/0076 決定7）。
+     *
+     * **保存・許可・差し替えを1つの口にまとめてある。**
+     * ここで順番を間違えると「選んだのに読めない」状態になるため。
+     */
+    private val librarySources: LibrarySourceGateway,
     private val exchangeHandoffCode: ExchangeHandoffCodeUseCase,
     handoffLinkReceiver: HandoffLinkReceiver,
     observeSession: ObserveSessionUseCase,
@@ -70,6 +80,16 @@ class RootViewModel @Inject constructor(
 
     private val handoffState = MutableStateFlow<HandoffStatus>(HandoffStatus.Idle)
     val handoff: StateFlow<HandoffStatus> = handoffState.asStateFlow()
+
+    /**
+     * 前に選んだフォルダ（docs/adr/0076 決定7）。
+     *
+     * **選び直さずに済ませられるように出す。** 出所をオンラインへ変えて
+     * 戻ってきた人に、同じフォルダを探させない。
+     */
+    val savedOfflineRoot: StateFlow<String> = librarySources.observe()
+        .map { (it as? LibrarySource.Offline)?.root.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     /** セッション喪失（リフレッシュ失敗）を UI が拾ってログイン画面へ戻すために公開する。 */
     val session: StateFlow<Session> = observeSession()
@@ -95,6 +115,21 @@ class RootViewModel @Inject constructor(
         viewModelScope.launch {
             handoffLinkReceiver.links.collect { link ->
                 routing.withLock { begin(link) }
+            }
+        }
+    }
+
+    /**
+     * 出所を選んだ（docs/adr/0076 決定7）。
+     *
+     * **オフラインは読み取りの許可を永続化する。** `takePersistableUriPermission`
+     * を呼ばないと、次に起動したときに同じフォルダを読めない。
+     */
+    fun onSourceChosen(source: LibrarySource) {
+        viewModelScope.launch {
+            routing.withLock {
+                librarySources.choose(source)
+                decide()
             }
         }
     }
@@ -160,6 +195,32 @@ class RootViewModel @Inject constructor(
     }
 
     private suspend fun decide() {
+        /*
+         * **出所を先に決める**（docs/adr/0076 決定7）。
+         *
+         * まだ選んでいなければ選択画面へ。既定でどちらにも寄せないので、
+         * **サーバを持たない人がログイン画面で詰まらない**（docs/adr/0070 決定5）。
+         */
+        val source = librarySources.read()
+        if (source == null) {
+            uiState.value = RootUiState.Routed(Destination.SourceChooser)
+            return
+        }
+
+        /*
+         * **オフラインならログインを求めない。** 繋ぐ先が無いので
+         * セッションの復元も接続先の確認も意味が無い。
+         */
+        if (source is LibrarySource.Offline) {
+            librarySources.apply(source)
+            uiState.value = RootUiState.Routed(
+                if (source.isConfigured) Destination.Library else Destination.SourceChooser,
+            )
+            return
+        }
+
+        librarySources.apply(source)
+
         if (!settingsRepository.observeSettings().first().isServerConfigured) {
             uiState.value = RootUiState.Routed(Destination.ServerSetup)
             return

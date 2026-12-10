@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mixednuts.nutplayer.BuildConfig
 import com.mixednuts.nutplayer.about.LicenseNotice
 import com.mixednuts.nutplayer.domain.auth.Session
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.model.StreamQualityPreference
 import com.mixednuts.nutplayer.domain.repository.AppSettings
@@ -61,11 +62,14 @@ fun SettingsScreen(
     onAudioEffectClick: () -> Unit,
     onUserGuideClick: () -> Unit,
     onLicenseClick: () -> Unit,
+    /** 出所を選び直す（docs/adr/0076 決定7）。 */
+    onSourceClick: () -> Unit,
     onLoggedOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     updateViewModel: AppUpdateViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val librarySource by viewModel.librarySource.collectAsStateWithLifecycle()
     val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
     var editingCacheLimit by remember { mutableStateOf(false) }
 
@@ -151,24 +155,30 @@ fun SettingsScreen(
                 .padding(inner)
                 .verticalScroll(rememberScrollState()),
         ) {
-            val session = current.session
+            /*
+             * ライブラリの出所（docs/adr/0076 決定7）。
+             *
+             * **一番上に置く。** ここが何を見ているかで下の項目の意味が変わる
+             * （サーバはオンラインのときだけ、音源の置き場はオフラインのときだけ）。
+             * Windows 版も同じ並び。
+             */
             ListItem(
-                headlineContent = { Text("アカウント") },
+                modifier = Modifier.clickable { onSourceClick() },
+                headlineContent = { Text("ライブラリの出所") },
                 supportingContent = {
                     Text(
-                        when (session) {
-                            is Session.Authenticated -> session.user.displayName
-                            Session.Unauthenticated -> "未ログイン"
+                        when (val source = librarySource) {
+                            null -> "未選択"
+                            LibrarySource.Online -> source.label
+                            is LibrarySource.Offline ->
+                                if (source.isConfigured) {
+                                    "${source.label}・フォルダを選択済み"
+                                } else {
+                                    "${source.label}・フォルダ未選択"
+                                }
                         },
                     )
                 },
-            )
-            HorizontalDivider()
-
-            ListItem(
-                modifier = Modifier.clickable { onServerClick() },
-                headlineContent = { Text("サーバ") },
-                supportingContent = { Text(current.settings.serverBaseUrl) },
                 trailingContent = {
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -178,27 +188,70 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
-            ListItem(
-                modifier = Modifier.clickable { editingCacheLimit = true },
-                headlineContent = { Text("音声キャッシュ上限") },
-                supportingContent = {
-                    Text("${current.settings.audioCacheLimitBytes / GIB} GB・変更は次回起動から")
-                },
-                trailingContent = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                    )
-                },
-            )
-            HorizontalDivider()
+            /*
+             * **オフラインではアカウントを出さない**（docs/adr/0076 決定7）。
+             * ログインする相手が居ないので、「未ログイン」と出すのは嘘に近い。
+             */
+            val session = current.session
+            if (librarySource is LibrarySource.Online) {
+                ListItem(
+                    headlineContent = { Text("アカウント") },
+                    supportingContent = {
+                        Text(
+                            when (session) {
+                                is Session.Authenticated -> session.user.displayName
+                                Session.Unauthenticated -> "未ログイン"
+                            },
+                        )
+                    },
+                )
+                HorizontalDivider()
+            }
 
-            StreamQualitySection(
-                preference = current.settings.streamQuality,
-                onUnmeteredSelected = viewModel::onUnmeteredQualitySelected,
-                onMeteredSelected = viewModel::onMeteredQualitySelected,
-            )
-            HorizontalDivider()
+
+            /*
+             * **ここから下の3つはオンラインのときだけ出す。**
+             *
+             * 接続先・音声キャッシュ上限・ストリーム音質は、
+             * どれも**サーバから受け取ることが前提**の設定。
+             * オフラインでは触っても何も変わらないので、出すと嘘になる。
+             */
+            if (librarySource is LibrarySource.Online) {
+                ListItem(
+                    modifier = Modifier.clickable { onServerClick() },
+                    headlineContent = { Text("サーバ") },
+                    supportingContent = { Text(current.settings.serverBaseUrl) },
+                    trailingContent = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                        )
+                    },
+                )
+                HorizontalDivider()
+
+                ListItem(
+                    modifier = Modifier.clickable { editingCacheLimit = true },
+                    headlineContent = { Text("音声キャッシュ上限") },
+                    supportingContent = {
+                        Text("${current.settings.audioCacheLimitBytes / GIB} GB・変更は次回起動から")
+                    },
+                    trailingContent = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                        )
+                    },
+                )
+                HorizontalDivider()
+
+                StreamQualitySection(
+                    preference = current.settings.streamQuality,
+                    onUnmeteredSelected = viewModel::onUnmeteredQualitySelected,
+                    onMeteredSelected = viewModel::onMeteredQualitySelected,
+                )
+                HorizontalDivider()
+            }
 
             ListItem(
                 modifier = Modifier.clickable { onAudioEffectClick() },
@@ -253,11 +306,14 @@ fun SettingsScreen(
             )
             HorizontalDivider()
 
-            TextButton(
-                onClick = viewModel::onLogOut,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-                Text("ログアウト", color = MaterialTheme.colorScheme.error)
+            // **オフラインではログアウトを出さない。** 切る相手が居ない。
+            if (librarySource is LibrarySource.Online) {
+                TextButton(
+                    onClick = viewModel::onLogOut,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) {
+                    Text("ログアウト", color = MaterialTheme.colorScheme.error)
+                }
             }
 
             AppInfoFooter()

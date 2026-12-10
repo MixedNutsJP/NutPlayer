@@ -3,6 +3,8 @@ package com.mixednuts.nutplayer.ui.screen.root
 import com.mixednuts.nutplayer.deeplink.HandoffLink
 import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.deeplink.HandoffServerUrl
+import com.mixednuts.nutplayer.domain.library.LibrarySource
+import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
 import com.mixednuts.nutplayer.domain.auth.Credentials
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Permission
@@ -114,13 +116,47 @@ class RootViewModelTest {
     private fun viewModel(
         hasStoredToken: Boolean = false,
         settings: FakeSettingsRepository = FakeSettingsRepository(hasStoredToken),
+        /**
+         * 出所（docs/adr/0076 決定7）。
+         *
+         * **既定はオンライン。** 既存の試験はどれも引き継ぎログインと
+         * セッションの振り分けを見ているので、出所を選び終えた状態から始める。
+         */
+        sources: FakeLibrarySourceGateway = FakeLibrarySourceGateway(LibrarySource.Online),
     ) = RootViewModel(
         restoreSession = RestoreSessionUseCase(auth),
         settingsRepository = settings,
+        librarySources = sources,
         exchangeHandoffCode = ExchangeHandoffCodeUseCase(auth),
         handoffLinkReceiver = receiver,
         observeSession = ObserveSessionUseCase(auth),
     )
+
+    /**
+     * 出所の偽物。
+     *
+     * **反映した回数を覚える。** 起動のたびに反映されることと、
+     * 選んだときに保存されることを別々に確かめられるようにする。
+     */
+    private class FakeLibrarySourceGateway(initial: LibrarySource?) : LibrarySourceGateway {
+
+        private val state = MutableStateFlow(initial)
+
+        val applied = mutableListOf<LibrarySource>()
+
+        override fun observe(): Flow<LibrarySource?> = state
+
+        override suspend fun read(): LibrarySource? = state.value
+
+        override suspend fun choose(source: LibrarySource) {
+            state.value = source
+            apply(source)
+        }
+
+        override suspend fun apply(source: LibrarySource) {
+            applied.add(source)
+        }
+    }
 
     /** 接続先未設定の端末（新規インストール相当）。 */
     private fun unconfigured() = FakeSettingsRepository(hasToken = false, serverBaseUrl = "")

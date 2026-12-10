@@ -47,6 +47,8 @@ import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.model.AppPlatform
 import com.mixednuts.nutplayer.update.GitHubAppUpdateRepository
 import com.mixednuts.nutplayer.local.LocalLibraryRepository
+import com.mixednuts.nutplayer.local.LocalLibraryScanner
+import com.mixednuts.nutplayer.local.PathAudioFileWalker
 import com.mixednuts.nutplayer.domain.playback.PlaybackController
 import com.mixednuts.nutplayer.domain.playback.QueueStarter
 import com.mixednuts.nutplayer.domain.repository.AuthRepository
@@ -198,8 +200,11 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
     private fun offlineParts(source: LibrarySource.Offline): LibraryParts {
         val root = Path.of(source.root)
         val library = LocalLibraryRepository(
-            root = root,
-            // 歩くのは毎回、読むのは変わったものだけ（docs/adr/0070 決定9）。
+            // 歩き方はファイルシステム（docs/adr/0076 決定3）。
+            // Android は SAF なので、ここだけが platform ごとに違う。
+            walker = PathAudioFileWalker(root, LocalLibraryScanner.DEFAULT_EXTENSIONS),
+            indexKey = root.toString(),
+            // 歩くのは毎回、読むのは変わった分だけ（docs/adr/0070 決定9）。
             index = DesktopScanIndexStore(),
         )
         return LibraryParts(

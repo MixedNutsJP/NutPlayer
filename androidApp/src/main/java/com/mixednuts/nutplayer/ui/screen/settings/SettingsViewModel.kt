@@ -6,6 +6,8 @@ import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.repository.AppSettings
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
+import com.mixednuts.nutplayer.data.preference.SettingsDataStore
+import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import com.mixednuts.nutplayer.domain.usecase.ObserveSessionUseCase
@@ -31,6 +33,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     observeSession: ObserveSessionUseCase,
     private val settingsRepository: SettingsRepository,
+    /** ライブラリの出所（docs/adr/0076 決定7）。 */
+    settings: SettingsDataStore,
     audioEffectRepository: AudioEffectRepository,
     private val logOut: LogOutUseCase,
 ) : ViewModel() {
@@ -46,6 +50,14 @@ class SettingsViewModel @Inject constructor(
 
     private val loggedOutState = MutableStateFlow(false)
     val loggedOut: StateFlow<Boolean> = loggedOutState.asStateFlow()
+
+    /**
+     * いまの出所。**未選択なら null**（docs/adr/0070 決定5）。
+     *
+     * 設定の一番上に出し、押せば選択画面へ戻る。
+     */
+    val librarySource: StateFlow<LibrarySource?> = settings.observeLibrarySource()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /**
      * 音質は接続種別ごとに持つ（docs/adr/0025）。

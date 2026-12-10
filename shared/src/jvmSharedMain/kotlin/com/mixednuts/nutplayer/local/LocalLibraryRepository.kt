@@ -15,7 +15,6 @@ import com.mixednuts.nutplayer.repository.InMemoryLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import java.nio.file.Path
 
 /**
  * 手元のフォルダを見る [LibraryRepository]（docs/adr/0070）。
@@ -31,11 +30,24 @@ import java.nio.file.Path
  *
  * | | サーバ版 | こちら |
  * |---|---|---|
- * | [sync] | HTTP で全件取得 | **フォルダを歩く**（docs/adr/0070 決定9） |
+ * | [sync] | HTTP で全件取得 | **置き場を歩く**（docs/adr/0070 決定9。歩き方は docs/adr/0076 決定3） |
  * | [getTrack] | 手元に無ければ問い合わせる | **手元に無ければ無い。** 問い合わせ先が無い |
  */
 class LocalLibraryRepository(
-    private val root: Path,
+    /**
+     * 音源の置き場を歩く手（docs/adr/0076 決定3）。
+     *
+     * **パスを受けない。** Android はパスでは歩けないので
+     * （スコープドストレージ）、歩き方ごと外から渡す。
+     */
+    private val walker: AudioFileWalker,
+    /**
+     * 索引を引くときのキー（docs/adr/0070 決定9）。
+     *
+     * **置き場を一意に表すもの。** Windows は根のパス、Android は SAF の tree URI。
+     * 置き場を変えたら索引も別物として扱われる（同じキーなら前回の結果が効く）。
+     */
+    private val indexKey: String,
     private val scanner: LocalLibraryScanner = LocalLibraryScanner(),
     /**
      * 読み直しを省くための索引（docs/adr/0070 決定9）。
@@ -76,9 +88,10 @@ class LocalLibraryRepository(
      * （サーバ版の `SyncLibraryUseCase` と同じ入口を通る）。
      */
     override suspend fun sync(): AppResult<SyncSummary> = withContext(Dispatchers.IO) {
-        val key = root.toString()
+        val startedAt = System.nanoTime()
+        val previous = index.read(indexKey)
 
-        val scanned = runCatching { scanner.scan(root, index.read(key)) }.getOrElse {
+        val scanned = runCatching { scanner.scan(walker, previous) }.getOrElse {
             return@withContext AppResult.Failure(AppError.Unexpected("音源を読み取れません: ${it.message}"))
         }
 
@@ -87,7 +100,20 @@ class LocalLibraryRepository(
 
         library.replaceAll(tracks)
         // **書くのは読み終えた後。** 途中で落ちたら索引は前のままで、次回読み直すだけ。
-        index.write(key, scanned)
+        index.write(indexKey, scanned)
+
+        /*
+         * **走査にかかった時間を残す**（docs/adr/0076 決定10）。
+         *
+         * 「遅い」という報告を受けたときに、歩くのが遅いのか
+         * タグを読み直しているのかを切り分ける手掛かりになる。
+         * 索引が効いていれば `読み直し` が 0 になる。
+         */
+        val reused = scanned.count { previous.contains(it) }
+        println(
+            "[scan] ${tracks.size} 曲 / ${(System.nanoTime() - startedAt) / 1_000_000} ms " +
+                "（索引から再利用 $reused 曲・読み直し ${tracks.size - reused} 曲）",
+        )
 
         AppResult.Success(SyncSummary(updatedCount = tracks.size, deletedCount = removed))
     }

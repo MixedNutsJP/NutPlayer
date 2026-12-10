@@ -20,6 +20,19 @@ class LocalLibraryScannerTest {
 
     private val scanner = LocalLibraryScanner()
 
+    /**
+     * 根を渡すだけで歩けるようにする（docs/adr/0076 決定3）。
+     *
+     * 本体は [AudioFileWalker] を受けるようになったが、**この試験が見たいのは
+     * 歩いた後の埋め方と索引の効き方**なので、入口を1つ畳んでおく。
+     * SAF 側の歩き方は `androidApp` の試験で見る。
+     */
+    private fun LocalLibraryScanner.scan(
+        root: Path,
+        previous: List<ScannedTrack> = emptyList(),
+    ): List<ScannedTrack> =
+        scan(PathAudioFileWalker(root, LocalLibraryScanner.DEFAULT_EXTENSIONS), previous)
+
     @Test
     fun `音源だけを拾い、それ以外は飛ばす`() = withTree { root ->
         file(root, "シリーズ/アルバム/01.flac")
@@ -63,6 +76,34 @@ class LocalLibraryScannerTest {
         file(root, "a/b/c.flac")
 
         assertEquals("a/b/c.flac", scanner.scan(root).first().track.relativePath)
+    }
+
+    /**
+     * **フォルダ名に点が入っていても拡張子を取り違えない**（docs/adr/0076 決定3）。
+     *
+     * 題材のアルバムが `μ's Complete BEST BOX Chapter.07`。
+     * 相対パスの最後の点から後ろを取ると `07/001-Love marginal_15243994.flac`
+     * を掴み、**音源を1つも拾えなくなる。**
+     */
+    @Test
+    fun `点を含むフォルダ名でも拡張子を取り違えない`() = withTree { root ->
+        file(root, "ラブライブ/μ's/μ's Complete BEST BOX Chapter.07/001-Love marginal.flac")
+
+        val found = scanner.scan(root)
+        assertEquals(1, found.size)
+        assertEquals(AudioCodec.FLAC, found.first().track.quality.codec)
+        assertEquals("001-Love marginal", found.first().track.title)
+        assertEquals("μ's Complete BEST BOX Chapter.07", found.first().track.albumTitle)
+    }
+
+    /** **非 ASCII の相対パスでも id が安定する**（docs/adr/0076 決定4）。 */
+    @Test
+    fun `非 ASCII の相対パスでも同じ id が出る`() = withTree { root ->
+        val relative = "ラブライブ/μ's/μ's Complete BEST BOX Chapter.07/001-Love marginal.flac"
+        file(root, relative)
+
+        val track = scanner.scan(root).first().track
+        assertEquals(LocalIds.trackId(relative), track.id)
     }
 
     @Test

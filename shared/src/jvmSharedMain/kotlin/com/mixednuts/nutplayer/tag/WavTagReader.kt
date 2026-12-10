@@ -1,10 +1,9 @@
 package com.mixednuts.nutplayer.tag
 
 import com.mixednuts.nutplayer.domain.model.AudioCodec
+import com.mixednuts.nutplayer.domain.tag.AudioFileRef
 import com.mixednuts.nutplayer.domain.tag.TagReader
 import com.mixednuts.nutplayer.domain.tag.TrackTags
-import java.nio.file.Files
-import java.nio.file.Path
 
 /**
  * WAV を読む（docs/adr/0070 決定6）。
@@ -32,8 +31,8 @@ class WavTagReader : TagReader {
 
     override val extensions: Set<String> = setOf("wav")
 
-    override fun read(path: Path): TrackTags? = runCatching {
-        val head = Files.newInputStream(path).buffered().use { it.readNBytes(HEAD_BYTES) }
+    override fun read(file: AudioFileRef): TrackTags? = runCatching {
+        val head = file.openStream().buffered().use { it.readNBytes(HEAD_BYTES) }
         if (head.size < HEADER_BYTES || !isRiffWave(head)) return null
 
         val chunks = collect(head, offset = HEADER_BYTES, into = Chunks())

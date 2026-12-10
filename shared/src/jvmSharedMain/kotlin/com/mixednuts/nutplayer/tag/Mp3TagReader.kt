@@ -1,11 +1,9 @@
 package com.mixednuts.nutplayer.tag
 
 import com.mixednuts.nutplayer.domain.model.AudioCodec
+import com.mixednuts.nutplayer.domain.tag.AudioFileRef
 import com.mixednuts.nutplayer.domain.tag.TagReader
 import com.mixednuts.nutplayer.domain.tag.TrackTags
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.fileSize
 
 /**
  * MP3 を読む（docs/adr/0070 決定6）。
@@ -25,8 +23,8 @@ class Mp3TagReader : TagReader {
 
     override val extensions: Set<String> = setOf("mp3")
 
-    override fun read(path: Path): TrackTags? = runCatching {
-        val head = readHead(path)
+    override fun read(file: AudioFileRef): TrackTags? = runCatching {
+        val head = readHead(file)
         if (head.isEmpty()) return null
 
         val tags = Id3v2.parse(head)
@@ -36,7 +34,7 @@ class Mp3TagReader : TagReader {
             data = head,
             from = tagLength,
             // 音声部分の大きさ。**末尾の ID3v1（128 バイト）は誤差として無視する。**
-            audioBytes = (path.fileSize() - tagLength).coerceAtLeast(0L),
+            audioBytes = (file.sizeBytes - tagLength).coerceAtLeast(0L),
         )
 
         TrackTags(
@@ -58,8 +56,8 @@ class Mp3TagReader : TagReader {
     }.getOrNull()
 
     /** 先頭 [HEAD_BYTES] まで。ファイルがそれより小さければ全部。 */
-    private fun readHead(path: Path): ByteArray =
-        Files.newInputStream(path).buffered().use { stream ->
+    private fun readHead(file: AudioFileRef): ByteArray =
+        file.openStream().buffered().use { stream ->
             stream.readNBytes(HEAD_BYTES)
         }
 

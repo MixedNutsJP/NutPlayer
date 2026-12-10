@@ -3,6 +3,7 @@ package com.mixednuts.nutplayer.desktop.image
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.tag.TagReader
+import com.mixednuts.nutplayer.local.PathAudioFileRef
 import com.mixednuts.nutplayer.tag.FlacTagReader
 import com.mixednuts.nutplayer.tag.Mp3TagReader
 import com.mixednuts.nutplayer.tag.WavTagReader
@@ -60,7 +61,8 @@ class LocalCoverSource(
 
     private fun embeddedIn(path: Path): ByteArray? {
         val reader = readerByExtension[path.extension.lowercase()] ?: return null
-        return runCatching { reader.read(path)?.picture?.bytes }.getOrNull()?.takeIf { it.isNotEmpty() }
+        return runCatching { reader.read(PathAudioFileRef(path))?.picture?.bytes }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     /**

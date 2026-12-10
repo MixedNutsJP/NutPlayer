@@ -1,9 +1,10 @@
 package com.mixednuts.nutplayer.di
 
+import android.content.ContentResolver
+import android.content.Context
 import com.mixednuts.nutplayer.data.repository.AndroidAppUpdateRepository
 import com.mixednuts.nutplayer.data.repository.AudioEffectRepositoryImpl
 import com.mixednuts.nutplayer.repository.AuthRepositoryImpl
-import com.mixednuts.nutplayer.data.repository.LibraryRepositoryImpl
 import com.mixednuts.nutplayer.data.file.AndroidDocumentGateway
 import com.mixednuts.nutplayer.data.network.AndroidNetworkStateProvider
 import com.mixednuts.nutplayer.data.repository.PlaybackModeRepositoryImpl
@@ -19,10 +20,14 @@ import com.mixednuts.nutplayer.domain.repository.PlaybackModeRepository
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.time.Clock
+import com.mixednuts.nutplayer.data.local.AndroidLibrarySourceGateway
+import com.mixednuts.nutplayer.data.local.OfflineLibrarySwitch
+import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
@@ -39,9 +44,12 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
 
-    @Binds
-    @Singleton
-    abstract fun bindLibraryRepository(impl: LibraryRepositoryImpl): LibraryRepository
+    /*
+     * [LibraryRepository] は **@Binds で直に差さない**（docs/adr/0076 決定7）。
+     * 出所で中身が入れ替わるので、`OfflineLibrarySwitch` が持つ器を渡す。
+     * 束縛は下の companion の @Provides。
+     */
+
 
     @Binds
     @Singleton
@@ -74,6 +82,13 @@ abstract class RepositoryModule {
         impl: AndroidAppUpdateRepository,
     ): AppUpdateRepository
 
+    /** 出所の読み書きと反映（docs/adr/0076 決定7）。 */
+    @Binds
+    @Singleton
+    abstract fun bindLibrarySourceGateway(
+        impl: AndroidLibrarySourceGateway,
+    ): LibrarySourceGateway
+
     @Binds
     @Singleton
     abstract fun bindDocumentGateway(impl: AndroidDocumentGateway): DocumentGateway
@@ -89,5 +104,22 @@ abstract class RepositoryModule {
         @Provides
         @Singleton
         fun provideClock(): Clock = Clock { System.currentTimeMillis() }
+
+        /**
+         * 出所で入れ替わるライブラリ（docs/adr/0076 決定7）。
+         *
+         * **画面も使いどころもこの器を握る。** 出所を変えるたびに
+         * 組み立て直すなら画面ごと作り直すことになる（docs/adr/0070 決定1）。
+         */
+        @Provides
+        @Singleton
+        fun provideLibraryRepository(switch: OfflineLibrarySwitch): LibraryRepository =
+            switch.library
+
+        /** SAF で音源を開くのに要る（docs/adr/0076 決定1）。 */
+        @Provides
+        @Singleton
+        fun provideContentResolver(@ApplicationContext context: Context): ContentResolver =
+            context.contentResolver
     }
 }

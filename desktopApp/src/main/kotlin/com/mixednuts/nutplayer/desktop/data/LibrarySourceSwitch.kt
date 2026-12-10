@@ -2,19 +2,15 @@ package com.mixednuts.nutplayer.desktop.data
 
 import com.mixednuts.nutplayer.domain.audio.AudioSource
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
-import com.mixednuts.nutplayer.domain.folder.FolderTree
 import com.mixednuts.nutplayer.domain.model.Album
-import com.mixednuts.nutplayer.domain.model.AlbumFilter
-import com.mixednuts.nutplayer.domain.model.AlbumId
-import com.mixednuts.nutplayer.domain.model.Artist
 import com.mixednuts.nutplayer.domain.model.Playlist
 import com.mixednuts.nutplayer.domain.model.PlaylistId
 import com.mixednuts.nutplayer.domain.model.PlaylistSummary
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
+import com.mixednuts.nutplayer.local.SwitchableLibraryRepository
 import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
-import com.mixednuts.nutplayer.domain.repository.SyncSummary
 import com.mixednuts.nutplayer.domain.result.AppResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -55,38 +51,16 @@ class LibrarySourceSwitch(initial: LibraryParts) {
     /** 中身を入れ替える。**呼ぶ前に再生を止めること**（docs/adr/0070 決定5）。 */
     fun replaceWith(next: LibraryParts) {
         parts.value = next
+        library.replaceWith(next.library)
     }
 
     /**
      * 画面と使いどころへ渡す [LibraryRepository]。
      *
-     * `observe` 系は**出所が変わると流し直す**（[flatMapLatest]）。
-     * 繋ぎ替えないと、切り替えた後も前の出所の一覧が出たままになる。
+     * **繋ぎ替えの規則は `shared` の [SwitchableLibraryRepository]**
+     * （docs/adr/0076 決定7）。Android 側も同じものを使う。
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val library: LibraryRepository = object : LibraryRepository {
-
-        override fun observeFolderTree(): Flow<FolderTree> =
-            parts.flatMapLatest { it.library.observeFolderTree() }
-
-        override fun observeArtists(): Flow<List<Artist>> =
-            parts.flatMapLatest { it.library.observeArtists() }
-
-        override fun observeAlbums(filter: AlbumFilter): Flow<List<Album>> =
-            parts.flatMapLatest { it.library.observeAlbums(filter) }
-
-        override fun observeTracks(albumId: AlbumId): Flow<List<Track>> =
-            parts.flatMapLatest { it.library.observeTracks(albumId) }
-
-        override fun observeAllTracks(): Flow<List<Track>> =
-            parts.flatMapLatest { it.library.observeAllTracks() }
-
-        override suspend fun getTrack(id: TrackId): AppResult<Track> = current.library.getTrack(id)
-
-        override suspend fun sync(): AppResult<SyncSummary> = current.library.sync()
-
-        override suspend fun clearCache() = current.library.clearCache()
-    }
+    val library: SwitchableLibraryRepository = SwitchableLibraryRepository(initial.library)
 
     /**
      * 再生エンジンへ渡す [AudioSourceFactory]。

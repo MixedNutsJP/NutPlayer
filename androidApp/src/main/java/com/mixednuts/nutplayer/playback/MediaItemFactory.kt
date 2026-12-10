@@ -12,11 +12,24 @@ import javax.inject.Singleton
  *
  * MediaMetadata を埋めておくと、通知・ロック画面・Bluetooth 機器・Android Auto の
  * 表示がすべて揃う。ここを省くとファイル名が出るだけになる。
+ *
+ * ## 出所で宛先が変わる（docs/adr/0076 決定6）
+ *
+ * | | 音源 | ジャケット |
+ * |---|---|---|
+ * | オンライン | サーバの `/stream/{id}` | サーバの `/cover/{albumId}` |
+ * | オフライン | **SAF の `content://`** | **埋め込み画像**（Media3 がメタデータから拾う） |
+ *
+ * **`setMimeType` は呼ばない**（docs/adr/0025 決定4）。
+ * URL に拡張子が無いので元から中身で判別させており、
+ * `content://` でもそのまま効く。
  */
 @Singleton
 class MediaItemFactory @Inject constructor(
     private val urlBuilder: StreamUrlBuilder,
     private val qualityResolver: StreamQualityResolver,
+    /** オフラインのとき、曲の在りかを引く（docs/adr/0076 決定6）。 */
+    private val localUris: LocalTrackUris,
 ) {
     suspend fun create(track: Track): MediaItem = create(track, qualityResolver.resolve())
 
@@ -44,11 +57,26 @@ class MediaItemFactory @Inject constructor(
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .apply {
-                if (track.hasArtwork) {
+                /*
+                 * **オフラインではジャケットの URI を入れない**（docs/adr/0076 決定6）。
+                 *
+                 * サーバの `cover` は接続先が要る。手元のファイルは絵を
+                 * **中に抱えている**ので、Media3 がメタデータから拾う。
+                 * ここでサーバの URL を入れると、接続先が無いまま取りに行く。
+                 */
+                if (track.hasArtwork && localUris.uriOf(track) == null) {
                     setArtworkUri(android.net.Uri.parse(urlBuilder.cover(track.albumId)))
                 }
             }
             .build()
+
+        /*
+         * **手元にあるならそれを鳴らす**（docs/adr/0076 決定6）。
+         *
+         * オフラインの曲は走査のときに `content://` を覚えてある。
+         * 無ければオンラインの経路（サーバの URL）へ落ちる。
+         */
+        val uri = localUris.uriOf(track) ?: urlBuilder.stream(track.id, quality)
 
         // setMimeType は**呼ばない**（docs/adr/0025 決定4）。variant 未生成の曲や
         // 原本が mp3 の曲では、middle を要求してもサーバが原音へフォールバックする。
@@ -57,7 +85,7 @@ class MediaItemFactory @Inject constructor(
         return MediaItem.Builder()
             // MediaController 側で Track を引き当てるためのキー。
             .setMediaId(track.id.value.toString())
-            .setUri(urlBuilder.stream(track.id, quality))
+            .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
     }

@@ -33,7 +33,9 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │   │                RepeatMode, QueueStarter, StreamUrlResolver
 │   │                ★ 再生の契約。Media3 も接続先の設定も知らない
 │   ├── library/     LibrarySource   ★ オンラインかオフラインか（ADR-0070 決定1）
+│   │                LibrarySourceGateway   ★ 出所を読み・選び・反映する契約（ADR-0076 決定7）
 │   ├── tag/         TagReader, TrackTags, EmbeddedPicture   ★ 契約と、読み取った生の値
+│   │                AudioFileRef   ★ **音源1件。パスではない**（ADR-0076 決定2）
 │   ├── file/        DocumentGateway   ★ 契約のみ。実装は androidApp
 │   ├── network/     NetworkStateProvider, ServerUrlProvider   ★ 同上
 │   │                ServerUrlInput   ★ 接続先の整え方と断り方（ADR-0056 決定5）
@@ -59,8 +61,15 @@ shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/
 │                    VorbisComment, Id3v2, RiffChunks, TagText
 │                    ★ **自前で読む**（ADR-0070 決定6）。TagText が CP932 を拾い直す（決定7）
 ├── local/           LocalLibraryScanner, LocalIds, LocalLibraryRepository
-│                    ★ 手元のフォルダを歩いて Track を作る（ADR-0070）。
+│                    ★ 歩いて見つけたものから Track を作る（ADR-0070）。
 │                      **永続化しない。起動のたびに歩く**（決定9）
+│                    AudioFileWalker, WalkedFile
+│                    ★ **歩き方の契約**（ADR-0076 決定3）。platform ごとに1つ
+│                    PathAudioFileWalker, PathAudioFileRef
+│                    ★ ファイルシステム版。**Android では読めない**（スコープドストレージ）
+│                    JsonScanIndexStore   ★ 索引の JSON。置き場だけ外から（ADR-0076 決定9）
+│                    SwitchableLibraryRepository
+│                    ★ 出所で中身が入れ替わる器（ADR-0070 決定1・ADR-0076 決定7）
 ├── repository/      ServerLibraryRepository, InMemoryLibrary, AuthRepositoryImpl
 │                    ★ **Room を持たない実装**。Windows 版が使う（ADR-0042）
 └── fake/            FakeLibraryRepository, FakeAuthRepository, FakePlaylistRepository
@@ -86,6 +95,11 @@ androidApp/src/main/java/com/mixednuts/nutplayer/
 │   │   ├── mapper/  TrackEntityMapper, TrackDtoMapper, Projection*Mapper
 │   │   │            ★ Room の Entity を作る・読むものはここに集める
 │   │   └── user/    UserDatabase, entity/, dao/, mapper/        ← ユーザーデータ。破棄不可
+│   ├── local/       （上の Room とは別）DocumentTreeWalker, DocumentAudioFileRef,
+│   │                AndroidScanIndexStore, OfflineLibrarySwitch,
+│   │                AndroidLibrarySourceGateway
+│   │                ★ **SAF でオフラインを歩く**（ADR-0076 決定1・3・5・7・9）。
+│   │                  android.net.Uri をここより外へ出さない
 │   ├── file/        AndroidDocumentGateway   ★ android.net.Uri をここより外へ出さない
 │   ├── network/     AndroidNetworkStateProvider
 │   ├── preference/  SettingsDataStore, EncryptedSessionStore, AudioEffectDataStore,
@@ -1036,6 +1050,53 @@ class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, privat
 保存形式の前方互換規則（**未知の `vefx` は `OFF` に落とし、EQ / Filter / Volume は保持する**）は
 [05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
 旧版に戻したときに EQ 設定まで消えないようにするため。
+
+#### Android のオフライン再生（→ [ADR-0076](adr/0076-play-a-local-library-on-android.md)）
+
+**音源の読み方だけが Windows と違う。** タグ読みと `Track` の組み立ては共有。
+
+```
+LibrarySourceGateway          出所を読み・選び・反映する（決定7）
+  └ AndroidLibrarySourceGateway
+      ├ SettingsDataStore          保存
+      ├ takePersistableUriPermission  **許可。これを飛ばすと次回読めない**
+      ├ OfflineLibrarySwitch       ライブラリを差し替える（決定5）
+      └ LocalTrackUris             再生の宛先を揃える（決定6）
+```
+
+**この順番を守る。** 許可の前に保存すると「選んだのに次回読めない」状態になる。
+呼ぶ側が順番を間違えられないよう、**1つの口にまとめてある。**
+
+##### 歩き方（決定3）
+
+`DocumentTreeWalker` が `DocumentsContract` で歩く。
+**1ディレクトリ1クエリ**にまとめ、名前・大きさ・更新時刻・種別・id を1度のカーソルで取る。
+ファイルごとに問い合わせると URI の数だけ IPC が走る。
+
+**拡張子は `AudioFileRef.fileName` から取る。** 相対パスから取ると
+点を含むフォルダ名（`μ's Complete BEST BOX Chapter.07`）で取り違える。
+
+##### 再生の宛先（決定6）
+
+`MediaItemFactory` が出所で URI を分け、**`PlayerDataSourceFactory` が
+スキームで開き方を分ける。**
+
+```
+DefaultMediaSourceFactory( DefaultDataSource( Cache( OkHttp ) ) )
+                            ↑ content:// は ContentDataSource へ
+                                          ↑ キャッシュは HTTP の下だけ
+```
+
+**手元のファイルをキャッシュで包まない。** 包むと音源が
+ExoPlayer のキャッシュへ丸ごと複製される（題材のアルバムは 1.6 GB）。
+
+**`DefaultDataSource` を挟まないと `Malformed URL` で落ちる**
+（2026-12-11 に実機で踏んだ。`OkHttpDataSource` は `content://` を開けない）。
+
+##### オフラインで隠すもの（決定7）
+
+接続先・音声キャッシュ上限・ストリーム音質・アカウント・ログアウト。
+**どれもサーバから受け取ることが前提**で、出しておくと嘘になる。
 
 #### ライセンス表記（→ [ADR-0074](adr/0074-make-the-repository-publishable.md) 決定8）
 

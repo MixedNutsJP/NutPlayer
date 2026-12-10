@@ -1,7 +1,5 @@
 package com.mixednuts.nutplayer.domain.tag
 
-import java.nio.file.Path
-
 /**
  * 音源ファイルからタグを読む（docs/adr/0070 決定6）。
  *
@@ -27,6 +25,11 @@ interface TagReader {
     /** この読み手が扱う拡張子（小文字・ドット無し）。 */
     val extensions: Set<String>
 
-    /** 読む。**読めなければ null。投げない。** */
-    fun read(path: Path): TrackTags?
+    /**
+     * 読む。**読めなければ null。投げない。**
+     *
+     * 受けるのは [AudioFileRef]（docs/adr/0076 決定2）。
+     * **パスではない** — Android ではパスで開けないため。
+     */
+    fun read(file: AudioFileRef): TrackTags?
 }
