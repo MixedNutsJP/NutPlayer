@@ -2,7 +2,8 @@ package com.mixednuts.nutplayer.playback.effect
 
 import com.mixednuts.nutplayer.domain.audio.EffectAmount
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -36,7 +37,7 @@ class EffectSettingsApplierTest {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         EffectSettingsApplier(repository, bus, scope).start()
 
-        val updated = EffectSettings.Default.copy(vefx = Vefx.Chorus(EffectAmount.Half))
+        val updated = EffectSettings.Default.copy(vefx = EffectMode.Active(VefxRack(chorus = EffectAmount.Half)))
         repository.update(updated)
 
         assertEquals(updated, bus.current())
@@ -51,12 +52,12 @@ class EffectSettingsApplierTest {
         repeat(100) { index ->
             repository.update(
                 EffectSettings.Default.copy(
-                    vefx = Vefx.Gargle(EffectAmount.of(index / 100f)),
+                    vefx = EffectMode.Active(VefxRack(gargle = EffectAmount.of(index / 100f))),
                 ),
             )
         }
 
-        assertEquals(EffectAmount.of(0.99f), (bus.current().vefx as Vefx.Gargle).depth)
+        assertEquals(EffectAmount.of(0.99f), bus.current().vefx.effectiveRack.gargle)
         scope.cancel()
     }
 }

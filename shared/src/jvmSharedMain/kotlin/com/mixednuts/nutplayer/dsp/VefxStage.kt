@@ -1,6 +1,6 @@
 package com.mixednuts.nutplayer.dsp
 
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
@@ -9,10 +9,23 @@ import kotlin.math.sign
 import kotlin.math.sqrt
 
 /**
- * VEFX。同時に掛かるのは1種類だけ（docs/adr/0013）。
+ * VEFX。**8種類が同時に掛かる**（docs/adr/0071 決定2）。
  *
  * IIDX の内部仕様は非公開のため、**種類を借りた近似**であって再現ではない
  * （docs/07-audio-dsp.md §7）。
+ *
+ * ## 流れる順（docs/adr/0071 決定3）
+ *
+ * ```
+ * COMPRESSOR → DISTORTION → GARGLE → CHORUS → FLANGER → ECHO → REVERB → REVERB EX
+ * ```
+ *
+ * **画面の並びとは違う。** 画面は探しやすさで並べてある。
+ * 非線形を上流に置くのは `EffectChain` の KDoc と同じ理由で、
+ * 時間・空間系を最下流に置くのは**残響の尾を歪ませない**ため。
+ *
+ * **深さ 0 の段は飛ばす**（決定4）。何も掛けていないときに
+ * 8段ぶんの CPU を使わない。
  *
  * 状態はすべてのエフェクト分を常に確保しておき、切り替えでは
  * `reset()` するだけにする。再生中に確保が走ると音飛びになるため。
@@ -44,24 +57,61 @@ class VefxStage {
     private val compressorMakeupDb = FloatArray(1)
     private val gargleDepth = FloatArray(1)
 
-    fun configure(vefx: Vefx, sampleRateHz: Int) {
+    // ---- 時間・空間系（docs/adr/0071 決定1）。遅延線は 2ch ぶんだけ確保する ----
+
+    private val echoUnit = EchoUnit()
+    private val reverbUnit = Reverberator(stereoDecorrelated = false)
+    private val reverbExUnit = Reverberator(stereoDecorrelated = true)
+
+    /** 1 ms あたりのサンプル数。レートが変わっても遅延線を作り直さずに換算する。 */
+    private val samplesPerMs = DoubleArray(1)
+
+    private val echoFeedback = FloatArray(1)
+    private val echoMix = FloatArray(1)
+    private val reverbFeedback = FloatArray(1)
+    private val reverbMix = FloatArray(1)
+    private val reverbExFeedback = FloatArray(1)
+    private val reverbExMix = FloatArray(1)
+
+    /** **段ごとに別の混ぜ量を持つ。** 1つの mix を共有していたのは1種類だけの頃の名残。 */
+    private val chorusMix = FloatArray(1)
+    private val flangerMix = FloatArray(1)
+
+    fun configure(rack: VefxRack, sampleRateHz: Int) {
         sampleRate[0] = sampleRateHz
-        val amount = (vefx as? Vefx.Modulated)?.depth?.value ?: 0f
-        depth[0] = amount
 
         val perMs = sampleRateHz / 1000.0
+        samplesPerMs[0] = perMs
+
+        val chorusAmount = rack.chorus.value
+        val flangerAmount = rack.flanger.value
+        val distortionAmount = rack.distortion.value
+        val compressorAmount = rack.compressor.value
+        val gargleAmount = rack.gargle.value
+
+        depth[0] = distortionAmount
+
         chorusBaseDelay[0] = CHORUS_BASE_MS * perMs
-        chorusModDepth[0] = CHORUS_MOD_MS * amount * perMs
+        chorusModDepth[0] = CHORUS_MOD_MS * chorusAmount * perMs
         flangerBaseDelay[0] = FLANGER_BASE_MS * perMs
-        flangerModDepth[0] = FLANGER_MOD_MS * amount * perMs
-        flangerFeedback[0] = FLANGER_MAX_FEEDBACK * amount
-        mix[0] = MAX_MIX * amount
+        flangerModDepth[0] = FLANGER_MOD_MS * flangerAmount * perMs
+        flangerFeedback[0] = FLANGER_MAX_FEEDBACK * flangerAmount
+        chorusMix[0] = MAX_MIX * chorusAmount
+        flangerMix[0] = MAX_MIX * flangerAmount
+        mix[0] = MAX_MIX * distortionAmount
+
+        echoFeedback[0] = ECHO_MAX_FEEDBACK * rack.echo.value
+        echoMix[0] = ECHO_MAX_MIX * rack.echo.value
+        reverbFeedback[0] = REVERB_BASE_FEEDBACK + REVERB_FEEDBACK_RANGE * rack.reverb.value
+        reverbMix[0] = REVERB_MAX_MIX * rack.reverb.value
+        reverbExFeedback[0] = REVERB_BASE_FEEDBACK + REVERB_FEEDBACK_RANGE * rack.reverbEx.value
+        reverbExMix[0] = REVERB_MAX_MIX * rack.reverbEx.value
 
         chorusLfo.configure(CHORUS_LFO_HZ, sampleRateHz)
         flangerLfo.configure(FLANGER_LFO_HZ, sampleRateHz)
         gargleLfo.configure(GARGLE_LFO_HZ, sampleRateHz)
 
-        distortionDrive[0] = 1f + DISTORTION_MAX_DRIVE * amount
+        distortionDrive[0] = 1f + DISTORTION_MAX_DRIVE * distortionAmount
         dcBlocker.configure(sampleRateHz)
         BiquadDesigner.lowPass(
             antiAlias,
@@ -71,12 +121,12 @@ class VefxStage {
         )
 
         compressorThresholdDb[0] = COMPRESSOR_MIN_THRESHOLD_DB -
-            (COMPRESSOR_THRESHOLD_RANGE_DB * amount)
-        compressorRatio[0] = 1f + COMPRESSOR_MAX_EXTRA_RATIO * amount
+            (COMPRESSOR_THRESHOLD_RANGE_DB * compressorAmount)
+        compressorRatio[0] = 1f + COMPRESSOR_MAX_EXTRA_RATIO * compressorAmount
         compressorMakeupDb[0] = makeupDb(compressorThresholdDb[0], compressorRatio[0])
         envelope.configure(COMPRESSOR_ATTACK_S, COMPRESSOR_RELEASE_S, sampleRateHz)
 
-        gargleDepth[0] = GARGLE_MAX_DEPTH * amount
+        gargleDepth[0] = GARGLE_MAX_DEPTH * gargleAmount
     }
 
     fun reset() {
@@ -88,33 +138,65 @@ class VefxStage {
         envelope.reset()
         dcBlocker.reset()
         antiAliasStates.forEach(BiquadState::reset)
+        echoUnit.clear()
+        reverbUnit.clear()
+        reverbExUnit.clear()
     }
 
     /**
      * フレーム境界で1回だけ呼ぶ。LFO と包絡はチャンネル間で共有するため
      * （ステレオリンク。定位が動かない）。
      */
-    fun advanceFrame(vefx: Vefx, frame: FloatArray, channelCount: Int) {
-        when (vefx) {
-            Vefx.Off, Vefx.EqOnly -> Unit
-            is Vefx.Chorus -> chorusLfo.advance()
-            is Vefx.Flanger -> flangerLfo.advance()
-            is Vefx.Distortion -> Unit
-            is Vefx.Compressor -> updateCompressorGain(frame, channelCount)
-            is Vefx.Gargle -> gargleLfo.advance()
-        }
+    fun advanceFrame(rack: VefxRack, frame: FloatArray, channelCount: Int) {
+        // **掛かっている段だけ進める。** 止まっている LFO を回しても意味が無い。
+        if (!rack.chorus.isZero) chorusLfo.advance()
+        if (!rack.flanger.isZero) flangerLfo.advance()
+        if (!rack.gargle.isZero) gargleLfo.advance()
+        if (!rack.compressor.isZero) updateCompressorGain(frame, channelCount)
     }
 
     /** 直前の [advanceFrame] で決まったゲイン。COMPRESSOR 用。 */
     private val frameGain = FloatArray(1) { 1f }
 
-    fun process(vefx: Vefx, sample: Float, channel: Int): Float = when (vefx) {
-        Vefx.Off, Vefx.EqOnly -> sample
-        is Vefx.Chorus -> chorus(sample, channel)
-        is Vefx.Flanger -> flanger(sample, channel)
-        is Vefx.Distortion -> distortion(sample, channel)
-        is Vefx.Compressor -> sample * frameGain[0]
-        is Vefx.Gargle -> gargle(sample)
+    /**
+     * 1サンプルを8段に通す（docs/adr/0071 決定2・3）。
+     *
+     * **掛かっていない段は飛ばす。** 判定は value class の比較1回なので、
+     * 段を素通しさせるより安い。
+     */
+    fun process(rack: VefxRack, sample: Float, channel: Int): Float {
+        val compressed = if (rack.compressor.isZero) sample else sample * frameGain[0]
+        val distorted = if (rack.distortion.isZero) compressed else distortion(compressed, channel)
+        val gargled = if (rack.gargle.isZero) distorted else gargle(distorted)
+        val chorused = if (rack.chorus.isZero) gargled else chorus(gargled, channel)
+        val flanged = if (rack.flanger.isZero) chorused else flanger(chorused, channel)
+        val echoed = if (rack.echo.isZero) flanged else echo(flanged, channel)
+        val reverbed = if (rack.reverb.isZero) echoed else reverb(echoed, channel)
+        return if (rack.reverbEx.isZero) reverbed else reverbEx(reverbed, channel)
+    }
+
+    /**
+     * ECHO（docs/07 §7.6）。
+     *
+     * **足し込みで混ぜる**（クロスフェードにしない）。原音を薄めると
+     * 「やまびこが足された」ではなく「遠ざかった」ように聞こえる。
+     */
+    private fun echo(sample: Float, channel: Int): Float {
+        if (!echoUnit.covers(channel)) return sample
+        val wet = echoUnit.process(sample, channel, samplesPerMs[0], echoFeedback[0])
+        return sample + echoMix[0] * wet
+    }
+
+    private fun reverb(sample: Float, channel: Int): Float {
+        if (!reverbUnit.covers(channel)) return sample
+        val wet = reverbUnit.process(sample, channel, samplesPerMs[0], reverbFeedback[0])
+        return sample + reverbMix[0] * wet
+    }
+
+    private fun reverbEx(sample: Float, channel: Int): Float {
+        if (!reverbExUnit.covers(channel)) return sample
+        val wet = reverbExUnit.process(sample, channel, samplesPerMs[0], reverbExFeedback[0])
+        return sample + reverbExMix[0] * wet
     }
 
     private fun chorus(sample: Float, channel: Int): Float {
@@ -123,7 +205,7 @@ class VefxStage {
         val delaySamples = chorusBaseDelay[0] + chorusModDepth[0] * chorusLfo.sine(offset)
         val wet = chorusDelay.read(channel, delaySamples)
         chorusDelay.write(channel, sample)
-        return crossfade(sample, wet)
+        return crossfade(sample, wet, chorusMix[0])
     }
 
     private fun flanger(sample: Float, channel: Int): Float {
@@ -133,7 +215,7 @@ class VefxStage {
         val feedback = flangerFeedback[0]
         flangerDelay.write(channel, sample + feedback * wet)
         // (1 - fb) を前置しないとコムの共振ピーク 1/(1-fb) をヘッドルームに献上する。
-        return crossfade(sample, (1f - feedback) * wet)
+        return crossfade(sample, (1f - feedback) * wet, flangerMix[0])
     }
 
     private fun distortion(sample: Float, channel: Int): Float {
@@ -172,10 +254,9 @@ class VefxStage {
         frameGain[0] = 10.0.pow(((reductionDb + compressorMakeupDb[0]) / 20f).toDouble()).toFloat()
     }
 
-    private fun crossfade(dry: Float, wet: Float): Float {
-        val m = mix[0]
-        return sqrt(1f - m) * dry + sqrt(m) * wet
-    }
+    /** 定ゲインクロスフェード。[m] は 0（原音のみ）〜1（効果のみ）。 */
+    private fun crossfade(dry: Float, wet: Float, m: Float): Float =
+        sqrt(1f - m) * dry + sqrt(m) * wet
 
     /**
      * チャンネル間のピーク。`tailrec` はループへ落ちるので割り当てが発生しない
@@ -239,6 +320,20 @@ class VefxStage {
 
         const val GARGLE_LFO_HZ = 20.0
         const val GARGLE_MAX_DEPTH = 0.9f
+
+        /** ECHO（docs/07 §7.6）。**遅延量は深さで変えない。** */
+        const val ECHO_MAX_FEEDBACK = 0.6f
+        const val ECHO_MAX_MIX = 0.7f
+
+        /**
+         * REVERB / REVERB EX（docs/07 §7.7・§7.8）。
+         *
+         * **戻りを 1.0 に近づけすぎない。** 減衰しきらないと、
+         * 曲が変わっても前の残響が残り続ける。
+         */
+        const val REVERB_BASE_FEEDBACK = 0.76f
+        const val REVERB_FEEDBACK_RANGE = 0.08f
+        const val REVERB_MAX_MIX = 0.5f
 
         /**
          * 三次ソフトクリッパ。tanh を使わないのは、96 kHz ステレオで毎秒 19 万回の

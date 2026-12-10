@@ -8,7 +8,8 @@ import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import com.mixednuts.nutplayer.domain.repository.AudioEffectRepository
 import com.mixednuts.nutplayer.playback.effect.EffectSettingsBus
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,16 +23,16 @@ import javax.inject.Inject
 
 data class AudioEffectUiState(
     val settings: EffectSettings = EffectSettings.Default,
-    /**
-     * 直前に触った深さ。種別を切り替えても値を保つために UI が覚えておく。
-     * **保存すべき設定ではない**ので EffectSettings には入れない。
-     */
-    val lastDepth: EffectAmount = EffectAmount.Half,
 ) {
-    val kind: VefxKind get() = settings.vefx.toKind()
+    /**
+     * つまみの位置（docs/adr/0071 決定4）。
+     *
+     * **素通し中も覚えている。** 落とすと、戻したときに8本を合わせ直すことになる。
+     */
+    val rack: VefxRack get() = settings.vefx.rack
 
-    val depth: EffectAmount
-        get() = (settings.vefx as? Vefx.Modulated)?.depth ?: lastDepth
+    /** まるごと素通しか。**EQ と Filter も止まる**（docs/adr/0013）。 */
+    val isBypassed: Boolean get() = settings.vefx.isBypassed
 
     val presetLabel: String get() = EffectPresets.labelFor(settings)
 }
@@ -64,26 +65,49 @@ class AudioEffectViewModel @Inject constructor(
     private val uiState = MutableStateFlow(AudioEffectUiState(settings = bus.current()))
     val state: StateFlow<AudioEffectUiState> = uiState.asStateFlow()
 
-    fun onKindSelected(kind: VefxKind) {
+    /**
+     * まるごと素通しにするか（docs/adr/0071 決定5）。
+     *
+     * **深さは持ち越す。** 戻したときに同じ音になる。
+     */
+    fun onBypassToggled(bypass: Boolean) {
         applyLive { current ->
-            current.copy(settings = current.settings.copy(vefx = kind.toVefx(current.depth)))
+            val rack = current.settings.vefx.rack
+            current.copy(
+                settings = current.settings.copy(
+                    vefx = if (bypass) EffectMode.Bypass(rack) else EffectMode.Active(rack),
+                ),
+            )
         }
         persist()
     }
 
-    fun onDepthChange(value: Float) {
+    /**
+     * 1種類の深さを変える（docs/adr/0071 決定2・4）。
+     *
+     * **他の7つはそのまま。** 8種類は同時に掛かるので、
+     * 1本を動かしても他が消えてはいけない。
+     *
+     * **深さを動かしたら素通しを解く。** 素通しのままつまみだけ動くと、
+     * 「動かしているのに音が変わらない」状態になる。
+     */
+    fun onDepthChange(kind: VefxKind, value: Float) {
         val depth = EffectAmount.of(value)
         applyLive { current ->
-            val vefx = current.settings.vefx
             current.copy(
-                settings = if (vefx is Vefx.Modulated) {
-                    current.settings.copy(vefx = current.kind.toVefx(depth))
-                } else {
-                    current.settings
-                },
-                lastDepth = depth,
+                settings = current.settings.copy(
+                    vefx = EffectMode.Active(kind.applyTo(current.settings.vefx.rack, depth)),
+                ),
             )
         }
+    }
+
+    /** 8つとも 0 にする。**`EQ ONLY` はこれ**（docs/adr/0071 決定5）。 */
+    fun onClearVefx() {
+        applyLive { current ->
+            current.copy(settings = current.settings.copy(vefx = EffectMode.Active(VefxRack.Silent)))
+        }
+        persist()
     }
 
     fun onBandChange(band: EqualizerBandId, decibels: Float) {
@@ -115,13 +139,15 @@ class AudioEffectViewModel @Inject constructor(
     /**
      * トーンを触ったら EQ ONLY へ引き上げる。
      *
-     * [Vefx.Off] は EQ と Filter もバイパスする定義なので、既定状態のまま
+     * [EffectMode.Bypass] は EQ と Filter もバイパスする定義なので、既定状態のまま
      * スライダーを動かすと**何も起きない死んだ操作**になってしまう。
      * つまみを動かす＝効かせたい、と解釈する。
-     * 素の音に戻したいときは OFF を明示的に選び直せばよい。
+     * 素の音に戻したいときは素通しを明示的に選び直せばよい。
+     *
+     * **深さは持ち越す**（docs/adr/0071 決定5）。
      */
     private fun EffectSettings.engageTone(): EffectSettings =
-        if (vefx == Vefx.Off) copy(vefx = Vefx.EqOnly) else this
+        if (vefx.isBypassed) copy(vefx = EffectMode.Active(vefx.rack)) else this
 
     /**
      * 効果量。**出力音量ではない**ので [EffectSettings.engageTone] は掛けない。
@@ -150,21 +176,25 @@ class AudioEffectViewModel @Inject constructor(
     }
 
     /**
-     * FX 側（VEFX / 深さ / Filter / 効果量）だけを既定値へ。**EQ の設定は保持する。**
+     * FX 側（VEFX の8本 / Filter / 効果量）だけを既定値へ。**EQ の設定は保持する。**
      *
-     * 保持するのに [Vefx.Off] へ落とさないのが要点。
-     * `Off` は EQ と Filter もバイパスする定義なので、EQ が効いている状態で `Off` にすると
-     * **「EQ は残す」と言いながら EQ が黙る**。フラットでなければ `EqOnly` に落とす。
+     * 保持するのに [EffectMode.Bypass] へ落とさないのが要点。
+     * 素通しは EQ と Filter もバイパスする定義なので、EQ が効いている状態で落とすと
+     * **「EQ は残す」と言いながら EQ が黙る**。
+     * フラットでなければ**8つとも 0 の `Active`**（＝ EQ ONLY）にする。
      */
     fun onResetFx() {
         applyLive { current ->
             val equalizer = current.settings.equalizer
             current.copy(
                 settings = EffectSettings.Default.copy(
-                    vefx = if (equalizer.isFlat) Vefx.Off else Vefx.EqOnly,
+                    vefx = if (equalizer.isFlat) {
+                        EffectMode.Bypass()
+                    } else {
+                        EffectMode.Active(VefxRack.Silent)
+                    },
                     equalizer = equalizer,
                 ),
-                lastDepth = EffectAmount.Half,
             )
         }
         persist()

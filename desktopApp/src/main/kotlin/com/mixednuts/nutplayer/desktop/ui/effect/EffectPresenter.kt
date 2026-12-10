@@ -7,7 +7,8 @@ import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -27,19 +28,42 @@ class EffectPresenter(private val control: EffectControl) {
     val applies: StateFlow<Boolean> = control.effectsApply
 
     /**
-     * VEFX の種別を変える。
+     * 1種類の深さを変える（docs/adr/0071 決定2・4）。
      *
-     * **深さは持ち越す。** 種別を選び直すたびに深さが既定へ戻ると、
-     * 聴き比べのたびにつまみを合わせ直すことになる。
+     * **他の7つはそのまま。** 8種類は同時に掛かるので、
+     * 1本を動かしても他が消えてはいけない。
+     *
+     * **深さを動かしたら素通しを解く。** 素通しのままつまみだけ動くと、
+     * 「動かしているのに音が変わらない」状態になる。
      */
-    fun selectVefx(vefx: Vefx) {
-        update { it.copy(vefx = vefx) }
+    fun setDepth(kind: VefxKind, depth: Float) {
+        val amount = EffectAmount.of(depth)
+        update { settings ->
+            settings.copy(vefx = EffectMode.Active(kind.applyTo(settings.vefx.rack, amount)))
+        }
     }
 
-    fun setDepth(depth: Float) {
-        val current = effects.value.vefx
-        if (current !is Vefx.Modulated) return
-        selectVefx(withDepth(current, EffectAmount.of(depth)))
+    /**
+     * まるごと素通しにするか（docs/adr/0071 決定5）。
+     *
+     * **深さは残す。** 戻したときに8本を作り直さずに済む。
+     */
+    fun setBypass(bypass: Boolean) {
+        update { settings ->
+            settings.copy(
+                // **覚えている位置を持ち越す。** 戻したときに同じ音になる。
+                vefx = if (bypass) {
+                    EffectMode.Bypass(settings.vefx.rack)
+                } else {
+                    EffectMode.Active(settings.vefx.rack)
+                },
+            )
+        }
+    }
+
+    /** 8つとも 0 にする。**`EQ ONLY` はこれ**（docs/adr/0071 決定5）。 */
+    fun clearVefx() {
+        update { it.copy(vefx = EffectMode.Active(VefxRack.Silent)) }
     }
 
     fun setBand(band: EqualizerBand, decibels: Float) {
@@ -71,11 +95,12 @@ class EffectPresenter(private val control: EffectControl) {
     }
 
     /**
-     * FX 側（VEFX / 深さ / Filter / 効果量）だけを既定値へ。**EQ の設定は保持する。**
+     * FX 側（VEFX の8本 / Filter / 効果量）だけを既定値へ。**EQ の設定は保持する。**
      *
-     * **保持するのに [Vefx.Off] へ落とさないのが要点。**
-     * `Off` は EQ と Filter もバイパスする定義なので、EQ が効いている状態で `Off` にすると
-     * 「EQ は残す」と言いながら EQ が黙る。フラットでなければ [Vefx.EqOnly] に落とす。
+     * **保持するのに [EffectMode.Bypass] へ落とさないのが要点。**
+     * `Bypass` は EQ と Filter もバイパスする定義なので、EQ が効いている状態で
+     * 落とすと「EQ は残す」と言いながら EQ が黙る。
+     * フラットでなければ**8つとも 0 の `Active`**（＝ EQ ONLY）にする。
      *
      * Android 版（`AudioEffectViewModel.onResetFx`）と同じ判断。
      */
@@ -83,7 +108,7 @@ class EffectPresenter(private val control: EffectControl) {
         val equalizer = effects.value.equalizer
         control.setEffects(
             EffectSettings.Default.copy(
-                vefx = if (equalizer.isFlat) Vefx.Off else Vefx.EqOnly,
+                vefx = if (equalizer.isFlat) EffectMode.Bypass() else EffectMode.Active(VefxRack.Silent),
                 equalizer = equalizer,
             ),
         )
@@ -93,18 +118,52 @@ class EffectPresenter(private val control: EffectControl) {
         control.setEffects(transform(effects.value))
     }
 
+}
+
+/**
+ * 画面に並べる8種類（docs/adr/0071 決定3・4）。
+ *
+ * **並びは聞き取ったとおり**で、信号が流れる順ではない。
+ * 信号の順は `VefxStage` が決める（非線形 → 変調 → 時間・空間）。
+ * **矢印は描かない。** 描くと信号の順に見えて嘘になる。
+ */
+enum class VefxKind(val label: String) {
+    ECHO("ECHO"),
+    REVERB("REVERB"),
+    COMPRESSOR("COMPRESSOR"),
+    REVERB_EX("REVERB EX"),
+    CHORUS("CHORUS"),
+    FLANGER("FLANGER"),
+    GARGLE("GARGLE"),
+    DISTORTION("DISTORTION"),
+    ;
+
+    fun depthOf(rack: VefxRack): EffectAmount = when (this) {
+        ECHO -> rack.echo
+        REVERB -> rack.reverb
+        COMPRESSOR -> rack.compressor
+        REVERB_EX -> rack.reverbEx
+        CHORUS -> rack.chorus
+        FLANGER -> rack.flanger
+        GARGLE -> rack.gargle
+        DISTORTION -> rack.distortion
+    }
+
     /**
-     * 深さだけ差し替える。
+     * この1つだけ差し替えた束を返す。
      *
-     * `when` を網羅させるので、`Vefx` に種別を足したときに
+     * `when` を網羅させるので、`VefxRack` に深さを足したときに
      * **ここの漏れをコンパイラが指摘する**（docs/07-audio-dsp.md §10）。
      */
-    private fun withDepth(vefx: Vefx.Modulated, depth: EffectAmount): Vefx = when (vefx) {
-        is Vefx.Chorus -> vefx.copy(depth = depth)
-        is Vefx.Flanger -> vefx.copy(depth = depth)
-        is Vefx.Distortion -> vefx.copy(depth = depth)
-        is Vefx.Compressor -> vefx.copy(depth = depth)
-        is Vefx.Gargle -> vefx.copy(depth = depth)
+    fun applyTo(rack: VefxRack, depth: EffectAmount): VefxRack = when (this) {
+        ECHO -> rack.copy(echo = depth)
+        REVERB -> rack.copy(reverb = depth)
+        COMPRESSOR -> rack.copy(compressor = depth)
+        REVERB_EX -> rack.copy(reverbEx = depth)
+        CHORUS -> rack.copy(chorus = depth)
+        FLANGER -> rack.copy(flanger = depth)
+        GARGLE -> rack.copy(gargle = depth)
+        DISTORTION -> rack.copy(distortion = depth)
     }
 }
 

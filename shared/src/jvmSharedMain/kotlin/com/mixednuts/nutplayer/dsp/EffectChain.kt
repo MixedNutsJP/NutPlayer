@@ -1,7 +1,7 @@
 package com.mixednuts.nutplayer.dsp
 
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
 import kotlin.math.abs
 
 /**
@@ -54,8 +54,8 @@ class EffectChain {
 
         val effective = settings.resolved()
 
-        // Off は EQ と Filter もバイパスする定義（docs/adr/0013）。
-        val bypassTone = effective.vefx == Vefx.Off
+        // Bypass は EQ と Filter もバイパスする定義（docs/adr/0013・0071 決定5）。
+        val bypassTone = effective.vefx.isBypassed
         equalizer.configure(
             if (bypassTone) EffectSettings.Default.equalizer else effective.equalizer,
             sampleRateHz,
@@ -64,7 +64,7 @@ class EffectChain {
             if (bypassTone) EffectSettings.Default.filter else effective.filter,
             sampleRateHz,
         )
-        vefxStage.configure(effective.vefx, sampleRateHz)
+        vefxStage.configure(effective.vefx.effectiveRack, sampleRateHz)
 
         // プリアンプは掛けない。ブーストは素直に大きくし、
         // 超えた分だけ OutputLimiter がゲインを下げる。
@@ -94,12 +94,11 @@ class EffectChain {
      */
     fun process(samples: FloatArray, frameCount: Int, channelCount: Int) {
         val settings = resolved[0] ?: return
-        val vefx = settings.vefx
+        // **掛かっている深さの束だけを持ち回る。** Bypass なら無音の束になる。
+        val rack = settings.vefx.effectiveRack
 
         // 振幅が増え得るのは、いずれかの段が実際に動いているときだけ。
-        val amplifies = !equalizer.isBypassed ||
-            !filter.isBypassed ||
-            (vefx != Vefx.Off && vefx != Vefx.EqOnly)
+        val amplifies = !equalizer.isBypassed || !filter.isBypassed || !rack.isSilent
 
         // repeat は inline なので、割り当ても余分な呼び出しも発生しない。
         repeat(frameCount) { frame ->
@@ -109,11 +108,11 @@ class EffectChain {
             repeat(channelCount) { channel ->
                 frameScratch[channel] = samples[base + channel]
             }
-            vefxStage.advanceFrame(vefx, frameScratch, channelCount)
+            vefxStage.advanceFrame(rack, frameScratch, channelCount)
 
             // 加工結果をいったん置く。リミッターはフレーム全体のピークを見るため。
             repeat(channelCount) { channel ->
-                val afterVefx = vefxStage.process(vefx, samples[base + channel], channel)
+                val afterVefx = vefxStage.process(rack, samples[base + channel], channel)
                 val afterEqualizer = equalizer.process(afterVefx, channel)
                 frameScratch[channel] = filter.process(afterEqualizer, channel)
             }

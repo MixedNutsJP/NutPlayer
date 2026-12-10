@@ -7,7 +7,13 @@ package com.mixednuts.nutplayer.domain.audio
  * 表示用のラベルは**現在値からの派生**として UI 層で解決する。
  */
 data class EffectSettings(
-    val vefx: Vefx,
+    /**
+     * VEFX（docs/adr/0071 決定5）。
+     *
+     * **8種類が同時に掛かる。** [EffectMode.Bypass] だけが別物で、
+     * EQ と Filter も通さない。`EQ ONLY` は「8つとも深さ 0」で表す。
+     */
+    val vefx: EffectMode,
     val equalizer: EqualizerSettings,
     val filter: FilterPosition,
     /**
@@ -19,10 +25,11 @@ data class EffectSettings(
     /**
      * 音を一切加工しないか。
      *
-     * [Vefx.Off] は EQ と Filter もバイパスする定義なので、それだけで素通しになる。
+     * [EffectMode.Bypass] は EQ と Filter もバイパスする定義なので、
+     * それだけで素通しになる。
      */
     val isTransparent: Boolean
-        get() = vefx == Vefx.Off
+        get() = vefx.isBypassed
 
     /**
      * 効果量を各パラメータへ畳んだ実効設定。**DSP はこれだけを見る。**
@@ -48,7 +55,7 @@ data class EffectSettings(
 
     companion object {
         val Default: EffectSettings = EffectSettings(
-            vefx = Vefx.Off,
+            vefx = EffectMode.Bypass(),
             equalizer = EqualizerSettings.Flat,
             filter = FilterPosition.Bypass,
             intensity = EffectIntensity.Full,

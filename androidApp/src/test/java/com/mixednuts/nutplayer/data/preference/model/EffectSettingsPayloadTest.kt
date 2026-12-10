@@ -1,21 +1,29 @@
 package com.mixednuts.nutplayer.data.preference.model
 
 import com.mixednuts.nutplayer.domain.audio.EffectAmount
+import com.mixednuts.nutplayer.domain.audio.EffectIntensity
+import com.mixednuts.nutplayer.domain.audio.EffectMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.EffectIntensity
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * 保存形式（docs/05-data-model.md §7、docs/adr/0071 決定7）。
+ *
+ * **8つの深さを個別に持つ。** 1種類ぶんの深さを持っていた形は読まない
+ * （どこへ入れるか決めようがないため、版を上げて捨てる）。
+ */
 class EffectSettingsPayloadTest {
 
-    private fun settings(vefx: Vefx) = EffectSettings(
+    private fun settings(vefx: EffectMode) = EffectSettings(
         vefx = vefx,
         equalizer = EqualizerSettings(
             low = GainDb.of(3f),
@@ -27,45 +35,75 @@ class EffectSettingsPayloadTest {
         intensity = EffectIntensity.of(0.8f),
     )
 
+    /** 1種類ずつ、8つとも往復すること。**足したときにここで漏れが出る。** */
     @Test
-    fun `VEFX 全種別で往復が恒等になる`() {
+    fun `VEFX 8 種別それぞれで往復が恒等になる`() {
         val depth = EffectAmount.of(0.6f)
-        val all = listOf(
-            Vefx.Off,
-            Vefx.EqOnly,
-            Vefx.Chorus(depth),
-            Vefx.Flanger(depth),
-            Vefx.Distortion(depth),
-            Vefx.Compressor(depth),
-            Vefx.Gargle(depth),
+        val racks = listOf(
+            VefxRack(echo = depth),
+            VefxRack(reverb = depth),
+            VefxRack(compressor = depth),
+            VefxRack(reverbEx = depth),
+            VefxRack(chorus = depth),
+            VefxRack(flanger = depth),
+            VefxRack(gargle = depth),
+            VefxRack(distortion = depth),
         )
 
-        all.forEach { vefx ->
-            val original = settings(vefx)
-            assertEquals("$vefx で往復しない", original, original.toPayload().toDomain())
+        racks.forEach { rack ->
+            val original = settings(EffectMode.Active(rack))
+            assertEquals("$rack で往復しない", original, original.toPayload().toDomain())
         }
     }
 
+    /** **8つ同時でも往復する**（docs/adr/0071 決定2）。 */
     @Test
-    fun `未知の VEFX は OFF に落ちるが他の設定は保持される`() {
-        // 将来 ECHO を保存した端末から旧版へ戻したときに EQ 設定まで消さない（前方互換）。
-        val payload = settings(Vefx.Chorus(EffectAmount.Half)).toPayload().copy(vefx = "ECHO")
+    fun `8 つ同時でも往復が恒等になる`() {
+        val all = VefxRack(
+            echo = EffectAmount.of(0.1f),
+            reverb = EffectAmount.of(0.2f),
+            compressor = EffectAmount.of(0.3f),
+            reverbEx = EffectAmount.of(0.4f),
+            chorus = EffectAmount.of(0.5f),
+            flanger = EffectAmount.of(0.6f),
+            gargle = EffectAmount.of(0.7f),
+            distortion = EffectAmount.of(0.8f),
+        )
+        val original = settings(EffectMode.Active(all))
 
-        val restored = payload.toDomain()
+        assertEquals(original, original.toPayload().toDomain())
+    }
 
-        assertEquals(Vefx.Off, restored.vefx)
-        assertEquals(GainDb.of(3f), restored.equalizer.low)
-        assertEquals(GainDb.of(6f), restored.equalizer.hi)
-        assertEquals(FilterPosition.of(-0.4f), restored.filter)
-        assertEquals(EffectIntensity.of(0.8f), restored.intensity)
+    /** 素通しと「8つとも 0」は**別物**（docs/adr/0071 決定5）。 */
+    @Test
+    fun `素通しと EQ ONLY は往復で取り違えない`() {
+        val bypassed = settings(EffectMode.Bypass()).toPayload().toDomain()
+        val eqOnly = settings(EffectMode.Active(VefxRack.Silent)).toPayload().toDomain()
+
+        assertTrue(bypassed.isTransparent)
+        assertFalse(eqOnly.isTransparent)
+    }
+
+    /**
+     * **素通しでも深さは残す。**
+     * 戻したときに8本を合わせ直すことになると、A/B 比較の用を成さない。
+     */
+    @Test
+    fun `素通しでも深さは残る`() {
+        val rack = VefxRack(echo = EffectAmount.of(0.7f))
+        val restored = settings(EffectMode.Bypass(rack)).toPayload().toDomain()
+
+        assertTrue(restored.isTransparent)
+        assertEquals(EffectAmount.of(0.7f), restored.vefx.rack.echo)
     }
 
     @Test
     fun `範囲外の値はクランプされる`() {
         val payload = EffectSettingsPayload(
             schema = EffectSettingsPayload.SCHEMA_VERSION,
-            vefx = EffectSettingsPayload.VEFX_CHORUS,
-            vefxDepth = 9f,
+            bypass = false,
+            chorus = 9f,
+            reverb = -5f,
             eqLowDb = 999f,
             eqHiDb = -999f,
             filter = -5f,
@@ -74,7 +112,8 @@ class EffectSettingsPayloadTest {
 
         val restored = payload.toDomain()
 
-        assertEquals(EffectAmount.Max, (restored.vefx as Vefx.Chorus).depth)
+        assertEquals(EffectAmount.Max, restored.vefx.effectiveRack.chorus)
+        assertEquals(EffectAmount.Zero, restored.vefx.effectiveRack.reverb)
         assertEquals(GainDb.of(GainDb.MAX_ABS_DB), restored.equalizer.low)
         assertEquals(GainDb.of(-GainDb.MAX_ABS_DB), restored.equalizer.hi)
         assertEquals(FilterPosition.of(-1f), restored.filter)
@@ -98,7 +137,7 @@ class EffectSettingsPayloadTest {
             EffectSettings.Default.toPayload(),
         )
 
-        assertTrue("schema が保存されていない: \$json", json.contains("\"schema\""))
+        assertTrue("schema が保存されていない: $json", json.contains("\"schema\""))
     }
 
     @Test
@@ -109,5 +148,21 @@ class EffectSettingsPayloadTest {
         assertThrows(Exception::class.java) {
             Json.decodeFromString(EffectSettingsPayload.serializer(), json)
         }
+    }
+
+    /**
+     * 旧い版（schema 3）の形は**読まない**（docs/adr/0071 決定7）。
+     *
+     * 版が違えば復号側（`AudioEffectDataStore`）が既定へ落とす。
+     * ここで見るのは「旧い欄が残っていても新しい欄に化けない」こと。
+     */
+    @Test
+    fun `旧い版の深さは引き継がれない`() {
+        val json = """{"schema":4,"bypass":false,"vefx":"CHORUS","vefx_depth":0.9}"""
+        val restored = Json { ignoreUnknownKeys = true }
+            .decodeFromString(EffectSettingsPayload.serializer(), json)
+            .toDomain()
+
+        assertTrue("旧い深さが入り込んでいる", restored.vefx.effectiveRack.isSilent)
     }
 }

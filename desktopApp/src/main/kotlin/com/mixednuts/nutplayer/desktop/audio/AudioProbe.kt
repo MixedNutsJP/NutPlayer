@@ -6,7 +6,8 @@ import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.GainDb
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import com.mixednuts.nutplayer.domain.audio.forOutputMode
 import com.mixednuts.nutplayer.dsp.EffectChain
 import java.nio.file.Path
@@ -173,10 +174,24 @@ object AudioProbe {
 
     /**
      * DSP に実際に仕事をさせる設定。
-     * EQ を上下へ振り、非線形段（CHORUS）も噛ませて最も重い経路を通す。
+     *
+     * **8種類すべてを掛ける**（docs/adr/0071 決定2）。同時掛けを許したので、
+     * 「最も重い経路」は1種類ではなく全部になった。
+     * これで間に合わないなら、どの組み合わせでも間に合わない。
      */
     private val HEAVY_EFFECTS = EffectSettings(
-        vefx = Vefx.Chorus(depth = EffectAmount.of(0.8f)),
+        vefx = EffectMode.Active(
+            VefxRack(
+                echo = EffectAmount.of(0.8f),
+                reverb = EffectAmount.of(0.8f),
+                compressor = EffectAmount.of(0.8f),
+                reverbEx = EffectAmount.of(0.8f),
+                chorus = EffectAmount.of(0.8f),
+                flanger = EffectAmount.of(0.8f),
+                gargle = EffectAmount.of(0.8f),
+                distortion = EffectAmount.of(0.8f),
+            ),
+        ),
         equalizer = EqualizerSettings(
             low = GainDb.of(12f),
             lowMid = GainDb.of(-6f),

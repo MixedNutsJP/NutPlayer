@@ -2,7 +2,8 @@ package com.mixednuts.nutplayer.dsp
 
 import com.mixednuts.nutplayer.domain.audio.EffectAmount
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -30,7 +31,7 @@ class EffectLevelTest {
     @Test
     fun `EQ ONLY は音量を動かさない`() {
         SOURCE_PEAKS.forEach { peak ->
-            val change = levelChangeDb(Vefx.EqOnly, peak)
+            val change = levelChangeDb(EffectMode.Active(VefxRack.Silent), peak)
             assertTrue("EQ ONLY がレベルを動かした: $change dB", abs(change) < 0.1f)
         }
     }
@@ -38,7 +39,7 @@ class EffectLevelTest {
     @Test
     fun `コンプレッサーは深さ100パーセントでも音量を大きく変えない`() {
         SOURCE_PEAKS.forEach { peak ->
-            val change = levelChangeDb(Vefx.Compressor(EffectAmount.Max), peak)
+            val change = levelChangeDb(one(VefxRack(compressor = EffectAmount.Max)), peak)
 
             // **ここが壊れると「掛けると小さくなる」に戻る。**
             assertTrue(
@@ -52,11 +53,11 @@ class EffectLevelTest {
     fun `他のエフェクトの減り方が設計の想定を超えない`() {
         // 下がること自体は効果の性質（docs/adr/0066 決定5）。
         // **どこまで下がってよいかを数字で固定する。**
-        val limits = mapOf<Vefx, Float>(
-            Vefx.Chorus(EffectAmount.Max) to 2f,
-            Vefx.Flanger(EffectAmount.Max) to 4f,
-            Vefx.Distortion(EffectAmount.Max) to 7f,
-            Vefx.Gargle(EffectAmount.Max) to 6f,
+        val limits = mapOf<EffectMode, Float>(
+            one(VefxRack(chorus = EffectAmount.Max)) to 2f,
+            one(VefxRack(flanger = EffectAmount.Max)) to 4f,
+            one(VefxRack(distortion = EffectAmount.Max)) to 7f,
+            one(VefxRack(gargle = EffectAmount.Max)) to 6f,
         )
 
         limits.forEach { (vefx, maximumDrop) ->
@@ -73,11 +74,11 @@ class EffectLevelTest {
     @Test
     fun `どのエフェクトも天井に張り付かない`() {
         val all = listOf(
-            Vefx.Chorus(EffectAmount.Max),
-            Vefx.Flanger(EffectAmount.Max),
-            Vefx.Distortion(EffectAmount.Max),
-            Vefx.Compressor(EffectAmount.Max),
-            Vefx.Gargle(EffectAmount.Max),
+            one(VefxRack(chorus = EffectAmount.Max)),
+            one(VefxRack(flanger = EffectAmount.Max)),
+            one(VefxRack(distortion = EffectAmount.Max)),
+            one(VefxRack(compressor = EffectAmount.Max)),
+            one(VefxRack(gargle = EffectAmount.Max)),
         )
 
         all.forEach { vefx ->
@@ -93,12 +94,12 @@ class EffectLevelTest {
         }
     }
 
-    private fun levelChangeDb(vefx: Vefx, sourcePeak: Float): Float {
+    private fun levelChangeDb(vefx: EffectMode, sourcePeak: Float): Float {
         val input = music(sourcePeak)
         return db(rms(processed(vefx, sourcePeak))) - db(rms(input))
     }
 
-    private fun processed(vefx: Vefx, sourcePeak: Float): FloatArray {
+    private fun processed(vefx: EffectMode, sourcePeak: Float): FloatArray {
         val output = music(sourcePeak)
         EffectChain().apply {
             configure(EffectSettings.Default.copy(vefx = vefx), sampleRate)
@@ -150,4 +151,7 @@ class EffectLevelTest {
          */
         const val COMPRESSOR_TOLERANCE_DB = 3f
     }
+
+    /** 1種類だけ掛けた束（docs/adr/0071 決定2）。 */
+    private fun one(rack: VefxRack): EffectMode = EffectMode.Active(rack)
 }

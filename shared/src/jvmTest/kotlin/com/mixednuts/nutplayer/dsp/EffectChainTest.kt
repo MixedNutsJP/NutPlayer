@@ -6,7 +6,8 @@ import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
 import com.mixednuts.nutplayer.domain.audio.EffectIntensity
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,7 +53,8 @@ class EffectChainTest {
     }
 
     private fun settings(
-        vefx: Vefx = Vefx.EqOnly,
+        // EQ ONLY は「8つとも深さ 0」（docs/adr/0071 決定5）。
+        vefx: EffectMode = EffectMode.Active(VefxRack.Silent),
         equalizer: EqualizerSettings = EqualizerSettings.Flat,
         filter: FilterPosition = FilterPosition.Bypass,
         intensity: EffectIntensity = EffectIntensity.Full,
@@ -225,7 +227,7 @@ class EffectChainTest {
         val loud = EqualizerSettings(
             GainDb.of(12f), GainDb.of(12f), GainDb.of(12f), GainDb.of(12f),
         )
-        chain.configure(settings(vefx = Vefx.Off, equalizer = loud), 44_100)
+        chain.configure(settings(vefx = EffectMode.Bypass(), equalizer = loud), 44_100)
 
         val input = sine(1_000.0, 44_100, frames = 512)
         val output = input.copyOf()
@@ -363,7 +365,7 @@ class EffectChainTest {
         )
         chain.configure(
             settings(
-                vefx = Vefx.Chorus(EffectAmount.Max),
+                vefx = EffectMode.Active(VefxRack(chorus = EffectAmount.Max)),
                 equalizer = loud,
                 filter = FilterPosition.of(-1f),
                 intensity = EffectIntensity.of(0f),
@@ -399,11 +401,14 @@ class EffectChainTest {
     fun `VEFX 5種すべてでクリップせず無音入力は無音のまま`() {
         val depth = EffectAmount.Max
         val all = listOf(
-            Vefx.Chorus(depth),
-            Vefx.Flanger(depth),
-            Vefx.Distortion(depth),
-            Vefx.Compressor(depth),
-            Vefx.Gargle(depth),
+            EffectMode.Active(VefxRack(chorus = depth)),
+            EffectMode.Active(VefxRack(flanger = depth)),
+            EffectMode.Active(VefxRack(distortion = depth)),
+            EffectMode.Active(VefxRack(compressor = depth)),
+            EffectMode.Active(VefxRack(gargle = depth)),
+            EffectMode.Active(VefxRack(echo = depth)),
+            EffectMode.Active(VefxRack(reverb = depth)),
+            EffectMode.Active(VefxRack(reverbEx = depth)),
         )
 
         all.forEach { vefx ->
@@ -425,7 +430,7 @@ class EffectChainTest {
     @Test
     fun `モノラルと 6 チャンネルでも落ちない`() {
         listOf(1, 2, 6).forEach { channels ->
-            chain.configure(settings(vefx = Vefx.Chorus(EffectAmount.Half)), 48_000)
+            chain.configure(settings(vefx = EffectMode.Active(VefxRack(chorus = EffectAmount.Half))), 48_000)
             chain.reset()
             val samples = FloatArray(512 * channels) { 0.5f }
             chain.process(samples, frameCount = 512, channelCount = channels)

@@ -2,98 +2,132 @@ package com.mixednuts.nutplayer.desktop.data
 
 import com.mixednuts.nutplayer.domain.audio.EffectAmount
 import com.mixednuts.nutplayer.domain.audio.EffectIntensity
+import com.mixednuts.nutplayer.domain.audio.EffectMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.VefxRack
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 効果設定の保存形（docs/adr/0051）。
+ * 効果設定の保存形（docs/adr/0051、docs/adr/0071 決定7）。
  *
- * **書いて読んで元に戻ること**と、**壊れた値で落ちないこと**を見る。
- * ここが崩れると、設定が黙って初期値へ戻るか、起動できなくなる。
+ * **8つの深さを個別に持つ。** 1種類ぶんの深さを持っていた頃の形は読まない
+ * （どこへ入れるか決めようがないため）。
  */
 class StoredEffectsTest {
 
-    @Test
-    fun `書いて読むと元に戻る`() {
-        val original = EffectSettings(
-            vefx = Vefx.Flanger(EffectAmount.of(0.7f)),
-            equalizer = EqualizerSettings(
-                low = GainDb.of(3f),
-                lowMid = GainDb.of(-6f),
-                hiMid = GainDb.of(0f),
-                hi = GainDb.of(12f),
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val loud = EffectSettings(
+        vefx = EffectMode.Active(
+            VefxRack(
+                echo = EffectAmount.of(0.7f),
+                reverbEx = EffectAmount.of(0.3f),
             ),
-            filter = FilterPosition.of(-0.4f),
-            intensity = EffectIntensity.of(0.8f),
-        )
-
-        assertEquals(original, StoredEffects.of(original).toDomain())
-    }
-
-    /** すべての種別で往復すること。**種別を足したときに漏れないため。** */
-    @Test
-    fun `どの種別でも往復する`() {
-        val depth = EffectAmount.of(0.25f)
-        StoredEffects.NAMES.forEach { name ->
-            val vefx = StoredEffects.vefxOf(name, depth)
-            val settings = EffectSettings.Default.copy(vefx = vefx)
-
-            assertEquals("name=$name", settings, StoredEffects.of(settings).toDomain())
-        }
-    }
+        ),
+        equalizer = EqualizerSettings(
+            low = GainDb.of(6f),
+            lowMid = GainDb.of(-3f),
+            hiMid = GainDb.of(2f),
+            hi = GainDb.of(-9f),
+        ),
+        filter = FilterPosition.of(-0.4f),
+        intensity = EffectIntensity.of(0.8f),
+    )
 
     @Test
-    fun `並べる順に種別が漏れていない`() {
-        // 名前 → 型 → 名前 で戻ること。片方だけ足した取りこぼしを見つける。
-        StoredEffects.NAMES.forEach { name ->
-            assertEquals(name, StoredEffects.nameOf(StoredEffects.vefxOf(name, EffectAmount.Half)))
-        }
-    }
+    fun `往復して同じ値に戻る`() {
+        val restored = StoredEffects.of(loud).toDomain()
 
-    /** 手で書き換えられても落とさない。**起動できなくなる方が困る。** */
-    @Test
-    fun `未知の種別は素通しへ落ちる`() {
-        assertEquals(Vefx.Off, StoredEffects.vefxOf("SUPER_REVERB", EffectAmount.Half))
-        assertEquals(Vefx.Off, StoredEffects.vefxOf("", EffectAmount.Half))
+        assertEquals(loud.equalizer, restored.equalizer)
+        assertEquals(loud.filter.value, restored.filter.value, 1e-4f)
+        assertEquals(loud.intensity.value, restored.intensity.value, 1e-4f)
+
+        val rack = restored.vefx.effectiveRack
+        assertEquals(0.7f, rack.echo.value, 1e-4f)
+        assertEquals(0.3f, rack.reverbEx.value, 1e-4f)
+        // 触っていない6つは 0 のまま。
+        assertTrue(rack.chorus.isZero)
+        assertTrue(rack.gargle.isZero)
     }
 
     @Test
-    fun `範囲外の値は丸められる`() {
-        val stored = StoredEffects(
-            vefx = StoredEffects.VEFX_CHORUS,
-            depth = 9f,
-            low = 99f,
-            hi = -99f,
-            filter = -9f,
-            intensity = 9f,
-        )
-        val domain = stored.toDomain()
+    fun `JSON を通しても同じ値に戻る`() {
+        val encoded = json.encodeToString(StoredEffects.serializer(), StoredEffects.of(loud))
+        val restored = json.decodeFromString<StoredEffects>(encoded).toDomain()
 
-        assertEquals(EffectAmount.Max, (domain.vefx as Vefx.Chorus).depth)
-        assertEquals(GainDb.MAX_ABS_DB, domain.equalizer.low.decibels, 0f)
-        assertEquals(-GainDb.MAX_ABS_DB, domain.equalizer.hi.decibels, 0f)
-        assertEquals(-1f, domain.filter.value, 0f)
-        assertEquals(EffectIntensity.Full, domain.intensity)
+        assertEquals(0.7f, restored.vefx.effectiveRack.echo.value, 1e-4f)
+        assertEquals(loud.equalizer, restored.equalizer)
+    }
+
+    /** 素通しは EQ と Filter も止める（docs/adr/0013・0071 決定5）。 */
+    @Test
+    fun `素通しは往復しても素通し`() {
+        val restored = StoredEffects.of(EffectSettings.Default).toDomain()
+
+        assertTrue(restored.vefx.isBypassed)
+        assertTrue(restored.isTransparent)
     }
 
     /**
-     * **深さを持たない種別へ移っても深さを捨てない。**
-     * 捨てると、聴き比べのたびにつまみを合わせ直すことになる。
+     * **素通しに切り替えても深さは残す。**
+     * 戻したときに8本を作り直すことになると、聴き比べにならない。
      */
     @Test
-    fun `深さを持たない種別でも既定の深さが残る`() {
-        val stored = StoredEffects.of(EffectSettings.Default.copy(vefx = Vefx.EqOnly))
+    fun `素通しでも深さは残る`() {
+        val bypassed = loud.copy(vefx = EffectMode.Bypass(loud.vefx.rack))
+        val stored = StoredEffects.of(bypassed)
 
-        assertEquals(0.5f, stored.depth, 0f)
+        assertTrue(stored.bypass)
+        assertEquals(0.7f, stored.echo, 1e-4f)
+    }
+
+    /** 8つとも 0 の `Active` が `EQ ONLY`（docs/adr/0071 決定5）。 */
+    @Test
+    fun `EQ ONLY は素通しと区別される`() {
+        val eqOnly = loud.copy(vefx = EffectMode.Active(VefxRack.Silent))
+        val restored = StoredEffects.of(eqOnly).toDomain()
+
+        assertFalse("素通しになっている", restored.isTransparent)
+        assertTrue("深さが残っている", restored.vefx.effectiveRack.isSilent)
+    }
+
+    /**
+     * **欄が無い JSON でも落ちない。**
+     * 既定値付きで読むので、古い版が書いたものは「掛かっていない」になる。
+     */
+    @Test
+    fun `知らない欄があっても落ちない`() {
+        val raw = """{"bypass":false,"echo":0.5,"vefx":"CHORUS","depth":0.9}"""
+        val restored = json.decodeFromString<StoredEffects>(raw).toDomain()
+
+        assertEquals(0.5f, restored.vefx.effectiveRack.echo.value, 1e-4f)
+        // 旧い形の depth は読まない（docs/adr/0071 決定7）。
+        assertTrue(restored.vefx.effectiveRack.chorus.isZero)
     }
 
     @Test
-    fun `既定はすべて素通し`() {
-        assertEquals(EffectSettings.Default, StoredEffects().toDomain())
+    fun `空の JSON は既定へ落ちる`() {
+        val restored = json.decodeFromString<StoredEffects>("{}").toDomain()
+
+        assertEquals(EffectSettings.Default, restored)
+    }
+
+    /** 範囲外は各値オブジェクトが丸める。**例外を投げない。** */
+    @Test
+    fun `範囲外の値は丸められる`() {
+        val raw = """{"bypass":false,"echo":9.0,"reverb":-5.0,"low":99.0,"intensity":4.0}"""
+        val restored = json.decodeFromString<StoredEffects>(raw).toDomain()
+
+        assertEquals(1f, restored.vefx.effectiveRack.echo.value, 1e-4f)
+        assertEquals(0f, restored.vefx.effectiveRack.reverb.value, 1e-4f)
+        assertEquals(GainDb.MAX_ABS_DB, restored.equalizer.low.decibels, 1e-4f)
+        assertEquals(1f, restored.intensity.value, 1e-4f)
     }
 }

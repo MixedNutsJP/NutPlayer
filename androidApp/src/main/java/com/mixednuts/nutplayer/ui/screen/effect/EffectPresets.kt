@@ -6,7 +6,8 @@ import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
 import com.mixednuts.nutplayer.domain.audio.EffectIntensity
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 
 /**
  * プリセット。IIDX には無いので本アプリ独自。
@@ -33,7 +34,7 @@ object EffectPresets {
         EffectPreset(
             label = "夜間（小音量）",
             settings = EffectSettings(
-                vefx = Vefx.Compressor(EffectAmount.of(0.4f)),
+                vefx = EffectMode.Active(VefxRack(compressor = EffectAmount.of(0.4f))),
                 equalizer = equalizer(4f, 0f, 0f, 3f),
                 filter = FilterPosition.Bypass,
                 intensity = EffectIntensity.Full,
@@ -49,8 +50,15 @@ object EffectPresets {
         EffectPreset(
             label = label,
             settings = EffectSettings(
-                // フラット以外は EQ を効かせたいので EQ ONLY にする（Off だと素通し）。
-                vefx = if (label == "フラット") Vefx.Off else Vefx.EqOnly,
+                /*
+                 * フラット以外は EQ を効かせたいので EQ ONLY にする（素通しだと効かない）。
+                 * **EQ ONLY は「8つとも深さ 0 の Active」**（docs/adr/0071 決定5）。
+                 */
+                vefx = if (label == "フラット") {
+                    EffectMode.Bypass()
+                } else {
+                    EffectMode.Active(VefxRack.Silent)
+                },
                 equalizer = equalizer(low, lowMid, hiMid, hi),
                 filter = FilterPosition.Bypass,
                 intensity = EffectIntensity.Full,

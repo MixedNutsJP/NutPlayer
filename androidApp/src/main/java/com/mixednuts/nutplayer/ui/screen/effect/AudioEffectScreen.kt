@@ -78,16 +78,33 @@ fun AudioEffectScreen(
 
             HorizontalDivider()
             SectionTitle("VEFX")
-            VefxChips(selected = state.kind, onSelect = viewModel::onKindSelected)
+            Caption("8種類が同時に掛かります。0 の段は掛かりません")
 
-            LabeledSlider(
-                label = "深さ",
-                value = state.depth.value,
-                valueText = EffectSliderScale.formatDepth(state.depth.value),
-                // OFF と EQ ONLY は深さを持たない。
-                enabled = state.kind.hasDepth,
-                onValueChange = viewModel::onDepthChange,
-                onValueChangeFinished = viewModel::onEditFinished,
+            /*
+             * **1種類1行の横スライダーにする**（docs/adr/0071 決定8 の宿題への答え）。
+             *
+             * Windows 版は8本を横一列の縦スライダーで並べているが、
+             * **携帯の幅には入らない。** Flip6 のカバー画面は 352dp で、
+             * 8等分すると1本 44dp。つまみを置くには狭すぎる（docs/adr/0020）。
+             *
+             * 並べるものも操作できることも同じで、**向きだけが違う。**
+             */
+            VefxKind.entries.forEach { kind ->
+                val depth = kind.depthOf(state.rack)
+                LabeledSlider(
+                    label = kind.label,
+                    value = depth.value,
+                    valueText = EffectSliderScale.formatDepth(depth.value),
+                    onValueChange = { viewModel.onDepthChange(kind, it) },
+                    onValueChangeFinished = viewModel::onEditFinished,
+                )
+            }
+
+            VefxModeChips(
+                isBypassed = state.isBypassed,
+                isSilent = state.rack.isSilent,
+                onToggleBypass = { viewModel.onBypassToggled(!state.isBypassed) },
+                onClear = viewModel::onClearVefx,
             )
 
             HorizontalDivider()
@@ -151,20 +168,33 @@ private fun Caption(text: String) {
     )
 }
 
+/**
+ * まるごと素通しと、8つとも 0（＝ EQ ONLY）（docs/adr/0071 決定5）。
+ *
+ * **別々の意味を持つ。** 素通しは EQ と Filter も止めるので
+ * 加工前との A/B 比較になる（docs/07 §1）。
+ */
 @Composable
-private fun VefxChips(selected: VefxKind, onSelect: (VefxKind) -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+private fun VefxModeChips(
+    isBypassed: Boolean,
+    isSilent: Boolean,
+    onToggleBypass: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        items(VefxKind.entries.size, key = { VefxKind.entries[it].name }) { index ->
-            val kind = VefxKind.entries[index]
-            FilterChip(
-                selected = kind == selected,
-                onClick = { onSelect(kind) },
-                label = { Text(kind.label) },
-            )
-        }
+        FilterChip(
+            selected = isBypassed,
+            onClick = onToggleBypass,
+            label = { Text("素通し（EQ も止める）") },
+        )
+        FilterChip(
+            selected = !isBypassed && isSilent,
+            onClick = onClear,
+            label = { Text("VEFX を全部 0") },
+        )
     }
 }
 

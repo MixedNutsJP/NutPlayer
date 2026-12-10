@@ -7,7 +7,8 @@ import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +35,7 @@ class EffectPresenterTest {
     fun `EQ をフラットに戻しても FX 側は残る`() {
         val control = FakeControl(
             EffectSettings(
-                vefx = Vefx.Chorus(EffectAmount.of(0.8f)),
+                vefx = EffectMode.Active(VefxRack(chorus = EffectAmount.of(0.8f))),
                 equalizer = boosted,
                 filter = FilterPosition.of(0.5f),
                 intensity = EffectIntensity.of(0.6f),
@@ -45,7 +46,7 @@ class EffectPresenterTest {
 
         val result = control.effects.value
         assertEquals(EqualizerSettings.Flat, result.equalizer)
-        assertEquals(Vefx.Chorus(EffectAmount.of(0.8f)), result.vefx)
+        assertEquals(0.8f, result.vefx.effectiveRack.chorus.value, 0.001f)
         assertEquals(0.5f, result.filter.value, 0.001f)
         assertEquals(0.6f, result.intensity.value, 0.001f)
     }
@@ -54,7 +55,7 @@ class EffectPresenterTest {
     fun `FX を戻すと VEFX と Filter と効果量が既定へ`() {
         val control = FakeControl(
             EffectSettings(
-                vefx = Vefx.Gargle(EffectAmount.Max),
+                vefx = EffectMode.Active(VefxRack(gargle = EffectAmount.Max)),
                 equalizer = EqualizerSettings.Flat,
                 filter = FilterPosition.of(-0.7f),
                 intensity = EffectIntensity.of(0.3f),
@@ -67,40 +68,111 @@ class EffectPresenterTest {
     }
 
     /**
-     * **ここが要点。** `Vefx.Off` は EQ と Filter もバイパスする定義なので、
-     * EQ が効いている状態で `Off` にすると「EQ は残す」と言いながら EQ が黙る。
+     * **ここが要点。** `EffectMode.Bypass` は EQ と Filter もバイパスする定義なので、
+     * EQ が効いている状態で落とすと「EQ は残す」と言いながら EQ が黙る。
      */
     @Test
     fun `EQ が効いているときは素通しへ落とさない`() {
         val control = FakeControl(
-            EffectSettings.Default.copy(vefx = Vefx.Distortion(EffectAmount.Max), equalizer = boosted),
+            EffectSettings.Default.copy(
+                vefx = EffectMode.Active(VefxRack(distortion = EffectAmount.Max)),
+                equalizer = boosted,
+            ),
         )
 
         EffectPresenter(control).resetFx()
 
         val result = control.effects.value
-        assertEquals(Vefx.EqOnly, result.vefx)
+        // 8つとも 0 の Active ＝ EQ ONLY（docs/adr/0071 決定5）。
+        assertEquals(EffectMode.Active(VefxRack.Silent), result.vefx)
         assertEquals(boosted, result.equalizer)
         assertTrue(result.filter.isBypass)
     }
 
     @Test
     fun `EQ がフラットなら素通しへ落とす`() {
-        val control = FakeControl(EffectSettings.Default.copy(vefx = Vefx.Flanger(EffectAmount.Max)))
+        val control = FakeControl(
+            EffectSettings.Default.copy(
+                vefx = EffectMode.Active(VefxRack(flanger = EffectAmount.Max)),
+            ),
+        )
 
         EffectPresenter(control).resetFx()
 
-        assertEquals(Vefx.Off, control.effects.value.vefx)
+        assertTrue(control.effects.value.vefx.isBypassed)
     }
 
-    /** 深さを持たない種別のときは何も起きない。**例外を投げない。** */
+    /**
+     * **1本を動かしても他の7本は動かない**（docs/adr/0071 決定2）。
+     *
+     * 同時に掛かるので、ここが崩れると「片方を上げたら片方が消える」になる。
+     */
     @Test
-    fun `深さを持たない種別で深さを変えても何も起きない`() {
+    fun `深さは種別ごとに独立して動く`() {
+        val control = FakeControl(
+            EffectSettings.Default.copy(
+                vefx = EffectMode.Active(VefxRack(echo = EffectAmount.of(0.4f))),
+            ),
+        )
+        val presenter = EffectPresenter(control)
+
+        presenter.setDepth(VefxKind.REVERB, 0.9f)
+
+        val rack = control.effects.value.vefx.rack
+        assertEquals(0.4f, rack.echo.value, 0.001f)
+        assertEquals(0.9f, rack.reverb.value, 0.001f)
+    }
+
+    /**
+     * **深さを動かしたら素通しを解く。**
+     * 解かないと「動かしているのに音が変わらない」状態になる。
+     */
+    @Test
+    fun `素通し中に深さを動かすと素通しが解ける`() {
         val control = FakeControl(EffectSettings.Default)
+        val presenter = EffectPresenter(control)
 
-        EffectPresenter(control).setDepth(0.9f)
+        presenter.setDepth(VefxKind.CHORUS, 0.5f)
 
-        assertEquals(EffectSettings.Default, control.effects.value)
+        assertEquals(
+            EffectMode.Active(VefxRack(chorus = EffectAmount.of(0.5f))),
+            control.effects.value.vefx,
+        )
+    }
+
+    /** 素通しに切り替えても深さは残る（戻したときに作り直さずに済む）。 */
+    @Test
+    fun `素通しにしても深さは残る`() {
+        val control = FakeControl(
+            EffectSettings.Default.copy(
+                vefx = EffectMode.Active(VefxRack(gargle = EffectAmount.Max)),
+            ),
+        )
+        val presenter = EffectPresenter(control)
+
+        presenter.setBypass(true)
+        assertTrue(control.effects.value.vefx.isBypassed)
+
+        presenter.setBypass(false)
+        assertEquals(EffectAmount.Max, control.effects.value.vefx.rack.gargle)
+    }
+
+    /** 8つとも 0 にする。**素通しとは別物**（docs/adr/0071 決定5）。 */
+    @Test
+    fun `全部 0 にしても素通しにはならない`() {
+        val control = FakeControl(
+            EffectSettings.Default.copy(
+                vefx = EffectMode.Active(VefxRack(echo = EffectAmount.Max)),
+                equalizer = boosted,
+            ),
+        )
+
+        EffectPresenter(control).clearVefx()
+
+        val result = control.effects.value
+        assertEquals(EffectMode.Active(VefxRack.Silent), result.vefx)
+        // EQ は効いたまま。素通しに落とすと EQ まで黙る。
+        assertEquals(boosted, result.equalizer)
     }
 
     @Test

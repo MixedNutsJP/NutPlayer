@@ -25,11 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.mixednuts.nutplayer.desktop.data.StoredEffects
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.EffectMode
 
 /**
  * 効果（EQ / Filter / VEFX）の面（docs/adr/0051）。
@@ -74,20 +77,11 @@ fun EffectPane(
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("VEFX", "同時に掛かるのは1種類だけです")
-        VefxChips(settings = settings, onSelect = { presenter.selectVefx(it); onSettled() })
+        SectionTitle("VEFX", "8種類が同時に掛かります。0 の段は掛かりません")
+        VefxRackRow(settings = settings, presenter = presenter, onSettled = onSettled)
 
-        (settings.vefx as? Vefx.Modulated)?.let { modulated ->
-            Spacer(Modifier.height(12.dp))
-            LabeledSlider(
-                label = "深さ",
-                value = modulated.depth.value,
-                range = 0f..1f,
-                readout = "${(modulated.depth.value * 100).toInt()}%",
-                onChange = presenter::setDepth,
-                onSettled = onSettled,
-            )
-        }
+        Spacer(Modifier.height(12.dp))
+        BypassRow(settings = settings, presenter = presenter, onSettled = onSettled)
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -142,26 +136,128 @@ fun EffectPane(
     }
 }
 
+/**
+ * 8種類を横一列に並べ、それぞれの下に縦スライダーを置く（docs/adr/0071 決定3・4）。
+ *
+ * **矢印は描かない。** 並びは探しやすさのためで、信号が流れる順ではない
+ * （信号の順は `VefxStage`）。描くと嘘になる。
+ */
 @Composable
-private fun VefxChips(settings: EffectSettings, onSelect: (Vefx) -> Unit) {
-    val currentName = StoredEffects.nameOf(settings.vefx)
-    val depth = (settings.vefx as? Vefx.Modulated)?.depth
-        ?: com.mixednuts.nutplayer.domain.audio.EffectAmount.Half
+private fun VefxRackRow(
+    settings: EffectSettings,
+    presenter: EffectPresenter,
+    onSettled: () -> Unit,
+) {
+    val rack = settings.vefx.rack
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
     ) {
-        StoredEffects.NAMES.forEach { name ->
-            Chip(
-                label = name.replace('_', ' '),
-                selected = name == currentName,
-                // 深さは持ち越す。選び直すたびに既定へ戻ると聴き比べにならない。
-                onClick = { onSelect(StoredEffects.vefxOf(name, depth)) },
+        VefxKind.entries.forEach { kind ->
+            VefxColumn(
+                kind = kind,
+                value = kind.depthOf(rack).value,
+                onChange = { presenter.setDepth(kind, it) },
+                onSettled = onSettled,
+                modifier = Modifier.weight(1f),
             )
         }
     }
 }
+
+/**
+ * 1種類ぶん。**名前の下に縦スライダー。**
+ *
+ * 掛かっている段は名前を強調する。0 の段は掛からないので、
+ * **一目で「いま何が鳴っているか」が分かる**ようにしておく。
+ */
+@Composable
+private fun VefxColumn(
+    kind: VefxKind,
+    value: Float,
+    onChange: (Float) -> Unit,
+    onSettled: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isActive = value > 0.005f
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier,
+    ) {
+        Text(
+            text = kind.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            minLines = 2,
+        )
+
+        /*
+         * **縦に使う。** Compose に縦スライダーは無いので、
+         * 横のものを 270 度回して縦の箱へ収める。
+         * `graphicsLayer` では当たり判定が回らないので `rotate` を使う。
+         */
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.height(VERTICAL_SLIDER_HEIGHT).fillMaxWidth(),
+        ) {
+            Slider(
+                value = value,
+                onValueChange = onChange,
+                onValueChangeFinished = onSettled,
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .requiredWidth(VERTICAL_SLIDER_HEIGHT)
+                    .rotate(-90f),
+            )
+        }
+
+        Text(
+            text = "${(value * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * まるごと素通しと、8つとも 0（＝ EQ ONLY）（docs/adr/0071 決定5）。
+ *
+ * **別々の意味を持つ。** 素通しは EQ と Filter も止めるので
+ * 加工前との A/B 比較になる（docs/07 §1）。
+ */
+@Composable
+private fun BypassRow(
+    settings: EffectSettings,
+    presenter: EffectPresenter,
+    onSettled: () -> Unit,
+) {
+    val bypassed = settings.vefx.isBypassed
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Chip(
+            label = "素通し（EQ も止める）",
+            selected = bypassed,
+            onClick = { presenter.setBypass(!bypassed); onSettled() },
+        )
+        Chip(
+            label = "VEFX を全部 0",
+            selected = !bypassed && settings.vefx.rack.isSilent,
+            onClick = { presenter.clearVefx(); onSettled() },
+        )
+    }
+}
+
+/** 縦スライダーの長さ。8本を横に並べても面からはみ出さない高さ。 */
+private val VERTICAL_SLIDER_HEIGHT = 140.dp
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {

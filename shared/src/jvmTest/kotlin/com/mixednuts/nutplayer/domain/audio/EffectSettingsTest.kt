@@ -15,7 +15,7 @@ import org.junit.Test
 class EffectSettingsTest {
 
     private val loud = EffectSettings(
-        vefx = Vefx.Chorus(EffectAmount.Max),
+        vefx = EffectMode.Active(VefxRack(chorus = EffectAmount.Max)),
         equalizer = EqualizerSettings(
             low = GainDb.of(12f),
             lowMid = GainDb.of(-8f),
@@ -41,7 +41,7 @@ class EffectSettingsTest {
         assertEquals(2f, resolved.equalizer.hiMid.decibels, 1e-4f)
         assertEquals(-6f, resolved.equalizer.hi.decibels, 1e-4f)
         assertEquals(-0.4f, resolved.filter.value, 1e-4f)
-        assertEquals(0.5f, (resolved.vefx as Vefx.Modulated).depth.value, 1e-4f)
+        assertEquals(0.5f, resolved.vefx.effectiveRack.chorus.value, 1e-4f)
     }
 
     @Test
@@ -64,10 +64,46 @@ class EffectSettingsTest {
     }
 
     @Test
-    fun `Off と EqOnly は効果量で種別が変わらない`() {
-        listOf(Vefx.Off, Vefx.EqOnly).forEach { vefx ->
-            val resolved = loud.copy(vefx = vefx, intensity = EffectIntensity.of(0.5f)).resolved()
-            assertEquals(vefx, resolved.vefx)
-        }
+    fun `Bypass は効果量で変わらない`() {
+        val resolved = loud.copy(vefx = EffectMode.Bypass(), intensity = EffectIntensity.of(0.5f))
+            .resolved()
+
+        assertTrue(resolved.vefx.isBypassed)
+    }
+
+    /**
+     * `EQ ONLY`（8つとも深さ 0）は、効果量を掛けても 0 のまま
+     * （docs/adr/0071 決定5）。**別の状態へ化けない。**
+     */
+    @Test
+    fun `EQ ONLY は効果量で変わらない`() {
+        val eqOnly = EffectMode.Active(VefxRack.Silent)
+        val resolved = loud.copy(vefx = eqOnly, intensity = EffectIntensity.of(0.5f)).resolved()
+
+        assertTrue(resolved.vefx.effectiveRack.isSilent)
+    }
+
+    /** **8つすべてに効果量が掛かる**（docs/adr/0071 決定6）。 */
+    @Test
+    fun `効果量は 8 つすべての深さに掛かる`() {
+        val all = EffectMode.Active(
+            VefxRack(
+                echo = EffectAmount.Max,
+                reverb = EffectAmount.Max,
+                compressor = EffectAmount.Max,
+                reverbEx = EffectAmount.Max,
+                chorus = EffectAmount.Max,
+                flanger = EffectAmount.Max,
+                gargle = EffectAmount.Max,
+                distortion = EffectAmount.Max,
+            ),
+        )
+        val rack = loud.copy(vefx = all, intensity = EffectIntensity.of(0.25f))
+            .resolved().vefx.effectiveRack
+
+        listOf(
+            rack.echo, rack.reverb, rack.compressor, rack.reverbEx,
+            rack.chorus, rack.flanger, rack.gargle, rack.distortion,
+        ).forEach { assertEquals(0.25f, it.value, 1e-4f) }
     }
 }

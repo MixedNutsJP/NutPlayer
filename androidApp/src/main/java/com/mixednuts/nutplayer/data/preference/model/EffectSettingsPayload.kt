@@ -2,16 +2,17 @@ package com.mixednuts.nutplayer.data.preference.model
 
 import com.mixednuts.nutplayer.domain.audio.EffectAmount
 import com.mixednuts.nutplayer.domain.audio.EffectIntensity
+import com.mixednuts.nutplayer.domain.audio.EffectMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.EqualizerSettings
 import com.mixednuts.nutplayer.domain.audio.FilterPosition
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
+import com.mixednuts.nutplayer.domain.audio.VefxRack
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * 保存形式（docs/05-data-model.md §7）。
+ * 保存形式（docs/05-data-model.md §7、docs/adr/0071 決定7）。
  *
  * domain の sealed interface をそのまま直列化するとポリモーフィック設定が要り、
  * 種別追加で互換が壊れやすい。保存用の平坦な型を分けて持つ。
@@ -30,8 +31,25 @@ data class EffectSettingsPayload(
      * 必須にすることで、欠けているデータは復号に失敗して既定へ落ちる。
      */
     @SerialName("schema") val schema: Int,
-    @SerialName("vefx") val vefx: String = VEFX_OFF,
-    @SerialName("vefx_depth") val vefxDepth: Float = 0f,
+
+    /**
+     * まるごと素通しか（docs/adr/0071 決定5）。
+     *
+     * **`EQ ONLY` は別の欄ではない。** 8つとも深さ 0 のときがそれにあたる。
+     */
+    @SerialName("bypass") val bypass: Boolean = true,
+
+    // ---- VEFX の深さ。並びは画面と揃える（docs/adr/0071 決定4）----
+
+    @SerialName("echo") val echo: Float = 0f,
+    @SerialName("reverb") val reverb: Float = 0f,
+    @SerialName("compressor") val compressor: Float = 0f,
+    @SerialName("reverb_ex") val reverbEx: Float = 0f,
+    @SerialName("chorus") val chorus: Float = 0f,
+    @SerialName("flanger") val flanger: Float = 0f,
+    @SerialName("gargle") val gargle: Float = 0f,
+    @SerialName("distortion") val distortion: Float = 0f,
+
     @SerialName("eq_low_db") val eqLowDb: Float = 0f,
     @SerialName("eq_low_mid_db") val eqLowMidDb: Float = 0f,
     @SerialName("eq_hi_mid_db") val eqHiMidDb: Float = 0f,
@@ -43,41 +61,54 @@ data class EffectSettingsPayload(
         /**
          * v1 のミリベル形式が 1。IIDX 準拠へ置き換えたので 2。
          * 出力音量を効果量へ置き換えたので 3（docs/adr/0014）。
+         * **VEFX を8種類の同時掛けにしたので 4**（docs/adr/0071 決定7）。
+         *
          * 一致しない値を読んだら既定に戻す。
+         *
+         * **版を上げたのは読み方を変えたから。** 1種類ぶんの深さを
+         * 8つのどれへ入れるかは決めようがなく、推測で復元すると
+         * 「設定した覚えのない音」が鳴る。旧い値は**捨てる。**
          */
-        const val SCHEMA_VERSION: Int = 3
-
-        const val VEFX_OFF: String = "OFF"
-        const val VEFX_EQ_ONLY: String = "EQ_ONLY"
-        const val VEFX_CHORUS: String = "CHORUS"
-        const val VEFX_FLANGER: String = "FLANGER"
-        const val VEFX_DISTORTION: String = "DISTORTION"
-        const val VEFX_COMPRESSOR: String = "COMPRESSOR"
-        const val VEFX_GARGLE: String = "GARGLE"
+        const val SCHEMA_VERSION: Int = 4
     }
 }
 
-fun EffectSettings.toPayload(): EffectSettingsPayload = EffectSettingsPayload(
-    schema = EffectSettingsPayload.SCHEMA_VERSION,
-    vefx = vefx.storedName(),
-    vefxDepth = (vefx as? Vefx.Modulated)?.depth?.value ?: 0f,
-    eqLowDb = equalizer.low.decibels,
-    eqLowMidDb = equalizer.lowMid.decibels,
-    eqHiMidDb = equalizer.hiMid.decibels,
-    eqHiDb = equalizer.hi.decibels,
-    filter = filter.value,
-    intensity = intensity.value,
-)
+fun EffectSettings.toPayload(): EffectSettingsPayload {
+    /*
+     * **素通しでも深さは残す。** 素通しに切り替えたときに8本が 0 へ戻ると、
+     * 戻したときに合わせ直すことになる（A/B 比較の用を成さない）。
+     */
+    val rack = vefx.rack
+    return EffectSettingsPayload(
+        schema = EffectSettingsPayload.SCHEMA_VERSION,
+        bypass = vefx.isBypassed,
+        echo = rack.echo.value,
+        reverb = rack.reverb.value,
+        compressor = rack.compressor.value,
+        reverbEx = rack.reverbEx.value,
+        chorus = rack.chorus.value,
+        flanger = rack.flanger.value,
+        gargle = rack.gargle.value,
+        distortion = rack.distortion.value,
+        eqLowDb = equalizer.low.decibels,
+        eqLowMidDb = equalizer.lowMid.decibels,
+        eqHiMidDb = equalizer.hiMid.decibels,
+        eqHiDb = equalizer.hi.decibels,
+        filter = filter.value,
+        intensity = intensity.value,
+    )
+}
 
 /**
  * 保存値から復元する。
  *
- * **未知の vefx は OFF に落とし、EQ / Filter / 効果量は保持する。**
- * 全体を捨てると、新しい種別を保存した版から旧版へ戻したときに
- * EQ 設定まで消えてしまう（前方互換）。
+ * **範囲外は各値オブジェクトが丸める。例外を投げない。**
+ * 欄が無ければ既定（深さ 0 ＝ 掛からない）になるので、
+ * 新しい深さを足すだけなら版を上げなくてよい（docs/07 §10）。
  */
 fun EffectSettingsPayload.toDomain(): EffectSettings = EffectSettings(
-    vefx = toVefx(vefx, EffectAmount.of(vefxDepth)),
+    // **素通しでも深さは持って入る。** 戻したときに同じ音になる。
+    vefx = storedRack().let { if (bypass) EffectMode.Bypass(it) else EffectMode.Active(it) },
     equalizer = EqualizerSettings(
         low = GainDb.of(eqLowDb),
         lowMid = GainDb.of(eqLowMidDb),
@@ -88,23 +119,13 @@ fun EffectSettingsPayload.toDomain(): EffectSettings = EffectSettings(
     intensity = EffectIntensity.of(intensity),
 )
 
-private fun Vefx.storedName(): String = when (this) {
-    Vefx.Off -> EffectSettingsPayload.VEFX_OFF
-    Vefx.EqOnly -> EffectSettingsPayload.VEFX_EQ_ONLY
-    is Vefx.Chorus -> EffectSettingsPayload.VEFX_CHORUS
-    is Vefx.Flanger -> EffectSettingsPayload.VEFX_FLANGER
-    is Vefx.Distortion -> EffectSettingsPayload.VEFX_DISTORTION
-    is Vefx.Compressor -> EffectSettingsPayload.VEFX_COMPRESSOR
-    is Vefx.Gargle -> EffectSettingsPayload.VEFX_GARGLE
-}
-
-private fun toVefx(name: String, depth: EffectAmount): Vefx = when (name) {
-    EffectSettingsPayload.VEFX_EQ_ONLY -> Vefx.EqOnly
-    EffectSettingsPayload.VEFX_CHORUS -> Vefx.Chorus(depth)
-    EffectSettingsPayload.VEFX_FLANGER -> Vefx.Flanger(depth)
-    EffectSettingsPayload.VEFX_DISTORTION -> Vefx.Distortion(depth)
-    EffectSettingsPayload.VEFX_COMPRESSOR -> Vefx.Compressor(depth)
-    EffectSettingsPayload.VEFX_GARGLE -> Vefx.Gargle(depth)
-    // OFF と未知の値。将来の種別を保存した端末から戻しても他の設定は残す。
-    else -> Vefx.Off
-}
+private fun EffectSettingsPayload.storedRack(): VefxRack = VefxRack(
+    echo = EffectAmount.of(echo),
+    reverb = EffectAmount.of(reverb),
+    compressor = EffectAmount.of(compressor),
+    reverbEx = EffectAmount.of(reverbEx),
+    chorus = EffectAmount.of(chorus),
+    flanger = EffectAmount.of(flanger),
+    gargle = EffectAmount.of(gargle),
+    distortion = EffectAmount.of(distortion),
+)

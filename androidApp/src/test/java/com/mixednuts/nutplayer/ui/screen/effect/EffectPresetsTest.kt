@@ -2,7 +2,6 @@ package com.mixednuts.nutplayer.ui.screen.effect
 
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.GainDb
-import com.mixednuts.nutplayer.domain.audio.Vefx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,7 +34,7 @@ class EffectPresetsTest {
         EffectPresets.all.filter { !it.settings.equalizer.isFlat }.forEach { preset ->
             assertTrue(
                 "${preset.label} が Off になっていて EQ が効かない",
-                preset.settings.vefx != Vefx.Off,
+                !preset.settings.vefx.isBypassed,
             )
         }
     }
@@ -56,11 +55,23 @@ class EffectPresetsTest {
         assertEquals(EffectPresets.CUSTOM_LABEL, EffectPresets.labelFor(custom))
     }
 
+    /**
+     * 1本を差し替えても他の7本は動かない（docs/adr/0071 決定2）。
+     *
+     * **8種類が同時に掛かる**ので、ここが崩れると
+     * 「片方を上げたら片方が消える」になる。
+     */
     @Test
-    fun `VEFX 種別の変換が往復する`() {
+    fun `深さの差し替えは種別ごとに独立する`() {
+        val half = com.mixednuts.nutplayer.domain.audio.EffectAmount.Half
+
         VefxKind.entries.forEach { kind ->
-            val vefx = kind.toVefx(com.mixednuts.nutplayer.domain.audio.EffectAmount.Half)
-            assertEquals("$kind の往復が壊れた", kind, vefx.toKind())
+            val rack = kind.applyTo(com.mixednuts.nutplayer.domain.audio.VefxRack.Silent, half)
+
+            assertEquals("$kind が入っていない", half, kind.depthOf(rack))
+            VefxKind.entries.filter { it != kind }.forEach { other ->
+                assertEquals("$kind を入れたら $other まで動いた", 0f, other.depthOf(rack).value, 1e-6f)
+            }
         }
     }
 }

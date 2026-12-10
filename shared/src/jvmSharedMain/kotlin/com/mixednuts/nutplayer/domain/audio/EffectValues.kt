@@ -28,9 +28,22 @@ value class GainDb private constructor(val decibels: Float) {
 @JvmInline
 value class EffectAmount private constructor(val value: Float) {
 
+    /**
+     * 掛かっていないとみなせるか（docs/adr/0071 決定4）。
+     *
+     * **ここを下回る段は係数を計算せず飛ばす。** 8段を常に回すと、
+     * 何も掛けていないときでも 8 段ぶんの CPU を使うことになる。
+     *
+     * 0 ぴったりで判定しないのは、**つまみで 0 ちょうどを出すのが難しい**ため
+     * （[EffectIntensity.isZero] と同じ考え方）。
+     */
+    val isZero: Boolean get() = value < DEAD_ZONE
+
     fun scaledBy(intensity: EffectIntensity): EffectAmount = of(value * intensity.value)
 
     companion object {
+        private const val DEAD_ZONE = 0.005f
+
         val Zero: EffectAmount = EffectAmount(0f)
         val Half: EffectAmount = EffectAmount(0.5f)
         val Max: EffectAmount = EffectAmount(1f)

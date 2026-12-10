@@ -49,18 +49,29 @@ class DelayLine(maxDelayMillis: Double) {
 
 /**
  * チャンネルごとに遅延線を持つ束ね。状態を共有すると左右が混ざる（docs/07 §8）。
+ *
+ * [channelCount] を絞れるのは、**時間・空間系の遅延線が大きい**ため
+ * （docs/07-audio-dsp.md §10）。ECHO の 1.5 秒を 8ch ぶん取ると
+ * 192 kHz で 9.2 MB になる。既定は [EffectFormat.MAX_CHANNELS] のまま。
  */
-class MultiChannelDelay(maxDelayMillis: Double) {
+class MultiChannelDelay(
+    maxDelayMillis: Double,
+    private val channelCount: Int = EffectFormat.MAX_CHANNELS,
+) {
+    private val lines = Array(channelCount) { DelayLine(maxDelayMillis) }
 
-    private val lines = Array(EffectFormat.MAX_CHANNELS) { DelayLine(maxDelayMillis) }
+    /** このチャンネルを扱えるか。**扱えないなら素通しにする**（一部だけ掛けない）。 */
+    fun covers(channel: Int): Boolean = channel < channelCount
 
     fun clear() {
         lines.forEach(DelayLine::clear)
     }
 
     fun write(channel: Int, sample: Float) {
+        if (!covers(channel)) return
         lines[channel].write(sample)
     }
 
-    fun read(channel: Int, delaySamples: Double): Float = lines[channel].read(delaySamples)
+    fun read(channel: Int, delaySamples: Double): Float =
+        if (covers(channel)) lines[channel].read(delaySamples) else 0f
 }
