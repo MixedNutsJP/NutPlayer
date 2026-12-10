@@ -147,7 +147,7 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 
 ## 公開の境界（2026-12-11 以降）
 
-リポジトリは `MixedNuts-Dev/NutPlayer`。**ライセンスは MIT**
+リポジトリは `MixedNutsJP/NutPlayer`。**ライセンスは MIT**
 （→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md) / [ADR-0075](docs/adr/0075-ship-from-github-and-keep-the-decision-record-local.md)）。
 
 - **private → public の切り替えはユーザーが行う。** `gh repo edit --visibility` も

@@ -187,7 +187,7 @@ Android 版とは別のアプリだが、**同じリポジトリで、同じ dom
 
 ```
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
-│ MixedNuts-Dev/NutPlayer       │  HTTP  │ MixedNuts-Dev/NutStream       │
+│ MixedNutsJP/NutPlayer       │  HTTP  │ MixedNuts-Dev/NutStream       │
 │   クライアント（本リポジトリ）   │◄──────►│   サーバ（別担当）             │
 │   androidApp/  Kotlin         │        │   nutstream API サーバ        │
 │   desktopApp/  Kotlin（着手中） │        │                              │

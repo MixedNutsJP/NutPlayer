@@ -18,8 +18,15 @@ import com.mixednuts.nutplayer.domain.model.AppPlatform
  */
 object UpdateSource {
 
-    /** `owner/repo`。**fork したらここを自分のものに変える。** */
-    const val REPOSITORY: String = "MixedNuts-Dev/NutPlayer"
+    /**
+     * `owner/repo`。**fork したらここを自分のものに変える。**
+     *
+     * **改名したら必ず直すこと。** GitHub は旧名から 301 で転送するので
+     * 当座は動いてしまうが、**転送に頼った更新経路は静かに壊れる**
+     * （2026-12-11 に `MixedNuts-Dev/NutPlayer` を焼いたまま push し、
+     * リモートの「このリポジトリは移動しました」で気づいた）。
+     */
+    const val REPOSITORY: String = "MixedNutsJP/NutPlayer"
 
     /** GitHub API の入口。Retrofit のベース URL に使う。末尾の `/` は必須。 */
     const val API_BASE_URL: String = "https://api.github.com/"
