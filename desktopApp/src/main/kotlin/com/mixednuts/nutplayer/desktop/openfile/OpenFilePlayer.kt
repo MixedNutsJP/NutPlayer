@@ -37,6 +37,14 @@ class OpenFilePlayer(
      */
     private val controller: () -> PlaybackController,
     private val factory: OneOffTrackFactory = OneOffTrackFactory(),
+    /**
+     * 単発を開く手。**差し替えられるようにしてある。**
+     *
+     * [MiniAudioFileSource] を直に呼ぶと、静的初期化が `nutaudio.dll` を要求するので
+     * **[wrap] の分岐を試験で縛れない**（2026-12-11 に `ExceptionInInitializerError` で踏んだ）。
+     * 既定は実物なので、動く側の振る舞いは変わらない。
+     */
+    private val openOneOff: (Path) -> AudioSource? = { MiniAudioFileSource.open(it) },
 ) {
     private val _current = MutableStateFlow<OneOffTrack?>(null)
 
@@ -101,7 +109,7 @@ class OpenFilePlayer(
         override fun open(track: Track): AudioSource? {
             val oneOff = _current.value
             if (oneOff != null && oneOff.track.id == track.id) {
-                return MiniAudioFileSource.open(Path.of(oneOff.location))
+                return openOneOff(Path.of(oneOff.location))
             }
             return next.open(track)
         }
