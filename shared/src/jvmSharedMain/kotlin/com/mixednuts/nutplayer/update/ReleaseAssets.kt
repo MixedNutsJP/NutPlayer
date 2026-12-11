@@ -31,46 +31,57 @@ object ReleaseAssets {
         // **下書きと事前公開は配らない。** API の既定に寄りかからず自分で見る。
         if (dto.draft || dto.prerelease) return null
 
-        val version = versionOf(dto.tagName) ?: return null
-        val name = UpdateSource.assetNameOf(platform, version.name)
-
         /*
-         * **名前が完全に一致する資産だけを取る。**
+         * **版は資産の名前から読む**（docs/adr/0078 決定1）。
          *
-         * 拡張子だけで選ぶと、同じリリースに置いた別物（古い版の置き直し、
-         * 署名ファイル、デバッグ版）を掴む余地が残る。
-         * 版まで込みの名前で引けば、**タグと配布物の食い違いもここで落ちる。**
+         * タグからは読まない。**タグは1つしかないので、版が1つしか名乗れない。**
+         * Android と Windows の版は独立しているので（docs/adr/0036 決定4）、
+         * タグに合わせると片方が必ず食い違い、**その更新が黙って届かなくなる。**
+         *
+         * 形で絞ってから版で選ぶので、デバッグ版や署名ファイルは拾わない
+         * （`UpdateSource` の正規表現が `matchEntire` で見る）。
          */
-        val asset = dto.assets.firstOrNull { it.name == name } ?: return null
+        val (version, asset) = newestAssetOf(dto, platform) ?: return null
 
         return AppRelease(
             versionCode = version.code,
             versionName = version.name,
             downloadUrl = asset.browserDownloadUrl,
             notes = dto.body?.trim()?.takeIf { it.isNotEmpty() },
-            sha256 = checksums?.let { sha256Of(it, name) },
+            sha256 = checksums?.let { sha256Of(it, asset.name) },
             sizeBytes = asset.size.takeIf { it > 0L },
         )
     }
 
+    /**
+     * [platform] 向けの資産のうち、**版が一番大きいもの**（docs/adr/0078 決定3）。
+     *
+     * 置き直しや差し戻しで古い資産が残ることがある。
+     *
+     * ```
+     * NutPlayer_v1.7.0.apk
+     * NutPlayer_v1.6.1.apk   ← 残っていた
+     * ```
+     *
+     * **古いほうを掴むと「更新なし」と言うことになる。**
+     */
+    private fun newestAssetOf(
+        dto: GitHubReleaseDto,
+        platform: AppPlatform,
+    ): Pair<AppVersion, GitHubAssetDto>? =
+        dto.assets
+            .mapNotNull { asset ->
+                UpdateSource.versionInAssetName(platform, asset.name)
+                    // **読めない版は捨てる。** AppVersion.of は規則外で投げる
+                    // （黙って丸めない方針）。桁が 100 以上のものもここで落ちる。
+                    ?.let { name -> runCatching { AppVersion.of(name) }.getOrNull() }
+                    ?.let { version -> version to asset }
+            }
+            .maxByOrNull { (version, _) -> version.code }
+
     /** 照合値を並べた資産の在りか。**無ければ null**（照合しない）。 */
     fun checksumUrlOf(dto: GitHubReleaseDto): String? =
         dto.assets.firstOrNull { it.name == UpdateSource.CHECKSUM_ASSET_NAME }?.browserDownloadUrl
-
-    /**
-     * タグから版を作る。`v1.7.2` → `1.7.2` / 10702。
-     *
-     * **読めないタグは null。** [AppVersion.of] は規則から外れると例外を投げる
-     * （黙って丸めない方針）。ここが受け止めて「更新なし」に畳む。
-     *
-     * 各桁は 0〜99。100 進の位取りで `versionCode` を導くため。
-     */
-    fun versionOf(tagName: String): AppVersion? {
-        val trimmed = tagName.trim()
-        if (!trimmed.startsWith(UpdateSource.TAG_PREFIX)) return null
-        val name = trimmed.removePrefix(UpdateSource.TAG_PREFIX)
-        return runCatching { AppVersion.of(name) }.getOrNull()
-    }
 
     /**
      * `SHA256SUMS` から [assetName] の行を引く。

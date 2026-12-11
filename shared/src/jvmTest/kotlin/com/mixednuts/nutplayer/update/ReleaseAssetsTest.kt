@@ -37,34 +37,6 @@ class ReleaseAssetsTest {
         assets = assets,
     )
 
-    // ---- 版 ----
-
-    @Test
-    fun `タグから版を導く`() {
-        val version = ReleaseAssets.versionOf("v1.7.2")
-        assertEquals("1.7.2", version?.name)
-        assertEquals(10702, version?.code)
-    }
-
-    /** **`v` が無いタグは採らない。** 書式を仕様として縛る（決定7）。 */
-    @Test
-    fun `v が無いタグは読まない`() {
-        assertNull(ReleaseAssets.versionOf("1.7.2"))
-    }
-
-    /** `AppVersion.of` は規則外で例外を投げる。**ここが受けて畳む。** */
-    @Test
-    fun `読めないタグは null`() {
-        listOf("v1.7", "v1.7.2.3", "vabc", "v1.7.x", "v", "v1.7.100").forEach {
-            assertNull("$it は読めないはず", ReleaseAssets.versionOf(it))
-        }
-    }
-
-    @Test
-    fun `前後の空白を落とす`() {
-        assertEquals("1.7.2", ReleaseAssets.versionOf("  v1.7.2  ")?.name)
-    }
-
     // ---- 資産の選び方 ----
 
     @Test
@@ -94,21 +66,86 @@ class ReleaseAssetsTest {
     }
 
     /**
-     * **版まで込みの名前で引く。**
+     * **タグと資産の版が食い違っていてよい**（docs/adr/0078 決定1・2）。
      *
-     * 拡張子だけで選ぶと、同じリリースに置いた別物（古い版の置き直し、
-     * デバッグ版）を掴む余地が残る。タグと配布物の食い違いもここで落ちる。
+     * タグはただの札で、版は資産の名前から読む。
+     * 以前はここで null を返すのが正しいと書いていたが、
+     * **それだと片方のプラットフォームの更新が永久に届かなかった。**
      */
     @Test
-    fun `タグと資産の版が食い違えば null`() {
+    fun `タグと資産の版が食い違っても資産から読む`() {
         val mismatched = dto(tag = "v1.8.0", assets = listOf(asset("NutPlayer_v1.7.2_setup.exe")))
-        assertNull(ReleaseAssets.toRelease(mismatched, AppPlatform.WINDOWS))
+        val release = ReleaseAssets.toRelease(mismatched, AppPlatform.WINDOWS)
+        assertEquals("1.7.2", release?.versionName)
+        assertEquals(10702, release?.versionCode)
     }
 
+    /** **タグが版として読めなくてもよい**（決定2）。書式を縛らない。 */
     @Test
-    fun `デバッグ版を掴まない`() {
-        val withDebug = dto(assets = listOf(asset("NutPlayer_v1.7.2-debug.apk")))
-        assertNull(ReleaseAssets.toRelease(withDebug, AppPlatform.ANDROID))
+    fun `タグが版でなくても読める`() {
+        listOf("latest", "2026-12-11", "release", "").forEach { tag ->
+            val release = ReleaseAssets.toRelease(dto(tag = tag), AppPlatform.WINDOWS)
+            assertEquals("$tag で読めるはず", "1.7.2", release?.versionName)
+        }
+    }
+
+    /**
+     * **版の違う2つが1つの Release に同居できる**（決定1。これが本命）。
+     *
+     * Android と Windows の版は独立している（docs/adr/0036 決定4）。
+     * タグから版を導いていた頃は、**片方が必ず食い違って更新が届かなかった。**
+     */
+    @Test
+    fun `版の違う2つが同居できる`() {
+        val mixed = dto(
+            tag = "v1.7.2",
+            assets = listOf(
+                asset("NutPlayer_v1.7.0.apk"),
+                asset("NutPlayer_v1.7.2_setup.exe"),
+            ),
+        )
+        assertEquals("1.7.0", ReleaseAssets.toRelease(mixed, AppPlatform.ANDROID)?.versionName)
+        assertEquals("1.7.2", ReleaseAssets.toRelease(mixed, AppPlatform.WINDOWS)?.versionName)
+    }
+
+    /**
+     * 同じ形が複数あれば**版が一番大きいもの**（決定3）。
+     *
+     * **古いほうを掴むと「更新なし」と言うことになる。**
+     */
+    @Test
+    fun `置き直しが残っていても新しい版を採る`() {
+        val leftover = dto(
+            assets = listOf(
+                asset("NutPlayer_v1.6.1.apk"),
+                asset("NutPlayer_v1.7.0.apk"),
+                asset("NutPlayer_v1.5.0.apk"),
+            ),
+        )
+        val release = ReleaseAssets.toRelease(leftover, AppPlatform.ANDROID)
+        assertEquals("1.7.0", release?.versionName)
+        assertEquals("https://example.invalid/NutPlayer_v1.7.0.apk", release?.downloadUrl)
+    }
+
+    /** **桁が規則から外れた資産は採らない。** `AppVersion` が 100 進で畳むため。 */
+    @Test
+    fun `版の桁が規則外なら採らない`() {
+        listOf("NutPlayer_v1.7.100.apk", "NutPlayer_v1.7.apk", "NutPlayer_v1.7.0.1.apk").forEach {
+            assertNull("$it は採らないはず", ReleaseAssets.toRelease(dto(assets = listOf(asset(it))), AppPlatform.ANDROID))
+        }
+    }
+
+    /** **形の合わないものを拾わない**（決定3。`matchEntire` で見る）。 */
+    @Test
+    fun `デバッグ版や署名ファイルを掴まない`() {
+        listOf(
+            "NutPlayer_v1.7.0-debug.apk",
+            "NutPlayer_v1.7.0.apk.sig",
+            "old-NutPlayer_v1.7.0.apk",
+            "NutPlayer_v1.7.0.aab",
+        ).forEach {
+            assertNull("$it は採らないはず", ReleaseAssets.toRelease(dto(assets = listOf(asset(it))), AppPlatform.ANDROID))
+        }
     }
 
     // ---- 配らないもの ----

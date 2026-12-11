@@ -50,7 +50,7 @@ val releaseStoreFile: String? = keystoreProperties.getProperty("storeFile")
  * **`versionCode` が下がる APK は上書きインストールできない。**
  * 自前配布には Play のような保護が無いので、単調増加はここで守る。
  */
-val appVersionName = "1.7.0"
+val appVersionName = "1.8.0"
 
 /** 各桁の取りうる値は 0 以上この未満。32bit に収まる範囲で余裕がある（major は 21万まで可）。 */
 val versionRadix = 100

@@ -88,9 +88,32 @@ class GitHubAppUpdateRepositoryTest {
         assertNull((result as AppResult.Success).value)
     }
 
+    /**
+     * **タグが版でなくても読める**（docs/adr/0078 決定2）。
+     *
+     * 版は資産の名前から読むので、タグはただの札。
+     * 以前はここで「更新なし」になるのが正しいと書いていたが、
+     * **タグに合わせると片方のプラットフォームの更新が永久に届かなかった。**
+     */
     @Test
-    fun `タグが読めなければ更新なし`() = runTest {
+    fun `タグが版でなくても資産から読む`() = runTest {
         val result = repositoryOf(apiReturning(release(tag = "latest"))).fetchLatest()
+        assertEquals(10702, (result as AppResult.Success).value?.versionCode)
+    }
+
+    /** 自分向けの資産が無いとき。**片方だけ公開されている状態は正常。** */
+    @Test
+    fun `自分の資産が無ければ更新なし`() = runTest {
+        val apkOnly = release().copy(
+            assets = listOf(
+                GitHubAssetDto(
+                    name = "NutPlayer_v1.7.0.apk",
+                    browserDownloadUrl = "https://example.invalid/NutPlayer_v1.7.0.apk",
+                    size = 16_000_000L,
+                ),
+            ),
+        )
+        val result = repositoryOf(apiReturning(apkOnly)).fetchLatest()
         assertNull((result as AppResult.Success).value)
     }
 

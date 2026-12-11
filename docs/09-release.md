@@ -527,16 +527,36 @@ gh release create v1.7.2 `
 
 | | 書式 | 外すと |
 |---|---|---|
-| タグ | `v<x.y.z>` | **版が読めず、更新が届かない**（`ReleaseAssets.versionOf` が null を返す） |
-| Windows | `NutPlayer_v<x.y.z>_setup.exe` | Windows 版に更新が届かない |
-| Android | `NutPlayer_v<x.y.z>.apk` | Android 版に更新が届かない |
+| タグ | **縛らない**（`v1.7.2` でも `2026-12-11` でもよい） | — |
+| Windows | `NutPlayer_v<x.y.z>_setup.exe` | **Windows 版に更新が届かない** |
+| Android | `NutPlayer_v<x.y.z>.apk` | **Android 版に更新が届かない** |
 | 照合値 | `SHA256SUMS` | **照合されなくなる**（大きさの確認だけ残る） |
+
+**版の出どころは資産の名前だけ**（→ [ADR-0078](adr/0078-take-the-version-from-the-asset-name.md) 決定1・2）。
+タグからは読まない。
+
+**だからタグと版が食い違っていてよい。** Android と Windows の版は独立なので
+（→ [ADR-0036](adr/0036-keep-one-repository.md) 決定4）、**1つの Release に版の違う2つが同居する**のが普通の状態。
+
+```
+タグ v1.7.2
+  NutPlayer_v1.7.0.apk          ← Android は 1.7.0 と名乗る
+  NutPlayer_v1.7.2_setup.exe    ← Windows は 1.7.2 と名乗る
+  SHA256SUMS
+```
 
 **各桁は 0〜99。** `AppVersion` が 100 進の位取りで `versionCode` を導くため。
 
-**資産の名前はタグの版と揃えること。** `ReleaseAssets` は
-**版まで込みの名前で引く**ので、食い違うと「更新なし」になる
-（古い版の置き直しやデバッグ版を掴まないための作り）。
+**資産名の書式は厳しく見る。** `matchEntire` なので前後に何か付いているものは採らない。
+
+```
+NutPlayer_v1.7.0.apk          採る
+NutPlayer_v1.7.0-debug.apk    採らない
+NutPlayer_v1.7.0.apk.sig      採らない
+NutPlayer_v1.7.100.apk        採らない（桁が 100 以上）
+```
+
+同じ形が複数あれば**版が一番大きいものを採る**（置き直しが残っていても古いほうを掴まない）。
 
 #### `SHA256SUMS` を作る
 
@@ -680,3 +700,4 @@ java desktopApp/installer/IconFromAndroid.java desktopApp/installer/NutPlayer.ic
 | 1.7.0 | 2026-09-14 | **再生キューの面**（ADR-0062）。再生バーの下に敷き、アルバムごとに区切って並べる。行を押すとその曲へ飛ぶ。**Windows 版で初めてジャケットを出す**（Coil を入れず OkHttp + skiko）。併せて**シャッフルは一周ごとに順を組み直し**（ADR-0063）、**末尾の曲で ⏭ が押せなくなる不具合**を直した（ADR-0064）。**開け閉めで画面がちらつく不具合があり、1.7.1 で直した** |
 | 1.7.1 | 2026-09-14 | **キューの開け閉めで画面がちらつくのを直した**（ADR-0065）。窓を伸ばすのをやめ、面のぶん一覧が縮む形にした。代わりに**窓の大きさを覚える**ので、一度広げれば次からその大きさで開く |
 | 1.7.2 | 2026-09-14 | **コンプレッサーを深く掛けるほど音が小さくなるのを直した**（ADR-0066）。26 dB 潰して 6 dB しか戻していなかった。実測 −12.0 dB → ±2 dB。**DSP は共有なので Android にも同じ不具合がある**（あちらは 1.6.0 のままで未配布） |
+| 1.8.0 | 2026-12-11 | **GitHub Releases からの初めての配布**（ADR-0075）。Android と Windows を同じ Release に入れた（版は独立のまま。ADR-0078）。**ライセンスを PolyForm Noncommercial 1.0.0 へ**（ADR-0077。商用は個別相談）。**Android にオフライン再生**（ADR-0076）。壊れた音声キャッシュの検出と落とし直し（ADR-0073）。**難読化と縮小を外した**ので APK は 3.12 → 16.24 MB、インストーラは 37.5 → 51.0 MB（ADR-0074 決定6）。**更新経路は public にするまで未検証** |
