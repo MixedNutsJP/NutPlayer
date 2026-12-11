@@ -76,6 +76,25 @@ fun LicenseScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+
+                /*
+                 * **商用の案内を出す**（docs/adr/0077 決定2）。
+                 *
+                 * 配布物だけ受け取る人は README を読まない。
+                 * 「相談してください」だけでは相談できないので宛先まで出す。
+                 */
+                Text(
+                    text = LicenseNotice.COMMERCIAL_USE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                Text(
+                    text = LicenseNotice.COMMERCIAL_CONTACT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
 
             HorizontalDivider()

@@ -144,8 +144,8 @@ val writeInstallerLicense by tasks.registering {
         out.parentFile.mkdirs()
         out.writeText(
             buildString {
-                appendLine("NutPlayer")
-                appendLine()
+                // **ここで名乗らない。** LICENSE の冒頭が既に "NutPlayer" で始まる
+                // （docs/adr/0077 で差し替えた）。足すと二重になる。
                 appendLine(File(license).readText().trim())
                 appendLine()
                 appendLine("=".repeat(70))
@@ -155,6 +155,7 @@ val writeInstallerLicense by tasks.registering {
                 appendLine("本アプリは Kotlin / Compose Multiplatform / OkHttp / miniaudio など")
                 appendLine("の成果物を利用しています。一覧と各ライセンスは、インストール後の")
                 appendLine("THIRD-PARTY-NOTICES.md にあります。")
+                appendLine("**上記のライセンスはそれらには及びません。**")
                 appendLine()
                 appendLine("同梱の Java 実行環境（Eclipse Temurin）は GNU General Public")
                 appendLine("License version 2 with the Classpath Exception で提供されています。")

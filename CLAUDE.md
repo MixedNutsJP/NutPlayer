@@ -147,8 +147,14 @@ powershell scripts/run-desktop.ps1         # Windows 版を開発ツリーから
 
 ## 公開の境界（2026-12-11 以降）
 
-リポジトリは `MixedNutsJP/NutPlayer`。**ライセンスは MIT**
-（→ [ADR-0074](docs/adr/0074-make-the-repository-publishable.md) / [ADR-0075](docs/adr/0075-ship-from-github-and-keep-the-decision-record-local.md)）。
+リポジトリは `MixedNutsJP/NutPlayer`。
+**ライセンスは PolyForm Noncommercial 1.0.0**（非商用は無償、**商用は個別相談**。
+→ [ADR-0077](docs/adr/0077-allow-noncommercial-use-and-negotiate-commercial-use.md)。ADR-0074 決定1 の MIT は破棄）。
+配布と公開しないものの扱いは [ADR-0075](docs/adr/0075-ship-from-github-and-keep-the-decision-record-local.md)。
+
+- **「オープンソース」と名乗らない。** OSI の定義から外れる（利用分野で条件が分かれる）。
+  `source-available`（ソース公開）と書く
+- 商用の問い合わせ先は **X の DM**（`https://x.com/tukasa_27`）。LICENSE と README の両方に書く
 
 - **private → public の切り替えはユーザーが行う。** `gh repo edit --visibility` も
   Web の設定も**こちらから絶対に触らない**

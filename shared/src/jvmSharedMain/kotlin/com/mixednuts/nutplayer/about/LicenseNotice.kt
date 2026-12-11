@@ -33,8 +33,25 @@ data class LicensedWork(
  */
 object LicenseNotice {
 
-    /** 自作部分のライセンス。 */
-    const val APP_LICENSE: String = "MIT License"
+    /**
+     * 自作部分のライセンス（docs/adr/0077 決定1・5）。
+     *
+     * **MIT から差し替えた。** あちらは `sell` を明文で許しており、
+     * 「商用は個別相談」という意向と両立しなかった。
+     */
+    const val APP_LICENSE: String = "PolyForm Noncommercial License 1.0.0"
+
+    /**
+     * 商用利用の案内（docs/adr/0077 決定2）。
+     *
+     * **「相談してください」だけでは相談できない。** 宛先まで出す。
+     * 配布物だけ受け取る人は README を読まない（docs/adr/0074 決定8 と同じ理由）。
+     */
+    const val COMMERCIAL_USE: String =
+        "個人・学習・研究・非営利の利用は無償です。商用利用は個別にライセンスを設定しますので、" +
+            "X (Twitter) の DM までご相談ください。"
+
+    const val COMMERCIAL_CONTACT: String = "https://x.com/tukasa_27"
 
     /** 著作権表示。`AppInfoFooter` と installer の `AppCopyright` と揃える。 */
     const val COPYRIGHT: String = "© 2026 MixedNuts"

@@ -61,9 +61,26 @@ class LicenseNoticeTest {
         assertTrue(LicenseNotice.works.any { it.name.contains("miniaudio") })
     }
 
+    /**
+     * **自作部分は非商用ライセンス**（docs/adr/0077 決定1）。
+     *
+     * MIT に戻すと `sell` を明文で許すことになり、
+     * **「商用は個別相談」という前提が崩れる。** ここで固定する。
+     */
     @Test
-    fun `自作部分は MIT`() {
-        assertEquals("MIT License", LicenseNotice.APP_LICENSE)
+    fun `自作部分は PolyForm Noncommercial`() {
+        assertEquals("PolyForm Noncommercial License 1.0.0", LicenseNotice.APP_LICENSE)
+    }
+
+    /**
+     * **商用の宛先を必ず出す**（docs/adr/0077 決定2）。
+     *
+     * 「相談してください」だけでは相談できない。
+     */
+    @Test
+    fun `商用の問い合わせ先を案内する`() {
+        assertTrue(LicenseNotice.COMMERCIAL_USE.contains("商用"))
+        assertTrue(LicenseNotice.COMMERCIAL_CONTACT.startsWith("https://"))
     }
 
     /** 全文の在りかを**必ず案内する。** 一覧だけでは帰属を果たしたことにならない。 */

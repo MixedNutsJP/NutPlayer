@@ -166,6 +166,15 @@ private fun AboutSection() {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
+    // **商用の案内を出す**（docs/adr/0077 決定2）。宛先まで出さないと相談できない。
+    Spacer(Modifier.height(10.dp))
+    Hint(LicenseNotice.COMMERCIAL_USE)
+    Text(
+        text = LicenseNotice.COMMERCIAL_CONTACT,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+
     Spacer(Modifier.height(16.dp))
     Text(
         text = LicenseNotice.LEAD,
