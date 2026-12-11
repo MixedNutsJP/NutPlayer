@@ -12,7 +12,13 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class GitHubReleaseDto(
-    /** `v1.7.2`。**版の出どころはここだけ。** リリース名は自由に書けるので使わない。 */
+    /**
+     * `v1.9.0`。**版はここから読まない**（docs/adr/0078）。
+     *
+     * Android と Windows の版は独立しているので、**1つのタグでは両方を表せない。**
+     * 版の出どころは**資産名**（`NutPlayer_v1.9.0_setup.exe`）。
+     * ここは記録と表示のためだけに持つ。
+     */
     @SerialName("tag_name") val tagName: String,
     /** リリース本文。更新内容としてそのまま出す。 */
     @SerialName("body") val body: String? = null,
