@@ -75,7 +75,7 @@ val javaRuntime22 = javaToolchains.launcherFor {
  * ここから始める。インストーラの上書き判定にも使うため、
  * **配布するたびに必ず上げること。**
  */
-val desktopAppVersion = "1.9.0"
+val desktopAppVersion = "1.9.1"
 
 /**
  * `nutaudio.dll` をアプリへ同梱する置き場（docs/adr/0053 決定3）。
