@@ -4,6 +4,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.mixednuts.nutplayer.domain.model.StreamQuality
 import com.mixednuts.nutplayer.domain.model.Track
+import com.mixednuts.nutplayer.openfile.OpenFileLocations
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,6 +20,7 @@ import javax.inject.Singleton
  * |---|---|---|
  * | オンライン | サーバの `/stream/{id}` | サーバの `/cover/{albumId}` |
  * | オフライン | **SAF の `content://`** | **埋め込み画像**（Media3 がメタデータから拾う） |
+ * | 外から開かれた1曲 | 渡された `content://`（docs/adr/0079 決定4） | 同上 |
  *
  * **`setMimeType` は呼ばない**（docs/adr/0025 決定4）。
  * URL に拡張子が無いので元から中身で判別させており、
@@ -30,6 +32,13 @@ class MediaItemFactory @Inject constructor(
     private val qualityResolver: StreamQualityResolver,
     /** オフラインのとき、曲の在りかを引く（docs/adr/0076 決定6）。 */
     private val localUris: LocalTrackUris,
+    /**
+     * 外から開かれた1曲の在りか（docs/adr/0079 決定4）。
+     *
+     * **`localUris` より先に見る。** あちらは根からの相対パスで組み直すので、
+     * 後に回すと**根の下に無い単発を組み立てようとして失敗する。**
+     */
+    private val openFiles: OpenFileLocations,
 ) {
     suspend fun create(track: Track): MediaItem = create(track, qualityResolver.resolve())
 
@@ -64,7 +73,9 @@ class MediaItemFactory @Inject constructor(
                  * **中に抱えている**ので、Media3 がメタデータから拾う。
                  * ここでサーバの URL を入れると、接続先が無いまま取りに行く。
                  */
-                if (track.hasArtwork && localUris.uriOf(track) == null) {
+                val isLocal = openFiles.locationOf(track.id.value) != null ||
+                    localUris.uriOf(track) != null
+                if (track.hasArtwork && !isLocal) {
                     setArtworkUri(android.net.Uri.parse(urlBuilder.cover(track.albumId)))
                 }
             }
@@ -76,7 +87,9 @@ class MediaItemFactory @Inject constructor(
          * オフラインの曲は走査のときに `content://` を覚えてある。
          * 無ければオンラインの経路（サーバの URL）へ落ちる。
          */
-        val uri = localUris.uriOf(track) ?: urlBuilder.stream(track.id, quality)
+        val uri = openFiles.locationOf(track.id.value)
+            ?: localUris.uriOf(track)
+            ?: urlBuilder.stream(track.id, quality)
 
         // setMimeType は**呼ばない**（docs/adr/0025 決定4）。variant 未生成の曲や
         // 原本が mp3 の曲では、middle を要求してもサーバが原音へフォールバックする。

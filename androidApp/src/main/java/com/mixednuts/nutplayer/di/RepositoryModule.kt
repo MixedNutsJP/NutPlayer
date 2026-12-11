@@ -21,6 +21,8 @@ import com.mixednuts.nutplayer.domain.repository.PlaylistRepository
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.time.Clock
 import com.mixednuts.nutplayer.data.local.AndroidLibrarySourceGateway
+import com.mixednuts.nutplayer.openfile.OpenFilePlayback
+import com.mixednuts.nutplayer.openfile.OpenFilePlayer
 import com.mixednuts.nutplayer.data.local.OfflineLibrarySwitch
 import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
 import dagger.Binds
@@ -81,6 +83,11 @@ abstract class RepositoryModule {
     abstract fun bindAppUpdateRepository(
         impl: AndroidAppUpdateRepository,
     ): AppUpdateRepository
+
+    /** 外から開かれた1曲を鳴らす口（docs/adr/0079）。 */
+    @Binds
+    @Singleton
+    abstract fun bindOpenFilePlayback(impl: OpenFilePlayer): OpenFilePlayback
 
     /** 出所の読み書きと反映（docs/adr/0076 決定7）。 */
     @Binds

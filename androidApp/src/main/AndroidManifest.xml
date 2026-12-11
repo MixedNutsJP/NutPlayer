@@ -50,6 +50,50 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="nutplayer" android:host="login" />
             </intent-filter>
+
+            <!--
+              音楽ファイルの既定アプリになる（docs/adr/0079 決定6）。
+
+              **権限は足さない。** ACTION_VIEW で渡された URI には
+              その1件だけの読み取り許可が付いてくるので、
+              READ_MEDIA_AUDIO も MANAGE_EXTERNAL_STORAGE も要らない。
+
+              **mimeType と拡張子の両方で受ける。** 提供者が
+              音声の MIME を名乗らないことがある（application/octet-stream で
+              渡してくるダウンロード経路がある）ため、
+              pathPattern でも拾えるようにしておく。
+
+              **file:// は受けない**（docs/adr/0079 実装で分かったこと）。
+              権限の付かない生のパスなので、ストレージ権限を要求しない方針では
+              EACCES で読めない。受けても鳴らないので、受けないほうが正直
+              （他のアプリが候補に出る）。
+
+              launchMode="singleTask" なので、開くたびに画面は増えず
+              onNewIntent へ届く。
+            -->
+            <intent-filter android:label="NutPlayer">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-ogg" />
+            </intent-filter>
+
+            <intent-filter android:label="NutPlayer">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.flac" />
+                <data android:pathPattern=".*\.mp3" />
+                <data android:pathPattern=".*\.wav" />
+                <data android:pathPattern=".*\.m4a" />
+                <data android:pathPattern=".*\.ogg" />
+                <data android:pathPattern=".*\.opus" />
+            </intent-filter>
         </activity>
 
         <!--

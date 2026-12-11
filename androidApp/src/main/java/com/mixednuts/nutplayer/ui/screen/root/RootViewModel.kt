@@ -8,6 +8,8 @@ import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Session
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
+import com.mixednuts.nutplayer.openfile.OpenFilePlayback
+import com.mixednuts.nutplayer.openfile.OpenFileReceiver
 import com.mixednuts.nutplayer.domain.repository.SettingsRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
@@ -71,7 +73,10 @@ class RootViewModel @Inject constructor(
      */
     private val librarySources: LibrarySourceGateway,
     private val exchangeHandoffCode: ExchangeHandoffCodeUseCase,
+    /** 外から開かれた1曲（docs/adr/0079 決定6・11）。 */
+    private val openFilePlayer: OpenFilePlayback,
     handoffLinkReceiver: HandoffLinkReceiver,
+    openFileReceiver: OpenFileReceiver,
     observeSession: ObserveSessionUseCase,
 ) : ViewModel() {
 
@@ -117,6 +122,30 @@ class RootViewModel @Inject constructor(
                 routing.withLock { begin(link) }
             }
         }
+        /*
+         * 外から開かれた音源（docs/adr/0079 決定6・11）。
+         *
+         * **振り分けと直列化する。** 起動直後に届くと `decide()` と競合し、
+         * 「鳴らし始めてから選択画面へ飛ばされる」ことになる。
+         */
+        viewModelScope.launch {
+            openFileReceiver.requests.collect { uri ->
+                routing.withLock { playOpenedFile(uri) }
+            }
+        }
+    }
+
+    /**
+     * 外から開かれた1曲を鳴らし、再生画面へ送る（docs/adr/0079 決定2・11）。
+     *
+     * **出所の選択を待たない。** まだ選んでいなくても鳴らす
+     * （「音楽を開いたのに設定を聞かれる」を起こさない）。
+     *
+     * **キューは差し替わる**（決定2）。聞いていたものは失われる。
+     */
+    private suspend fun playOpenedFile(uriString: String) {
+        openFilePlayer.open(uriString)
+        uiState.value = RootUiState.Routed(Destination.Player())
     }
 
     /**
@@ -201,6 +230,17 @@ class RootViewModel @Inject constructor(
          * まだ選んでいなければ選択画面へ。既定でどちらにも寄せないので、
          * **サーバを持たない人がログイン画面で詰まらない**（docs/adr/0070 決定5）。
          */
+        /*
+         * **単発を抱えているなら、出所を聞かずに再生画面へ**（docs/adr/0079 決定11）。
+         *
+         * 起動と同時に外から開かれた場合、ここが選択画面へ送ってしまうと
+         * 鳴り始めた音の上に設定の画面が出る。
+         */
+        if (openFilePlayer.hasOpened()) {
+            uiState.value = RootUiState.Routed(Destination.Player())
+            return
+        }
+
         val source = librarySources.read()
         if (source == null) {
             uiState.value = RootUiState.Routed(Destination.SourceChooser)

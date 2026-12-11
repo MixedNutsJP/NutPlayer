@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.rememberNavController
 import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.deeplink.HandoffLinkParser
+import com.mixednuts.nutplayer.openfile.OpenFileReceiver
 import com.mixednuts.nutplayer.ui.navigation.NutPlayerNavHost
 import com.mixednuts.nutplayer.ui.theme.NutPlayerTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -26,11 +28,15 @@ class MainActivity : ComponentActivity() {
     // Hilt のフィールド注入は lateinit var が不可避。docs/06 §1.2 の明示的な例外。
     @Inject lateinit var handoffLinkReceiver: HandoffLinkReceiver
 
+    /** 外から開かれた音源（docs/adr/0079 決定6）。 */
+    @Inject lateinit var openFileReceiver: OpenFileReceiver
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 復元では受け取らない。詳細は consumeHandoffLink を参照。
         if (savedInstanceState == null) {
             consumeHandoffLink(intent)
+            consumeOpenRequest(intent)
         }
         enableEdgeToEdge()
         setContent {
@@ -47,6 +53,7 @@ class MainActivity : ComponentActivity() {
         // 以後 getIntent() が新しい方を返すようにする。
         setIntent(intent)
         consumeHandoffLink(intent)
+        consumeOpenRequest(intent)
     }
 
     /**
@@ -70,6 +77,46 @@ class MainActivity : ComponentActivity() {
         val link = HandoffLinkParser.parse(intent.dataString) ?: return
         intent.data = null
         handoffLinkReceiver.offer(link)
+    }
+
+    /**
+     * 外から開かれた音源を取り出して渡す（docs/adr/0079 決定6）。
+     *
+     * **[consumeHandoffLink] と同じく、再送を2段で防ぐ。**
+     * 招待リンクで実機で踏んだのと同じ形（docs/adr/0021）。
+     *
+     * 1. **取り出したら Intent から消す。** 本アプリは折りたたみ端末を主対象にしており
+     *    `configChanges` を宣言していない（docs/adr/0020）ので**折りたたむたびに
+     *    Activity が再生成される。** `getIntent()` は元の VIEW Intent を返し続けるため、
+     *    消さないと**折りたたむたびに鳴り直す**
+     *
+     * 2. **`savedInstanceState` があるなら受け取らない。** 1 だけでは足りない。
+     *    消しているのは**プロセス内のコピー**で、system_server 側の `ActivityRecord`
+     *    が持つ Intent は元のまま残る。プロセスが死んだ後にタスクを復帰すると、
+     *    同じファイルが再び鳴り出す
+     *
+     * **招待リンクと取り違えない。** あちらは `nutplayer://login` で、
+     * こちらは **`content://` だけ**を受ける（[OPENABLE_SCHEMES]）。
+     */
+    private fun consumeOpenRequest(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        if (uri.scheme !in OPENABLE_SCHEMES) return
+
+        intent.data = null
+        openFileReceiver.offer(uri.toString())
+    }
+
+    private companion object {
+        /**
+         * 外から開かれた音源として受ける scheme。
+         *
+         * **`content://` だけ。** `file://` は権限の付かない生のパスで、
+         * ストレージ権限を要求しない方針（docs/adr/0079 決定6）では
+         * `EACCES` で読めない（2026-12-11 に実機で踏んだ）。
+         * **`nutplayer` も含めない**（あれは招待リンク）。
+         */
+        val OPENABLE_SCHEMES = setOf(ContentResolver.SCHEME_CONTENT)
     }
 }
 

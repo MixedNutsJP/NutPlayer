@@ -66,6 +66,8 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
             onQueuePaneSettled = component::rememberQueuePane,
             syncNotice = current.syncError?.let { "同期に失敗しました: ${AppErrorText.of(it)}" },
             playbackNotice = component.playbackNotice,
+            openFileNotice = component.openFileNotice,
+            onDismissOpenFileNotice = component.openFiles::dismissNotice,
         )
     }
 }

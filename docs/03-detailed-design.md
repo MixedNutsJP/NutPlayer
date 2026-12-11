@@ -1051,6 +1051,71 @@ class AudioEffectDataStore(private val dataStore: DataStore<Preferences>, privat
 [05 §7](05-data-model.md) を参照。全体を捨てないのは、新しい種別を保存した版から
 旧版に戻したときに EQ 設定まで消えないようにするため。
 
+#### 外から開かれた1曲（→ [ADR-0079](adr/0079-play-one-file-opened-from-outside.md)）
+
+音楽ファイルの既定アプリとして開かれたときの経路。
+**ライブラリに触らない** — 一覧にも索引にも出所の選択にも出ない（決定1・3）。
+
+```
+shared/local/OneOffTrack.kt
+  OneOffTrack           Track + 開く手（location）
+  OneOffTrackFactory    **走査を通さず** 1ファイルから Track を1つ作る
+```
+
+**`Track` は相対パスを持たない。** 持たせると
+`OfflineAudioSourceFactory` と `LocalTrackUris` が
+**根の下だと思って解決しに行って失敗する**（決定4）。
+id は `md5(location)` なので、同じファイルを2回開けば同じ id（決定5）。
+
+##### 受け口
+
+| | |
+|---|---|
+| Android | `intent-filter`（`ACTION_VIEW` / `audio/*` / **`content://` だけ**）→ `MainActivity` → `OpenFileReceiver` |
+| Windows | `main(args)` → `SingleInstance` → `OpenFilePlayer` |
+
+**`file://` は受けない。** 権限の付かない生のパスで、
+ストレージ権限を要求しない方針では `EACCES` になる（決定6）。
+
+**Android は再送を2段で防ぐ。** `intent.data = null` と
+`savedInstanceState` の判定（招待リンクと同じ。→ [ADR-0021](adr/0021-hand-off-login-from-browser.md)）。
+折りたたむたびに Activity が再生成されるので、消さないと鳴り直す。
+
+##### Windows は**単一起動が前提**（決定7）
+
+```
+2つ目のプロセス  ロックが取れない → パスを渡して自分は終わる
+1つ目のプロセス  500ms ごとに open-request を見張り、単発として鳴らす
+```
+
+**関連付けを入れる前にこれが要る。** 入れないと、ダブルクリックのたびに
+プロセスが立ち、**排他モードで音声デバイスを開けない。**
+
+ロックは `instance.lock`（`DesktopStorage` の下）。`FileLock` は OS が持つので
+**落ちても解放される**（「前回異常終了したら起動できない」にならない）。
+
+##### 開く手の引き方（決定4）
+
+| | |
+|---|---|
+| Android | `MediaItemFactory` が `OpenFileLocations` を **`LocalTrackUris` より先に**見る |
+| Windows | `OpenFilePlayer.wrap(next)` が `AudioSourceFactory` を1枚被せる |
+
+**Android は「抱える」と「鳴らす」を分けてある。** 1つにすると
+`MediaItemFactory → OpenFilePlayer → PlaybackController → MediaItemFactory`
+で Dagger が循環を検出する。
+
+##### 確かめ方
+
+```bash
+./gradlew :desktopApp:probeOpenFile -Pfile=<音源>            # 音は鳴らない
+./gradlew :desktopApp:probeOpenFile -Pfile=<音源> -Phold=20  # ロックを握って留まる
+```
+
+**二重起動の検算を `gradlew` 2回でやらない。** プロジェクトロックで直列化され、
+1つ目が解放した後に2つ目が走るので**「取れない」ことを確かめられない。**
+`dumpRuntimeClasspath` でクラスパスを出し、**Gradle を介さず 2 プロセスを重ねる。**
+
 #### Android のオフライン再生（→ [ADR-0076](adr/0076-play-a-local-library-on-android.md)）
 
 **音源の読み方だけが Windows と違う。** タグ読みと `Track` の組み立ては共有。

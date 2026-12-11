@@ -490,6 +490,50 @@ tasks.register<JavaExec>("probeDevices") {
  * **音は鳴らない。** 見たいのは M3U の往復で、特に自分が書いたものを
  * 自分で読み直せるか（＝ Android 版が書いたものも読めるか）。
  */
+/**
+ * 外から開かれた1曲の扱いを確かめる（docs/adr/0079）。
+ *
+ * ```
+ * ./gradlew :desktopApp:probeOpenFile -Pfile=<音源のパス>
+ * ```
+ *
+ * **音は鳴らない。** タグが読めるか・ライブラリに触らないか・
+ * 単一起動の受け渡しが往復するかを見る。
+ */
+tasks.register<JavaExec>("probeOpenFile") {
+    group = "verification"
+    description = "外から開かれた1曲の組み立てと、単一起動の受け渡しを確かめる"
+    mainClass.set("com.mixednuts.nutplayer.desktop.openfile.OpenFileProbe")
+    classpath = sourceSets["main"].runtimeClasspath
+    javaLauncher.set(javaRuntime22)
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8")
+    systemProperty("nutplayer.native.dir", rootProject.file("native/build").absolutePath)
+    (project.findProperty("file") as String?)?.let { systemProperty("nutplayer.file", it) }
+    // ロックを握ったまま留まる秒数。二重起動の検算に使う（docs/adr/0079 決定7）。
+    (project.findProperty("hold") as String?)?.let { systemProperty("nutplayer.hold", it) }
+}
+
+/**
+ * 実行時クラスパスをファイルへ出す（docs/adr/0079 決定7 の検算用）。
+ *
+ * **Gradle を介さずに2プロセス走らせるために要る。**
+ * `gradlew` を2回呼ぶとプロジェクトロックで直列化され、
+ * 「2つ目がロックを取れない」ことを確かめられない。
+ */
+tasks.register("dumpRuntimeClasspath") {
+    group = "verification"
+    description = "実行時クラスパスを build/runtime-classpath.txt へ出す"
+    val classpath = sourceSets["main"].runtimeClasspath
+    val target = layout.buildDirectory.file("runtime-classpath.txt")
+    inputs.files(classpath)
+    outputs.file(target)
+    doLast {
+        val out = target.get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(classpath.joinToString(File.pathSeparator))
+    }
+}
+
 tasks.register<JavaExec>("probePlaylist") {
     group = "verification"
     description = "プレイリストを作り、M3U へ書き出し、読み直せるかを確かめる"

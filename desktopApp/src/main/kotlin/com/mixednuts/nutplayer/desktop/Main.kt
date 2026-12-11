@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.desktop
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.dp
@@ -9,18 +10,44 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.delay
 import com.mixednuts.nutplayer.desktop.data.WindowSizeSettings
 import com.mixednuts.nutplayer.desktop.ui.root.RootScreen
 import com.mixednuts.nutplayer.desktop.ui.theme.NutPlayerTheme
+import com.mixednuts.nutplayer.desktop.openfile.SingleInstance
 import java.awt.GraphicsEnvironment
+import java.nio.file.Path
 
 /**
  * Windows 版の入口（docs/adr/0033）。
  *
  * **ライブラリも再生も実サーバから**（docs/adr/0042）。
  * 接続先とログインは初回に画面で聞き、`%LOCALAPPDATA%` の下に保存する。
+ *
+ * ## 引数で音源を受ける（docs/adr/0079 決定6・7）
+ *
+ * 関連付けから起動されると、エクスプローラが**ファイルのパスを引数で渡す。**
+ *
+ * **2つ目のプロセスを立てない。** ロックが取れなければ、
+ * パスを1つ目へ渡して自分は終わる。立てると
+ * **排他モードで音声デバイスを開けない**（1つ目が占有している）。
  */
-fun main() = application {
+fun main(args: Array<String>) {
+    val requested = args.firstOrNull()?.takeIf { it.isNotBlank() }
+
+    /*
+     * **1つ目かを先に決める。** 窓を作る前に判断しないと、
+     * 一瞬だけ2つ目の窓が出てから消えることになる。
+     */
+    if (!SingleInstance.claim()) {
+        requested?.let(SingleInstance::requestOpen)
+        return
+    }
+
+    launchWindow(requested)
+}
+
+private fun launchWindow(requested: String?) = application {
     // ウィンドウが閉じるとこのスコープも畳まれる。presenter の購読はこれに紐づく。
     val scope = rememberCoroutineScope()
     val component = remember(scope) { AppComponent(scope) }
@@ -35,6 +62,31 @@ fun main() = application {
 
     DisposableEffect(component) {
         onDispose { component.close() }
+    }
+
+    /*
+     * 起動の引数で渡された音源（docs/adr/0079 決定6）。
+     *
+     * **1回だけ。** `component` が作り直されない限り再実行されない。
+     */
+    LaunchedEffect(component) {
+        requested?.let { component.openFiles.open(Path.of(it)) }
+    }
+
+    /*
+     * 起動中に外から開かれたもの（docs/adr/0079 決定7）。
+     *
+     * 2つ目のプロセスが置いていったパスを見張る。
+     * **ソケットを開かない**（ファイアウォールの許可を求めることになる）。
+     *
+     * 間隔は 500ms。**長いと「開いたのに鳴らない」**と見え、
+     * 短くしても得が無い（人がダブルクリックする速さが上限）。
+     */
+    LaunchedEffect(component) {
+        while (true) {
+            delay(WATCH_INTERVAL_MS)
+            SingleInstance.consumeRequest()?.let { component.openFiles.open(Path.of(it)) }
+        }
     }
 
     /*
@@ -95,3 +147,6 @@ fun main() = application {
         }
     }
 }
+
+/** 2つ目のプロセスが置いていったパスを見張る間隔（docs/adr/0079 決定7）。 */
+private const val WATCH_INTERVAL_MS = 500L

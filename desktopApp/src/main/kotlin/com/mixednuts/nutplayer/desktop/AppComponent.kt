@@ -5,6 +5,7 @@ import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OfflineAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OutputControl
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
+import com.mixednuts.nutplayer.desktop.openfile.OpenFilePlayer
 import com.mixednuts.nutplayer.desktop.audio.VolumeControl
 import com.mixednuts.nutplayer.desktop.data.CacheKeyStore
 import com.mixednuts.nutplayer.desktop.data.DesktopScanIndexStore
@@ -218,8 +219,26 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         )
     }
 
+    /**
+     * 外から開かれた1曲（docs/adr/0079）。
+     *
+     * **[player] より前に宣言する。** あちらが `wrap` した工場を受け取るので、
+     * 後ろに置くと `null` を掴む（`sourceSwitch` と同じ罠）。
+     * 再生の指示先は `{ player }` で遅らせて渡す。
+     *
+     * **型を明示する。** 省くと Kotlin の推論が
+     * `openFiles` → `player` → `openFiles` を辿って
+     * 「Type checking has run into a recursive problem」で落ちる。
+     */
+    val openFiles: OpenFilePlayer = OpenFilePlayer(controller = { player })
+
     private val player = DesktopPlayer(
-        sources = sourceSwitch.audioSources,
+        /*
+         * **単発を先に見る工場を被せる**（docs/adr/0079 決定4）。
+         * `OfflineAudioSourceFactory` は根からの相対パスで解決するので、
+         * 後に回すと根の下に無い単発を解決しようとして失敗する。
+         */
+        sources = openFiles.wrap(sourceSwitch.audioSources),
         // 起動のたびに全開へ戻さない（docs/adr/0048）。
         initialVolume = settings.playbackVolume,
         // 前回選んだ機器と方式を引き継ぐ（docs/adr/0049）。
@@ -232,6 +251,14 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     /** 音源が読めなかったときの知らせ（docs/adr/0073 決定3）。 */
     val playbackNotice get() = player.playbackNotice
+
+    /**
+     * 外から開かれた音源を鳴らせなかったときの知らせ（docs/adr/0079 決定9）。
+     *
+     * **黙って何も起きないのが一番悪い。** 外から開いた人はアプリの中に
+     * 入っていないので、何が起きなかったのかを推測できない。
+     */
+    val openFileNotice get() = openFiles.notice
 
     val controller: PlaybackController get() = player
 

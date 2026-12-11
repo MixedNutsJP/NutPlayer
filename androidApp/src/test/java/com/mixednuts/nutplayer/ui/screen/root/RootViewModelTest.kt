@@ -5,6 +5,8 @@ import com.mixednuts.nutplayer.deeplink.HandoffLinkReceiver
 import com.mixednuts.nutplayer.deeplink.HandoffServerUrl
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.domain.library.LibrarySourceGateway
+import com.mixednuts.nutplayer.openfile.OpenFilePlayback
+import com.mixednuts.nutplayer.openfile.OpenFileReceiver
 import com.mixednuts.nutplayer.domain.auth.Credentials
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Permission
@@ -103,6 +105,9 @@ class RootViewModelTest {
     private val auth = FakeAuthRepository()
     private val receiver = HandoffLinkReceiver()
 
+    /** 外から開かれた音源の受け口（docs/adr/0079 決定6）。**実体で足りる**（Channel だけ）。 */
+    private val openFileReceiver = OpenFileReceiver()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -123,14 +128,32 @@ class RootViewModelTest {
          * セッションの振り分けを見ているので、出所を選び終えた状態から始める。
          */
         sources: FakeLibrarySourceGateway = FakeLibrarySourceGateway(LibrarySource.Online),
+        /** 外から開かれた1曲（docs/adr/0079）。**既定では何も開かれていない。** */
+        openFiles: FakeOpenFilePlayback = FakeOpenFilePlayback(),
     ) = RootViewModel(
         restoreSession = RestoreSessionUseCase(auth),
         settingsRepository = settings,
         librarySources = sources,
+        openFilePlayer = openFiles,
+        openFileReceiver = openFileReceiver,
         exchangeHandoffCode = ExchangeHandoffCodeUseCase(auth),
         handoffLinkReceiver = receiver,
         observeSession = ObserveSessionUseCase(auth),
     )
+
+    /**
+     * 外から開かれた1曲の偽物。**開かれた URI を覚える。**
+     */
+    private class FakeOpenFilePlayback : OpenFilePlayback {
+
+        val opened = mutableListOf<String>()
+
+        override suspend fun open(uriString: String) {
+            opened.add(uriString)
+        }
+
+        override fun hasOpened(): Boolean = opened.isNotEmpty()
+    }
 
     /**
      * 出所の偽物。
@@ -165,6 +188,53 @@ class RootViewModelTest {
         code = HandoffCode(code),
         server = HandoffServerUrl.of(server),
     )
+
+    // ---- 外から開かれた1曲（docs/adr/0079 決定2・11） ----
+
+    /**
+     * **出所を選んでいなくても鳴らす**（決定11）。
+     *
+     * 「音楽を開いたのに設定を聞かれる」を起こさない。
+     */
+    @Test
+    fun `出所が未選択でも外から開かれた曲を鳴らす`() = runTest {
+        val openFiles = FakeOpenFilePlayback()
+        val model = viewModel(
+            sources = FakeLibrarySourceGateway(null),
+            openFiles = openFiles,
+        )
+        advanceUntilIdle()
+
+        // 選択画面へ送られている（まだ何も開かれていない）。
+        assertEquals(RootUiState.Routed(Destination.SourceChooser), model.state.value)
+
+        openFileReceiver.offer("content://example/x.flac")
+        advanceUntilIdle()
+
+        assertEquals(listOf("content://example/x.flac"), openFiles.opened)
+        assertTrue(
+            "再生画面へ送られていない: ${model.state.value}",
+            (model.state.value as? RootUiState.Routed)?.start is Destination.Player,
+        )
+    }
+
+    /** 抱えているなら、**振り分けが選択画面へ戻さない**（決定11）。 */
+    @Test
+    fun `抱えているときは選択画面へ戻さない`() = runTest {
+        val openFiles = FakeOpenFilePlayback()
+        openFiles.opened.add("content://example/x.flac")
+
+        val model = viewModel(
+            sources = FakeLibrarySourceGateway(null),
+            openFiles = openFiles,
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "選択画面へ戻された: ${model.state.value}",
+            (model.state.value as? RootUiState.Routed)?.start is Destination.Player,
+        )
+    }
 
     @Test
     fun `コードが無ければ引き継ぎは始まらない`() = runTest {

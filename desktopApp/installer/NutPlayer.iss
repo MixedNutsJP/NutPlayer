@@ -36,6 +36,10 @@ AppVerName=NutPlayer {#AppVersion}
 AppPublisher=MixedNuts
 AppCopyright=Copyright (C) 2026 MixedNuts
 
+; 関連付けを触るので、シェルへ変更を知らせる（docs/adr/0079 決定8）。
+; **アンインストールで戻す**ために必要。
+ChangesAssociations=yes
+
 ; **同意画面に出す文面**（docs/adr/0074 決定3）。
 ; LICENSE と THIRD-PARTY-NOTICES.md を束ねたもので、Gradle の
 ; `writeInstallerLicense` が作る。**手で書いた写しを置かない。**
@@ -81,6 +85,13 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 [Tasks]
 Name: "desktopicon"; Description: "デスクトップにショートカットを作る"; GroupDescription: "追加のタスク:"; Flags: unchecked
 
+; 音楽ファイルの既定アプリになる（docs/adr/0079 決定8）。
+;
+; **既定で外す。** 既定のアプリを黙って奪わない。
+; 対象は Windows で鳴る3つだけ（docs/adr/0070 決定10）。
+; **.m4a は入れない** — miniaudio で鳴らないものの既定になってはいけない。
+Name: "associate"; Description: "音楽ファイル（.flac / .mp3 / .wav）を NutPlayer で開く"; GroupDescription: "追加のタスク:"; Flags: unchecked
+
 [Files]
 ; アプリ一式（NutPlayer.exe / app/ / runtime/）をまるごと。
 ; **runtime/ が同梱の JRE**。利用者に Java を入れさせない。
@@ -92,6 +103,30 @@ Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cre
 ; `runtime\legal\` へ置いており、上の行がまるごと取り込んでいる。
 Source: "{#LicenseFile}"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#NoticesFile}"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.md"; Flags: ignoreversion
+
+[Registry]
+; 音楽ファイルの関連付け（docs/adr/0079 決定8）。**"associate" を選んだときだけ。**
+;
+; **HKCU に書く。** ユーザー単位でインストールするので（docs/adr/0053 決定5）、
+; HKLM には書けないし書くべきでもない。
+;
+; uninsdeletekey / uninsdeletevalue を付けて、**アンインストールで消える**ようにする。
+Root: HKCU; Subkey: "Software\Classes\NutPlayer.Audio"; ValueType: string; ValueName: ""; ValueData: "音楽ファイル"; Flags: uninsdeletekey; Tasks: associate
+Root: HKCU; Subkey: "Software\Classes\NutPlayer.Audio\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\NutPlayer.exe,0"; Flags: uninsdeletekey; Tasks: associate
+; **引数は "%1" で渡す。** 括らないと空白を含むパスが分かれて届く。
+Root: HKCU; Subkey: "Software\Classes\NutPlayer.Audio\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\NutPlayer.exe"" ""%1"""; Flags: uninsdeletekey; Tasks: associate
+
+; 「プログラムから開く」に出す（既定にしなくても選べるようにする）。
+Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "NutPlayer.Audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "NutPlayer.Audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+Root: HKCU; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "NutPlayer.Audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+
+; アプリとして名乗る（「既定のアプリ」の一覧に出るため）。
+Root: HKCU; Subkey: "Software\NutPlayer\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "NutPlayer"; Flags: uninsdeletekey; Tasks: associate
+Root: HKCU; Subkey: "Software\NutPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "NutPlayer.Audio"; Flags: uninsdeletevalue; Tasks: associate
+Root: HKCU; Subkey: "Software\NutPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "NutPlayer.Audio"; Flags: uninsdeletevalue; Tasks: associate
+Root: HKCU; Subkey: "Software\NutPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "NutPlayer.Audio"; Flags: uninsdeletevalue; Tasks: associate
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "NutPlayer"; ValueData: "Software\NutPlayer\Capabilities"; Flags: uninsdeletevalue; Tasks: associate
 
 [Icons]
 Name: "{group}\NutPlayer"; Filename: "{app}\NutPlayer.exe"

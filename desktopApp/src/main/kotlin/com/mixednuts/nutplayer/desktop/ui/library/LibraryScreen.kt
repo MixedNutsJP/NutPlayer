@@ -100,6 +100,9 @@ fun LibraryScreen(
     syncNotice: String? = null,
     /** 音源が読めなかったときの知らせ（docs/adr/0073 決定3）。 */
     playbackNotice: kotlinx.coroutines.flow.StateFlow<String?>? = null,
+    /** 外から開かれた音源を鳴らせなかったときの知らせ（docs/adr/0079 決定9）。 */
+    openFileNotice: kotlinx.coroutines.flow.StateFlow<String?>? = null,
+    onDismissOpenFileNotice: () -> Unit = {},
 ) {
     val state by presenter.uiState.collectAsState()
 
@@ -144,6 +147,25 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+
+            /*
+             * 外から開かれた音源を鳴らせなかったときの知らせ（docs/adr/0079 決定9）。
+             *
+             * **押せば消える。** 鳴らせない形式・見つからない・読み取れないの3つ。
+             */
+            val openNotice by (openFileNotice ?: kotlinx.coroutines.flow.MutableStateFlow(null))
+                .collectAsState()
+            openNotice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onDismissOpenFileNotice)
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
 

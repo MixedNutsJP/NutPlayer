@@ -569,6 +569,19 @@ Get-FileHash -Algorithm SHA256 <ファイル> |
 止めると、忘れた版で誰も更新できなくなる。代わりに**照合が静かに省かれる**ので、
 インストーラは大きさだけを見て実行する。
 
+#### 関連付けは**任意の項目**（docs/adr/0079 決定8）
+
+インストーラの「追加のタスク」に出る。**既定で外してある。**
+
+```
+[ ] 音楽ファイル（.flac / .mp3 / .wav）を NutPlayer で開く
+```
+
+**既定のアプリを黙って奪わない。** `ChangesAssociations=yes` を付けてあるので
+アンインストールで消える（`uninsdeletekey` / `uninsdeletevalue`）。
+
+**`.m4a` は入れない。** miniaudio で鳴らないものの既定になってはいけない。
+
 #### **下書きと事前公開は配られない**
 
 `ReleaseAssets` が `draft` と `prerelease` を見て落とす。
