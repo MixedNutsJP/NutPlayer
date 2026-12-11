@@ -219,6 +219,8 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
     │                SessionEnder     ★ ログアウトの口（ADR-0056）
     │                SourceSwitcher   ★ 出所を切り替える口（ADR-0070 決定5）
     │                SourceChooserScreen  ★ オンライン／オフラインを選ぶ（ADR-0070 決定5）
+    │                OneOffScreen     ★ 外から開かれた1曲だけを鳴らす（ADR-0080）
+    │                                   PlayerBar を使い回す。ライブラリもセッションも要らない
     ├── login/       LoginScreen, LoginPresenter（接続先の入力も兼ねる）
     ├── player/      PlayerBar        ★ 常時表示。畳まない（ADR-0040 決定7）
     │                BitPerfectState   BP の点灯（要求と成否を分ける。ADR-0052）
@@ -1104,6 +1106,38 @@ id は `md5(location)` なので、同じファイルを2回開けば同じ id�
 **Android は「抱える」と「鳴らす」を分けてある。** 1つにすると
 `MediaItemFactory → OpenFilePlayer → PlaybackController → MediaItemFactory`
 で Dagger が循環を検出する。
+
+##### 出所を選ぶ前でも鳴る（決定11・→ [ADR-0080](adr/0080-let-windows-play-an-opened-file-before-the-gate.md)）
+
+**「音楽を開いたのに設定を聞かれる」を起こさない。**
+初回起動では出所が未選択なので、何もしないと**必ず選択画面に当たる。**
+
+| | 単発が来たときの画面 |
+|---|---|
+| Android | `RootViewModel.playOpenedFile` → `Destination.Player()` へ送る |
+| Windows | `RootPresenter.playOpenedFile` → `RootUiState.PlayingOneOff` へ送る |
+
+**Windows には再生専用の画面が無かった**ので、ADR-0080 で足した。
+`PlayerBar` は `controller` / `volumeControl` / `outputControl` しか要らず、
+**ライブラリにもセッションにも依らない**ので、枠だけ作れば済む。
+
+```kotlin
+data class PlayingOneOff(val returnTo: RootUiState) : RootUiState
+```
+
+**戻り先を持たせる。** 止めたときに、元が選択画面だったのか
+ログイン画面だったのかを復元する。推測で決めない。
+
+**受け口は `RootPresenter` を通す。** `Main.kt` が `openFiles` を直に叩くと
+画面の状態を変えられない。**振り分け（`decide()`）と同じ鍵で直列化する** —
+起動直後は `decide()` が走っている最中なので、
+守らないと**鳴らし始めてから選択画面へ飛ばされる。**
+
+**一覧（`Ready`）まで来ているときは画面を変えない。** キューが差し替わり、
+`PlayerBar` がその曲を映す（決定2）。
+
+鳴らせないときの知らせ（決定9）は**この画面でも出す。**
+一覧でしか描いていないと、選択画面から開いたときに**無言で何も起きない。**
 
 ##### 確かめ方
 

@@ -1,19 +1,14 @@
 package com.mixednuts.nutplayer.desktop.openfile
 
+import com.mixednuts.nutplayer.desktop.FakePlaybackController
 import com.mixednuts.nutplayer.domain.audio.AudioSource
 import com.mixednuts.nutplayer.domain.audio.AudioSourceFactory
 import com.mixednuts.nutplayer.domain.model.AlbumId
 import com.mixednuts.nutplayer.domain.model.ArtistName
 import com.mixednuts.nutplayer.domain.model.AudioCodec
 import com.mixednuts.nutplayer.domain.model.AudioQuality
-import com.mixednuts.nutplayer.domain.model.PlaybackQueue
 import com.mixednuts.nutplayer.domain.model.Track
 import com.mixednuts.nutplayer.domain.model.TrackId
-import com.mixednuts.nutplayer.domain.playback.PlaybackController
-import com.mixednuts.nutplayer.domain.playback.PlaybackMode
-import com.mixednuts.nutplayer.domain.playback.PlaybackState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -39,38 +34,6 @@ import java.nio.file.Path
  */
 class OpenFilePlayerTest {
 
-    /** 頼まれたことだけを覚える。再生はしない。 */
-    private class FakeController : PlaybackController {
-
-        val queues = mutableListOf<List<Track>>()
-
-        private val playCount = MutableStateFlow(0)
-
-        val played: Int get() = playCount.value
-
-        override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState.Idle)
-
-        override val queue: StateFlow<PlaybackQueue> = MutableStateFlow(PlaybackQueue.Empty)
-
-        override val mode: StateFlow<PlaybackMode> = MutableStateFlow(PlaybackMode.SEQUENTIAL)
-
-        override suspend fun setQueue(tracks: List<Track>, startIndex: Int) {
-            queues.add(tracks)
-        }
-
-        override fun play() {
-            playCount.value += 1
-        }
-
-        override fun pause() = Unit
-        override fun seekTo(positionMs: Long) = Unit
-        override fun skipToNext() = Unit
-        override fun skipToPrevious() = Unit
-        override fun skipTo(index: Int) = Unit
-        override fun setMode(mode: PlaybackMode) = Unit
-        override suspend fun stopAndClear() = Unit
-    }
-
     /** ライブラリ側の工場。**問われたかを覚える。** */
     private class RecordingFactory(private val answer: AudioSource? = null) : AudioSourceFactory {
 
@@ -90,7 +53,7 @@ class OpenFilePlayerTest {
      * `ExceptionInInitializerError` になる。
      */
     private fun playerWith(
-        controller: FakeController,
+        controller: FakePlaybackController,
         openOneOff: (Path) -> AudioSource? = { SilentSource() },
     ) = OpenFilePlayer(controller = { controller }, openOneOff = openOneOff)
 
@@ -132,7 +95,7 @@ class OpenFilePlayerTest {
 
     @Test
     fun `キューを差し替えて鳴らし始める`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
 
         player.open(file("x.flac"))
@@ -145,7 +108,7 @@ class OpenFilePlayerTest {
 
     @Test
     fun `抱えた単発を公開する`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
         val path = file("x.flac")
 
@@ -157,7 +120,7 @@ class OpenFilePlayerTest {
     /** **相対パスを持たせない**（決定4）。入れると根の下だと思って解決されて失敗する。 */
     @Test
     fun `単発は相対パスを持たない`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
 
         player.open(file("x.flac"))
@@ -168,7 +131,7 @@ class OpenFilePlayerTest {
     /** 次に開かれたら**置き換わる**（決定1）。溜め込まない。 */
     @Test
     fun `次に開かれたら置き換わる`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
 
         player.open(file("first.flac"))
@@ -183,7 +146,7 @@ class OpenFilePlayerTest {
 
     @Test
     fun `単発は絶対パスで開き、ライブラリ側へ回さない`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val opened = mutableListOf<Path>()
         val player = playerWith(controller, openOneOff = { opened.add(it); SilentSource() })
         val next = RecordingFactory()
@@ -205,7 +168,7 @@ class OpenFilePlayerTest {
      */
     @Test
     fun `ライブラリの曲は単発を抱えていても次へ回す`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
         val next = RecordingFactory()
         val wrapped = player.wrap(next)
@@ -222,7 +185,7 @@ class OpenFilePlayerTest {
         val next = RecordingFactory()
         val track = libraryTrack(id = 777)
 
-        playerWith(FakeController()).wrap(next).open(track)
+        playerWith(FakePlaybackController()).wrap(next).open(track)
 
         assertEquals(listOf(track.id), next.asked)
     }
@@ -232,7 +195,7 @@ class OpenFilePlayerTest {
         val source = SilentSource()
         val next = RecordingFactory(answer = source)
 
-        val returned = playerWith(FakeController()).wrap(next).open(libraryTrack(id = 1))
+        val returned = playerWith(FakePlaybackController()).wrap(next).open(libraryTrack(id = 1))
 
         assertSame(source, returned)
     }
@@ -242,7 +205,7 @@ class OpenFilePlayerTest {
     /** 黙って何も起きないのが一番悪い。**理由を出してキューは触らない。** */
     @Test
     fun `鳴らせない形式は断る`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
 
         player.open(file("x.m4a"))
@@ -257,7 +220,7 @@ class OpenFilePlayerTest {
 
     @Test
     fun `ファイルが無ければ断る`() = runBlocking {
-        val controller = FakeController()
+        val controller = FakePlaybackController()
         val player = playerWith(controller)
 
         player.open(Path.of("D:/no/such/directory/file.flac"))
@@ -271,7 +234,7 @@ class OpenFilePlayerTest {
 
     @Test
     fun `知らせは押せば消える`() = runBlocking {
-        val player = playerWith(FakeController())
+        val player = playerWith(FakePlaybackController())
 
         player.open(file("x.m4a"))
         player.dismissNotice()

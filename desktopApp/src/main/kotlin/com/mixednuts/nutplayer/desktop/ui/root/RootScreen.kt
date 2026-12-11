@@ -43,6 +43,22 @@ fun RootScreen(component: AppComponent, updatePresenter: UpdatePresenter) {
             onChoose = component.rootPresenter::chooseSource,
         )
 
+        /*
+         * 外から開かれた1曲だけを鳴らしている（docs/adr/0080 決定2）。
+         *
+         * **出所もログインも通っていない状態で出る。**
+         * ライブラリに依らない画面なので、ここに置ける。
+         */
+        is RootUiState.PlayingOneOff -> OneOffScreen(
+            openFiles = component.openFiles,
+            controller = component.controller,
+            volumeControl = component.volumeControl,
+            outputControl = component.outputControl,
+            onVolumeSettled = component::rememberVolume,
+            onSelectOutput = component::selectOutput,
+            onLeave = component.rootPresenter::leaveOneOff,
+        )
+
         is RootUiState.SignedOut -> LoginScreen(
             presenter = component.loginPresenter,
             initialServerUrl = component.savedServerUrl,

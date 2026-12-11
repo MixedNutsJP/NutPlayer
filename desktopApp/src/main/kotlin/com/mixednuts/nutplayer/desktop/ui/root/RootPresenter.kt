@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.nio.file.Path
 
 /**
  * 起動時にどの画面を出すかを決める（docs/adr/0042・0070 決定5）。
@@ -53,13 +56,79 @@ class RootPresenter(
      * トークンを捨てるのは行き過ぎ（オンラインへ戻るたびに入り直すことになる）。
      */
     private val stopPlayback: suspend () -> Unit,
+    /**
+     * 外から開かれた1曲を鳴らす（docs/adr/0080 決定3）。
+     *
+     * **`Main.kt` から直に `OpenFilePlayer` を叩かせない。**
+     * 画面の状態を持っているのはここなので、叩かれると
+     * 「鳴っているのにログイン画面のまま」になる（ADR-0080 背景）。
+     */
+    private val openOneOff: suspend (Path) -> Unit,
     private val scope: CoroutineScope,
 ) : SessionEnder, SourceSwitcher {
     private val _uiState = MutableStateFlow<RootUiState>(RootUiState.Starting)
     val uiState: StateFlow<RootUiState> = _uiState.asStateFlow()
 
+    /**
+     * 画面を決める処理を**1つずつ**通す（docs/adr/0080 決定4）。
+     *
+     * 起動直後は [decide] が走っている最中に、引数で渡された1曲が届く。
+     * 守らないと**鳴らし始めてから選択画面へ飛ばされる。**
+     * Android 側も同じ鍵で守っている（`RootViewModel` の `routing`）。
+     *
+     * **再入しない。** [decide] 自身は鍵を取らず、呼ぶ側が取る。
+     */
+    private val routing = Mutex()
+
     init {
-        scope.launch { decide() }
+        scope.launch { routing.withLock { decide() } }
+    }
+
+    /**
+     * 外から開かれた1曲を鳴らし、単発の画面へ送る（docs/adr/0080 決定1・6）。
+     *
+     * **出所の選択もログインも待たない**（docs/adr/0079 決定11）。
+     *
+     * | いまの画面 | どうするか |
+     * |---|---|
+     * | 一覧（[RootUiState.Ready]） | **変えない。** キューが差し替わり `PlayerBar` が映す（決定6） |
+     * | 単発（[RootUiState.PlayingOneOff]） | 曲だけ入れ替える。**戻り先は最初のものを保つ** |
+     * | それ以外 | 単発の画面へ送り、**いまの画面を戻り先にする** |
+     *
+     * 鳴らせなくても画面は送る。**理由はその画面で出す**（決定5）。
+     * 送らないと、選択画面やログイン画面から開いたときに無言で何も起きない。
+     */
+    fun playOpenedFile(path: Path) {
+        scope.launch {
+            routing.withLock {
+                openOneOff(path)
+                _uiState.value = when (val current = _uiState.value) {
+                    is RootUiState.Ready -> current
+                    is RootUiState.PlayingOneOff -> current
+                    else -> RootUiState.PlayingOneOff(returnTo = current)
+                }
+            }
+        }
+    }
+
+    /**
+     * 単発をやめて元の画面へ戻る（docs/adr/0080 決定1・7）。
+     *
+     * **袋小路にしない。** 音楽ファイルから入った利用者が、
+     * そのままアプリを使い始められるようにする。
+     *
+     * 戻り先が [RootUiState.ChoosingSource] なら選択画面、
+     * [RootUiState.SignedOut] ならログイン画面へ返る。
+     */
+    fun leaveOneOff() {
+        scope.launch {
+            routing.withLock {
+                val current = _uiState.value
+                if (current !is RootUiState.PlayingOneOff) return@withLock
+                stopPlayback()
+                _uiState.value = current.returnTo
+            }
+        }
     }
 
     private suspend fun decide() {
@@ -73,12 +142,14 @@ class RootPresenter(
     /** 選択画面から呼ばれる。**保存してから入る。** */
     fun chooseSource(source: LibrarySource) {
         scope.launch {
-            if (source is LibrarySource.Offline && !source.isConfigured) {
-                _uiState.value = RootUiState.ChoosingSource(error = "音源の置き場を選んでください")
-                return@launch
+            routing.withLock {
+                if (source is LibrarySource.Offline && !source.isConfigured) {
+                    _uiState.value = RootUiState.ChoosingSource(error = "音源の置き場を選んでください")
+                    return@withLock
+                }
+                onSourceChosen(source)
+                decide()
             }
-            onSourceChosen(source)
-            decide()
         }
     }
 
@@ -90,10 +161,12 @@ class RootPresenter(
      */
     override fun switchSource(source: LibrarySource) {
         scope.launch {
-            _uiState.value = RootUiState.Starting
-            stopPlayback()
-            onSourceChosen(source)
-            decide()
+            routing.withLock {
+                _uiState.value = RootUiState.Starting
+                stopPlayback()
+                onSourceChosen(source)
+                decide()
+            }
         }
     }
 
@@ -124,7 +197,7 @@ class RootPresenter(
 
     /** ログイン画面から呼ばれる。認証が済んだ直後の続き。 */
     fun onSignedIn() {
-        scope.launch { syncThenShow() }
+        scope.launch { routing.withLock { syncThenShow() } }
     }
 
     /**
@@ -153,9 +226,11 @@ class RootPresenter(
      * Android 版と同じ道具を通せば、止め忘れは起きない。
      */
     override suspend fun endSession(betweenLogOutAndLogin: suspend () -> Unit) {
-        logOut()
-        betweenLogOutAndLogin()
-        _uiState.value = RootUiState.SignedOut(error = null)
+        routing.withLock {
+            logOut()
+            betweenLogOutAndLogin()
+            _uiState.value = RootUiState.SignedOut(error = null)
+        }
     }
 }
 
@@ -181,4 +256,15 @@ sealed interface RootUiState {
 
     /** 一覧を出せる状態。取り込みが失敗していても出す。 */
     data class Ready(val syncError: AppError?, val syncedCount: Int) : RootUiState
+
+    /**
+     * 外から開かれた1曲だけを鳴らしている（docs/adr/0080 決定1）。
+     *
+     * **ライブラリもセッションも要らない。** 出所を選ぶ前でも入れる
+     * （docs/adr/0079 決定11。「音楽を開いたのに設定を聞かれる」を起こさない）。
+     *
+     * @param returnTo 単発をやめたときに戻る画面。**推測で決めない**ため持ち回る。
+     *   選択画面から来たのかログイン画面から来たのかは、ここにしか残らない。
+     */
+    data class PlayingOneOff(val returnTo: RootUiState) : RootUiState
 }

@@ -52,6 +52,8 @@ dependencies {
     // 純粋なロジックだけを JVM のテストで検証する（`:desktopApp:test`）。
     // 画面も音声デバイスもここでは触らない。
     testImplementation(libs.junit)
+    // 起動直後の重なりを作るのに要る（docs/adr/0080 決定4 の直列化）。
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 /**

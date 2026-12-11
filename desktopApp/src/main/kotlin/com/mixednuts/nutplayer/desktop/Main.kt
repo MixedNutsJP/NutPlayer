@@ -70,7 +70,7 @@ private fun launchWindow(requested: String?) = application {
      * **1回だけ。** `component` が作り直されない限り再実行されない。
      */
     LaunchedEffect(component) {
-        requested?.let { component.openFiles.open(Path.of(it)) }
+        requested?.let { component.rootPresenter.playOpenedFile(Path.of(it)) }
     }
 
     /*
@@ -85,7 +85,9 @@ private fun launchWindow(requested: String?) = application {
     LaunchedEffect(component) {
         while (true) {
             delay(WATCH_INTERVAL_MS)
-            SingleInstance.consumeRequest()?.let { component.openFiles.open(Path.of(it)) }
+            SingleInstance.consumeRequest()?.let {
+                component.rootPresenter.playOpenedFile(Path.of(it))
+            }
         }
     }
 
