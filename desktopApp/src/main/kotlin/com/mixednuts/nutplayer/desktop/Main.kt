@@ -4,6 +4,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Window
@@ -85,15 +86,6 @@ private fun launchWindow(requested: String?) = application {
     }
 
     /*
-     * 起動の引数で渡された音源（docs/adr/0079 決定6）。
-     *
-     * **1回だけ。** `component` が作り直されない限り再実行されない。
-     */
-    LaunchedEffect(component) {
-        requested?.let { component.rootPresenter.playOpenedFile(Path.of(it)) }
-    }
-
-    /*
      * 起動中に外から開かれたもの（docs/adr/0079 決定7）。
      *
      * 2つ目のプロセスが置いていったパスを見張る。
@@ -164,6 +156,27 @@ private fun launchWindow(requested: String?) = application {
         icon = painterResource("icon.png"),
         state = windowState,
     ) {
+        /*
+         * 起動の引数で渡された音源（docs/adr/0079 決定6・docs/adr/0084 決定1）。
+         *
+         * **窓の1枚目を描き終えてから鳴らす。** ここが `application { }` の直下に
+         * あった頃は `Window` と同じ composition で走り、描画を待っていなかったので
+         * **「起動しています…」のまま音が出ていた**（ADR-0084 背景）。
+         *
+         * **`withFrameNanos` は2回待つ。** コールバックは**そのフレームを描く前**に
+         * 呼ばれるので、1回で抜けても1枚目はまだ出ていない。2回目で出た後になる。
+         *
+         * **固定時間では待たない**（決定2）。速い機械では理由なく遅れ、
+         * 遅い機械では足りない。**描き終わったという事実そのものを待つ。**
+         *
+         * **1回だけ。** `component` が作り直されない限り再実行されない。
+         */
+        LaunchedEffect(component) {
+            val path = requested ?: return@LaunchedEffect
+            repeat(FRAMES_BEFORE_SOUND) { withFrameNanos { } }
+            component.rootPresenter.playOpenedFile(Path.of(path))
+        }
+
         NutPlayerTheme {
             RootScreen(component, updatePresenter)
         }
@@ -172,3 +185,11 @@ private fun launchWindow(requested: String?) = application {
 
 /** 2つ目のプロセスが置いていったパスを見張る間隔（docs/adr/0079 決定7）。 */
 private const val WATCH_INTERVAL_MS = 500L
+
+/**
+ * 外から開かれた音源を鳴らす前に待つフレーム数（docs/adr/0084 決定1）。
+ *
+ * **2。** `withFrameNanos` のコールバックは**そのフレームの合成・配置・描画より前**に
+ * 呼ばれるので、1 では「1枚目をこれから描くところ」でしかない。
+ */
+private const val FRAMES_BEFORE_SOUND = 2

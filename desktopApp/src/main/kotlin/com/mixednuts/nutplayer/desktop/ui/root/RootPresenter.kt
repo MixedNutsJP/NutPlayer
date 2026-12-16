@@ -7,6 +7,8 @@ import com.mixednuts.nutplayer.domain.repository.AuthRepository
 import com.mixednuts.nutplayer.domain.repository.LibraryRepository
 import com.mixednuts.nutplayer.domain.result.AppError
 import com.mixednuts.nutplayer.domain.result.AppResult
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.openfile.OneOffOpener
 import com.mixednuts.nutplayer.domain.usecase.LogOutUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,13 +59,15 @@ class RootPresenter(
      */
     private val stopPlayback: suspend () -> Unit,
     /**
-     * 外から開かれた1曲を鳴らす（docs/adr/0080 決定3）。
+     * 外から開かれた1曲を整えて鳴らす（docs/adr/0080 決定3・docs/adr/0084 決定3）。
      *
      * **`Main.kt` から直に `OpenFilePlayer` を叩かせない。**
      * 画面の状態を持っているのはここなので、叩かれると
      * 「鳴っているのにログイン画面のまま」になる（ADR-0080 背景）。
+     *
+     * **整えると鳴らすが割れている。** 画面を先に出してから鳴らすため。
      */
-    private val openOneOff: suspend (Path) -> Unit,
+    private val oneOff: OneOffOpener,
     private val scope: CoroutineScope,
 ) : SessionEnder, SourceSwitcher {
     private val _uiState = MutableStateFlow<RootUiState>(RootUiState.Starting)
@@ -101,11 +105,34 @@ class RootPresenter(
     fun playOpenedFile(path: Path) {
         scope.launch {
             routing.withLock {
-                openOneOff(path)
+                /*
+                 * **整える → 画面を送る → 鳴らす**（docs/adr/0084 決定3）。
+                 * 順序を入れ替えると「起動しています…」のまま音が出る。
+                 */
+                val prepared = oneOff.prepare(path)
+
+                /*
+                 * **整わなくても画面は送る**（docs/adr/0080 決定5）。
+                 * 鳴らせなかった理由を `Ready` 以外で描いているのは `OneOffScreen` だけ。
+                 * 送らないと、選択画面やログイン画面から開いたときに**無言になる。**
+                 */
                 _uiState.value = when (val current = _uiState.value) {
                     is RootUiState.Ready -> current
                     is RootUiState.PlayingOneOff -> current
                     else -> RootUiState.PlayingOneOff(returnTo = current)
+                }
+
+                /*
+                 * **順序を記録に残す**（docs/adr/0084 決定3）。
+                 *
+                 * 画面がいつ切り替わったかは外から測れない（窓のハンドルは
+                 * 器が出来た時刻で、絵が出た時刻ではない）。**調査用の組で
+                 * 前後が読めるようにしておかないと、直ったことを確かめられない。**
+                 */
+                Log.debug("OPEN [画面=${_uiState.value::class.simpleName}, 整った=$prepared]")
+                if (prepared) {
+                    oneOff.start()
+                    Log.debug("OPEN [鳴らし始めた]")
                 }
             }
         }

@@ -1,6 +1,8 @@
 package com.mixednuts.nutplayer.desktop.ui.root
 
 import com.mixednuts.nutplayer.desktop.FakePlaybackController
+import com.mixednuts.nutplayer.desktop.openfile.OneOffOpener
+import java.util.concurrent.atomic.AtomicReference
 import com.mixednuts.nutplayer.domain.auth.Credentials
 import com.mixednuts.nutplayer.domain.auth.HandoffCode
 import com.mixednuts.nutplayer.domain.auth.Permission
@@ -46,7 +48,31 @@ import java.nio.file.Path
 class OneOffRoutingTest {
 
     private val opened = mutableListOf<Path>()
+    private val started = mutableListOf<Unit>()
     private val stopped = mutableListOf<Unit>()
+
+    /** 組み立てた presenter。**偽物が「鳴らす瞬間の画面」を覗くために要る。** */
+    private val presenterRef = AtomicReference<RootPresenter?>(null)
+
+    /** `start()` が呼ばれた瞬間の画面。**順序を縛るのはこれ**（docs/adr/0084 決定3）。 */
+    private val stateWhenStarted = AtomicReference<RootUiState?>(null)
+
+    /**
+     * 整える／鳴らすを分けて受ける偽物（docs/adr/0084 決定3）。
+     *
+     * [prepares] を false にすると、**整わなかったときの行き先**を縛れる。
+     */
+    private inner class FakeOneOff(private val prepares: Boolean = true) : OneOffOpener {
+        override suspend fun prepare(path: Path): Boolean {
+            opened.add(path)
+            return prepares
+        }
+
+        override fun start() {
+            started.add(Unit)
+            stateWhenStarted.set(presenterRef.get()?.uiState?.value)
+        }
+    }
 
     /**
      * 出所・接続先・セッションを決めて presenter を組む。
@@ -57,6 +83,7 @@ class OneOffRoutingTest {
         source: LibrarySource? = null,
         serverUrl: String = "",
         hasSession: Boolean = false,
+        prepares: Boolean = true,
     ): RootPresenter {
         val auth = FakeAuth(
             restored = if (hasSession) Session.Authenticated(SOMEONE) else Session.Unauthenticated,
@@ -72,9 +99,9 @@ class OneOffRoutingTest {
             readLibrarySource = { source },
             onSourceChosen = {},
             stopPlayback = { stopped.add(Unit) },
-            openOneOff = { opened.add(it) },
+            oneOff = FakeOneOff(prepares),
             scope = this,
-        )
+        ).also(presenterRef::set)
     }
 
     // ---- 行き先（決定1・6） ----
@@ -227,7 +254,7 @@ class OneOffRoutingTest {
             readLibrarySource = { LibrarySource.Online },
             onSourceChosen = {},
             stopPlayback = { stopped.add(Unit) },
-            openOneOff = { opened.add(it) },
+            oneOff = FakeOneOff(),
             scope = this,
         )
         advanceUntilIdle()
@@ -297,5 +324,75 @@ class OneOffRoutingTest {
         override fun isAccessTokenExpired(nowEpochMs: Long): Boolean = false
         override fun hasSession(): Boolean = present
         override fun clear() = Unit
+    }
+
+    // ---- 整える → 画面を送る → 鳴らす（docs/adr/0084 決定3） ----------------
+
+    /**
+     * **鳴り始めた時点で、画面はもう単発の面になっている。**
+     *
+     * 逆だった頃は「起動しています…」や選択画面のまま音が出ていた（ADR-0084 背景）。
+     */
+    @Test
+    fun `鳴らすのは画面を送った後`() = runTest {
+        val presenter = presenterWith(source = null)
+        advanceUntilIdle()
+
+        presenter.playOpenedFile(Path.of("D:/music/x.flac"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(Unit), started)
+        assertTrue(
+            "鳴り始めた時点の画面が単発の面でない: ${stateWhenStarted.get()}",
+            stateWhenStarted.get() is RootUiState.PlayingOneOff,
+        )
+    }
+
+    /** 一覧まで来ているときは画面を変えない（ADR-0080 決定6）。**鳴るのは変わらない。** */
+    @Test
+    fun `一覧では画面を変えずに鳴らす`() = runTest {
+        val presenter = presenterWith(
+            source = LibrarySource.Online,
+            serverUrl = "https://example.invalid",
+            hasSession = true,
+        )
+        advanceUntilIdle()
+        assertTrue("前提が崩れている: ${presenter.uiState.value}", presenter.uiState.value is RootUiState.Ready)
+
+        presenter.playOpenedFile(Path.of("D:/music/x.flac"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(Unit), started)
+        assertTrue(stateWhenStarted.get() is RootUiState.Ready)
+    }
+
+    /** **整わなければ鳴らさない。** */
+    @Test
+    fun `整わなければ鳴らさない`() = runTest {
+        val presenter = presenterWith(source = null, prepares = false)
+        advanceUntilIdle()
+
+        presenter.playOpenedFile(Path.of("D:/music/x.flac"))
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Unit>(), started)
+    }
+
+    /**
+     * **整わなくても画面は送る**（ADR-0080 決定5）。
+     *
+     * 鳴らせなかった理由を `Ready` 以外で描いているのは `OneOffScreen` だけ。
+     * 送らないと、選択画面やログイン画面から開いたときに**無言になる。**
+     */
+    @Test
+    fun `整わなくても単発の画面へ送る`() = runTest {
+        val presenter = presenterWith(source = null, prepares = false)
+        advanceUntilIdle()
+
+        presenter.playOpenedFile(Path.of("D:/music/壊れた.xyz"))
+        advanceUntilIdle()
+
+        val state = presenter.uiState.value
+        assertTrue("理由を描ける画面へ行っていない: $state", state is RootUiState.PlayingOneOff)
     }
 }

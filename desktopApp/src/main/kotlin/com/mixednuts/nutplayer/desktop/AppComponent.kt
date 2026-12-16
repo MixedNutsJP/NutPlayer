@@ -393,7 +393,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         // **ログアウトではない。** トークンは捨てずに再生だけ止める（docs/adr/0070 決定5）。
         stopPlayback = player::stopAndClear,
         // 外から開かれた1曲（docs/adr/0080 決定3）。**画面も送るのは presenter の仕事。**
-        openOneOff = openFiles::open,
+        // **整えると鳴らすが割れている**（docs/adr/0084 決定3）。
+        oneOff = openFiles,
         scope = scope,
     )
 
