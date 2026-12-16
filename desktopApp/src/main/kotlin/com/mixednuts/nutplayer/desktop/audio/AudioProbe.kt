@@ -70,8 +70,19 @@ object AudioProbe {
             output.use {
                 println("出力: ${output.deviceName}")
                 println("      ${output.sampleRateHz} Hz / ${output.channelCount} ch / mode=$mode")
-                if (source.sampleRateHz != output.sampleRateHz) {
-                    println("      !! レートが一致していない。共有モードのエンジンが変換している")
+
+                /*
+                 * **比べる相手は機器が受け取っている形式**（docs/adr/0083 決定5）。
+                 * `output.sampleRateHz` は**こちらが書いている形式**で、
+                 * 要求値と必ず一致するため、比べても一生出ない。
+                 */
+                val status = OutputStatus.of(output)
+                println(
+                    "      機器 ${status.nativeSampleRateHz} Hz / ${status.nativeBitDepth} bit" +
+                        " / 変換=${if (status.isEngineConverting) "あり" else "なし"}",
+                )
+                if (!status.isPassthrough) {
+                    println("      !! 機器が受け取っている形式と違う。エンジンがリサンプルしている")
                 }
                 println("効果: ${describe(settings, mode)}")
 

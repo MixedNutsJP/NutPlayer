@@ -19,14 +19,26 @@ import java.lang.foreign.ValueLayout
 class WasapiAudioOutput private constructor(
     private val handle: MemorySegment,
     private val arena: Arena,
+    /**
+     * **こちらが書いている形式。**
+     *
+     * **要求した値と必ず一致するので、食い違いの検出には使えない**（docs/adr/0083 決定6）。
+     * miniaudio は `config.sampleRate` が 0 のときしか上書きせず、排他は要求どおりに
+     * 開けなければ失敗し、共有はエンジンに変換させる。**どの経路でも要求値が返る。**
+     *
+     * 変換が挟まっているかを知りたいなら [nativeSampleRateHz] か
+     * [isEngineConverting] と比べること。
+     */
     override val sampleRateHz: Int,
     override val channelCount: Int,
     override val deviceName: String,
     /**
      * **機器が実際に受け取っている形式**（docs/adr/0049）。
      *
-     * 共有モードでは Windows のミキサーが決めるので、要求した値とは限らない。
+     * 共有モードでは Windows のミキサーが決めるので、[sampleRateHz] とは限らない。
      * 音源と一致していることが、ビットパーフェクトを謳える根拠になる。
+     *
+     * **食い違いを見るならこちら**（docs/adr/0083 決定6）。
      */
     val nativeSampleRateHz: Int,
     val nativeBitDepth: Int,
@@ -196,30 +208,7 @@ class WasapiAudioOutput private constructor(
 
             val deviceName = nameBuffer.getString(0)
 
-            /*
-             * **どの機器を開いたかは必ず残す。**
-             *
-             * 音が出ないときに最初に知りたいのがこれ。既定の出力が思っているものと
-             * 違うのはよくあることで、アプリが黙っていると切り分けが始められない。
-             * 画面へ出すのは設定画面を作るときに回す。
-             */
-            val periodFrames = NutAudioLibrary.outputBufferFrames.invokeExact(handle) as Int
-            val opened = "AUDIO [$deviceName, ${actualRate}Hz, ${actualChannels}ch, $mode," +
-                " ${periodFrames} frames" +
-                "（${"%.1f".format(periodFrames * 1000.0 / actualRate)}ms）]"
-
-            /*
-             * **レートが食い違ったら WARN。** これが出ていたら docs/adr/0081 の
-             * 宿題（鳴り終わりの判定が単位違いで狂う・音程がずれる）を踏んでいる。
-             * 標準の組でも出す（docs/adr/0082 決定4）。
-             */
-            if (actualRate != sampleRateHz) {
-                Log.warn("$opened  !! 要求 $sampleRateHz Hz と違う")
-            } else {
-                Log.milestone(Milestone.AUDIO, opened)
-            }
-
-            return WasapiAudioOutput(
+            val output = WasapiAudioOutput(
                 handle = handle,
                 arena = arena,
                 sampleRateHz = actualRate,
@@ -232,6 +221,29 @@ class WasapiAudioOutput private constructor(
                 isEngineConverting =
                     (NutAudioLibrary.outputIsConverted.invokeExact(handle) as Int) != 0,
             )
+
+            /*
+             * **どの機器を、どの形式で開いたかは必ず残す。**
+             *
+             * 音が出ないときに最初に知りたいのがこれ。既定の出力が思っているものと
+             * 違うのはよくあることで、アプリが黙っていると切り分けが始められない。
+             *
+             * **行を組み立てるのも、警告を出すかを決めるのも [OpenedOutputNotice]**
+             * （docs/adr/0083 決定2）。ここで自前の比較を書くと物差しが2本になる。
+             */
+            val notice = OpenedOutputNotice.of(
+                status = OutputStatus.of(output),
+                channelCount = actualChannels,
+                mode = mode,
+                periodFrames = NutAudioLibrary.outputBufferFrames.invokeExact(handle) as Int,
+            )
+            if (notice.isWarning) {
+                Log.warn(notice.text)
+            } else {
+                Log.milestone(Milestone.AUDIO, notice.text)
+            }
+
+            return output
         }
     }
 }
