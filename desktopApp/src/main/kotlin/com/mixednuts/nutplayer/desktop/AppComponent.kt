@@ -1,5 +1,8 @@
 package com.mixednuts.nutplayer.desktop
 
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.LogFiles
+import com.mixednuts.nutplayer.desktop.log.Milestone
 import com.mixednuts.nutplayer.desktop.audio.DesktopPlayer
 import com.mixednuts.nutplayer.desktop.audio.HttpAudioSourceFactory
 import com.mixednuts.nutplayer.desktop.audio.OfflineAudioSourceFactory
@@ -71,6 +74,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 import kotlin.random.Random
 
 /**
@@ -95,6 +100,20 @@ import kotlin.random.Random
 class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     private val settings = DesktopSettingsStore()
+
+    /**
+     * **設定が読めた時点で記録の組を決める**（docs/adr/0082 決定2・5）。
+     *
+     * `Main` が書いた起動の行はここまで溜まっていて、ここで流れる。
+     * **この行より前に置かない。** [settings] より先に走ると既定へ落ちる。
+     */
+    init {
+        Log.decide(settings.logDetail)
+        Log.debug("LOG [level=${settings.logDetail.label}, file=${Log.currentFile}]")
+    }
+
+    private val startedAt: Instant = Instant.now()
+
     private val sessionStore = DesktopSessionStore()
 
     private val network = DesktopNetwork(
@@ -136,7 +155,7 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         if (it.isFresh) {
             val dropped = audioCache.clear()
             if (dropped.deletedCount > 0) {
-                println("[cache] 鍵が変わったので ${dropped.deletedCount} 件を捨てた")
+                Log.warn("CACHE [鍵が変わったので ${dropped.deletedCount} 件を捨てた]")
             }
         }
     }
@@ -165,9 +184,24 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
      * **ここだけが「オンラインかオフラインか」を知っている。**
      * 再生エンジンも画面も、差し替えの器（[LibrarySourceSwitch]）越しに見る。
      */
-    private fun partsFor(source: LibrarySource): LibraryParts = when (source) {
-        LibrarySource.Online -> onlineParts()
-        is LibrarySource.Offline -> offlineParts(source)
+    private fun partsFor(source: LibrarySource): LibraryParts {
+        /*
+         * **出所が決まったことは標準でも残す**（docs/adr/0082 決定4）。
+         * ここが思っているのと違うと、ライブラリも再生も丸ごと別物を見ることになる。
+         * 曲数はこの時点では分からない（読むのは `suspend`）ので書かない。
+         */
+        Log.milestone(
+            Milestone.LIBRARY,
+            when (source) {
+                LibrarySource.Online -> "LIBRARY [source=online]"
+                is LibrarySource.Offline -> "LIBRARY [source=offline, root=${source.root}]"
+            },
+        )
+
+        return when (source) {
+            LibrarySource.Online -> onlineParts()
+            is LibrarySource.Offline -> offlineParts(source)
+        }
     }
 
     private fun onlineParts(): LibraryParts {
@@ -392,6 +426,8 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
         // 手で取り込み直す口（docs/adr/0061）。Android 版と同じユースケースを通す。
         syncLibrary = SyncLibraryUseCase(library),
         library = library,
+        // 記録の置き場（docs/adr/0082 決定7）。**画面から開けるようにする。**
+        logDirectory = DesktopStorage.directory.resolve(LogFiles.DIRECTORY),
         scope = scope,
     )
 
@@ -481,6 +517,16 @@ class AppComponent(private val scope: CoroutineScope) : AutoCloseable {
 
     override fun close() {
         player.close()
+
+        /*
+         * **最後に記録を閉じる**（docs/adr/0082 決定3）。
+         * 再生を畳む前に閉じると、デバイスを手放すときの行が落ちる。
+         */
+        Log.milestone(
+            Milestone.SHUTDOWN,
+            "終了しました。SESSION [uptime=${Duration.between(startedAt, Instant.now()).toMinutes()}分]",
+        )
+        Log.close()
     }
 
     private companion object {

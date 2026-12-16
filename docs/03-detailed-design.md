@@ -168,6 +168,19 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── CacheCipher                AES-256-CTR。nonce は先頭16バイト（ADR-0069 決定2・3）
 │   └── AudioCache                 置き場と上限。**使っている曲を押さえる**（ADR-0045）
 │                                   `discard(id)` で1曲だけ捨てる（ADR-0073 決定2）
+├── log/                          **配布物でも残す記録**（ADR-0082）
+│   ├── Log                        どこからでも呼べる口。**注入しない**（決定1 の注記）
+│   ├── LogWriter                  実際に書く。**組が決まるまで溜める**（決定2）
+│   ├── LogDetail                  標準 / 調査用の2択（決定1）
+│   ├── LogLevel                   ERROR / WARN / INFO / DEBUG（決定1）
+│   ├── Milestone                  **標準でも出す INFO の数え上げ**（決定4）
+│   ├── LogEntry                   1行の形。`… | LEVEL    | 本文`（決定2）
+│   ├── LogHeader                  先頭の環境。**時刻を付けない**（決定2）
+│   ├── LogFiles                   置き場と世代。**1起動1本・5世代**（決定3）
+│   ├── LogSink                    行き先の契約
+│   ├── ConsoleLogSink             標準出力。**配布物では誰も見ていない**
+│   ├── FileLogSink                ファイル。**1行ごとに掃き出す**（決定3）
+│   └── SecretMask                 伏せる。**値ではなく欄の名前で引っ掛ける**（決定6）
 ├── data/
 │   ├── DesktopStorage             %LOCALAPPDATA%\NutPlayer
 │   ├── DataProtection             DPAPI を FFM で呼ぶ（ADR-0069 決定1）
@@ -1264,6 +1277,101 @@ Windows は `InstalledVersion.current`）。`LicenseNotice` には**書き写さ
 
 知らせは `playbackNotice` で流す。**`outputStatus` の失敗とは別の口**
 （あちらは機器が開けなかったとき）。`LibraryScreen` が同期失敗の行と並べて出す。
+
+#### 配布物でも記録を残す（→ [ADR-0082](adr/0082-keep-a-log-file-in-the-shipped-build.md)）
+
+配布した Windows 版からは**何も取れなかった**。jpackage のランチャは
+GUI サブシステムなので標準出力は捨てられ、同梱 JRE には `java.exe` が無いので
+起動し直すこともできない。
+
+##### 行の形
+
+```
+yyyy/MM/dd HH:mm:ss.SSS | LEVEL    | 本文
+```
+
+- **ミリ秒まで書く。** [ADR-0081](adr/0081-count-the-end-of-a-track-on-the-source-side.md) は
+  0.5 秒のずれが原因だったので、秒までだと前後関係が潰れる
+- レベルは**左詰め8桁**（`LogLevel.COLUMN_WIDTH`）。本文の開始位置を揃える
+- 環境や状態は **`KEY [値, 値]`** の形。通信は `[Send Request]` / `[Receive Response]`
+- **スタックトレースは次の行から続ける。** 1行に畳まない
+
+先頭には**時刻を付けない環境**を置く。1行目から「どの版のどの機械か」が読める。
+
+```
+SYSTEM [Windows 11, 10.0, amd64]
+PRODUCT [NutPlayer 1.9.2, C:\…\Programs\NutPlayer\NutPlayer.exe]
+RUNTIME [22.0.2, Eclipse Adoptium, heap max 16160MB]
+USER [tukas]
+記録を開始しました。
+```
+
+##### 2つの組
+
+段は4つ持つが、**利用者が選ぶのは2つ**（`LogDetail`）。
+
+| 組 | 出るもの |
+|---|---|
+| **標準**（既定） | `ERROR` / `WARN` と、**`Milestone` が付いた `INFO` だけ** |
+| **調査用** | **全部**（`DEBUG` まで） |
+
+「一部の INFO」を実装のその場その場で決めないために、
+標準で出すものは `Milestone` に**数え上げてある**。
+
+| 節目 | 行 |
+|---|---|
+| `STARTUP` / `SHUTDOWN` | `起動しました。` / `終了しました。SESSION [uptime=…分]` |
+| `LIBRARY` | `LIBRARY [source=offline, root=…]` |
+| `AUDIO` | `AUDIO [機器名, 96000Hz, 2ch, Shared, 960 frames（10.0ms）]` |
+| `UPDATE` | `UPDATE [latest=…, current=…, action=none\|available]` |
+
+**機器のレートが要求と食い違ったら `WARN`。** これが出ていたら
+ADR-0081 の宿題（判定が単位違いで狂う・音程がずれる）を踏んでいる。
+
+##### 組が決まるまで溜める
+
+起動直後は**まだトグルの値が読めない**（設定ファイルを開くのは `AppComponent`）。
+`Main` が書いた行は `LogWriter` が溜めておき、`Log.decide()` が呼ばれた時点で
+**その組の目で**流す。**ここを素通りさせると、標準の筆頭に挙げた
+「起動と版」がいちばん出ないことになる。**
+
+`LogHeader` だけは溜めない。組に関係なく必ず書く。
+
+##### 置き場と世代
+
+```
+%LOCALAPPDATA%\NutPlayer\logs\20261216_215217.log   ← 1起動1本。新しい順に5本
+```
+
+**名前に時刻を入れる。** `.1.log` → `.2.log` と繰り下げる方式は採らない。
+起動のたびに全部を改名することになり、1本でも掴まれていると途中で失敗して穴が空く。
+時刻の名前なら**辞書順が時刻順**なので、古いものを消すだけで済む。
+
+**サイズでは切らない。** 1つの起動が複数ファイルに割れると、
+「この症状が出た起動」を切り出せなくなる。
+
+設定の面から**置き場を開ける**（決定7）。`%LOCALAPPDATA%` は普通に辿れない場所にある。
+
+##### 伏せるもの
+
+`SecretMask` が**書く直前の1箇所**で掛ける。呼ぶ側に気をつけさせない。
+
+| 伏せる | そのまま出す |
+|---|---|
+| トークン・パスワード・引き継ぎコード（`*****`） | **曲名・アルバム名・演者** |
+| **サーバのユーザ名**（`u***a`） | **ファイルパス・フォルダ名** |
+| `Authorization` ヘッダ | サーバのホスト名・版・機器名 |
+
+**値ではなく欄の名前で引っ掛ける。** サーバのユーザ名が `tukas` のときに
+値で消すと `C:\Users\tukas\…` というパスまで壊れる。
+つまり**伏せたい値は `user=…` や `token: …` の形で書くこと。**
+裸で書いた値は伏せられない。
+
+**OS のユーザ名は伏せない。** パスに出るので、ヘッダだけ伏せても意味が無い。
+
+##### Android は触らない
+
+`logcat` があり、実機は `adb` で繋がっている。**取れないのは Windows だけ。**
 
 #### Windows 側の秘匿値（→ [ADR-0069](adr/0069-encrypt-what-the-app-leaves-on-the-device.md)）
 

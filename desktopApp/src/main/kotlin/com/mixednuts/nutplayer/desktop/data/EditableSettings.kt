@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.data
 
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 
 /**
@@ -48,4 +49,15 @@ interface EditableSettings {
 
     /** オフラインの音源ルート。**空なら未設定。** */
     val offlineRoot: String
+
+    /** 記録をどこまで出すか（docs/adr/0082 決定5）。**既定は標準。** */
+    val logDetail: LogDetail
+
+    /**
+     * 記録の組を変える。
+     *
+     * **ここは書くだけ。** [Log][com.mixednuts.nutplayer.desktop.log.Log] への反映は
+     * 呼び出し側が行う（接続先・出所の変更と同じ形）。
+     */
+    fun setLogDetail(detail: LogDetail)
 }

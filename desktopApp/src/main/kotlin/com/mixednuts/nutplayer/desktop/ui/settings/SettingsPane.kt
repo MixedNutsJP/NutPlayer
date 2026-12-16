@@ -24,6 +24,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.desktop.data.DirectoryChooser
 import com.mixednuts.nutplayer.about.LicenseNotice
 import com.mixednuts.nutplayer.desktop.update.InstalledVersion
@@ -110,6 +112,12 @@ fun SettingsPane(
         Spacer(Modifier.height(24.dp))
 
         UpdateSection(updatePresenter)
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        Spacer(Modifier.height(24.dp))
+
+        LogSection(state = state, presenter = presenter)
 
         // **オフラインではアカウントを出さない。** ログアウトする相手がいない。
         if (state.librarySource == LibrarySource.Online) {
@@ -512,6 +520,50 @@ private fun ActionButton(
             .clickable(enabled = enabled, onClick = rememberSelfRemovingClick(onClick))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
+}
+
+/**
+ * 記録（docs/adr/0082 決定5・7）。
+ *
+ * **更新の下・アカウントの上に置く。** 普段は触らず、
+ * 不具合の連絡をするときだけ開く場所なので、上の方には置かない。
+ *
+ * **トグル1つだけにする**（決定1）。段ごとに選ばせると、
+ * 要るものが落ちている組み合わせを作れてしまう。
+ */
+@Composable
+private fun LogSection(state: SettingsUiState, presenter: SettingsPresenter) {
+    SectionTitle("記録")
+    Hint("不具合の様子を書き出します。置き場には新しいものから 5 回ぶんだけ残ります。")
+
+    Spacer(Modifier.height(12.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Switch(
+            checked = state.logDetail == LogDetail.Diagnostic,
+            onCheckedChange = { wanted ->
+                presenter.selectLogDetail(if (wanted) LogDetail.Diagnostic else LogDetail.Standard)
+            },
+        )
+        Column(modifier = Modifier.padding(start = 12.dp)) {
+            Text(
+                text = "調査用まで記録する",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                // **効く時点を書く。** 次の起動からだと思われると、その場で切り替えてもらえない。
+                text = "切り替えるとすぐに効きます。普段は切っておいてかまいません。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+    ActionButton("記録の置き場を開く", onClick = presenter::openLogDirectory)
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 
 /**
@@ -29,6 +30,8 @@ data class SettingsUiState(
     val cacheUsedBytes: Long,
     /** 数え直している最中か。ディスクを舐めるので一瞬ではない。 */
     val isMeasuring: Boolean,
+    /** 記録をどこまで出すか（docs/adr/0082 決定5）。 */
+    val logDetail: LogDetail,
 ) {
     /** 打ち込んだ値が保存済みと違うか。「保存」を出し分ける根拠。 */
     val hasServerUrlEdit: Boolean get() = serverUrlDraft.trim().trimEnd('/') != serverBaseUrl
@@ -39,7 +42,9 @@ data class SettingsUiState(
             cacheLimitBytes: Long,
             librarySource: LibrarySource?,
             offlineRoot: String,
+            logDetail: LogDetail,
         ): SettingsUiState = SettingsUiState(
+            logDetail = logDetail,
             librarySource = librarySource,
             offlineRoot = offlineRoot,
             serverBaseUrl = serverBaseUrl,

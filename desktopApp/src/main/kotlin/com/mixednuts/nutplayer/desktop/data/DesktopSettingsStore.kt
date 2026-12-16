@@ -1,6 +1,8 @@
 package com.mixednuts.nutplayer.desktop.data
 
 import com.mixednuts.nutplayer.desktop.audio.OutputSettings
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
@@ -162,6 +164,20 @@ class DesktopSettingsStore(
     /** オフラインの音源ルート。**出所を変えずに置き場だけ変えるときに使う。** */
     override val offlineRoot: String get() = _settings.value.offlineRoot
 
+    /** 記録をどこまで出すか（docs/adr/0082 決定5）。**既定は標準。** */
+    override val logDetail: LogDetail
+        get() = if (_settings.value.diagnosticLog) LogDetail.Diagnostic else LogDetail.Standard
+
+    /**
+     * 記録の組を変える。
+     *
+     * **保存するだけ。** [Log] へ反映するのは呼び出し側
+     * （接続先や出所の変更と同じ形。docs/adr/0056 決定2）。
+     */
+    override fun setLogDetail(detail: LogDetail) {
+        update(_settings.value.copy(diagnosticLog = detail == LogDetail.Diagnostic))
+    }
+
     private fun update(stored: Stored) {
         _settings.value = stored
         DesktopStorage.write(FILE_NAME, json.encodeToString(Stored.serializer(), stored))
@@ -208,6 +224,14 @@ class DesktopSettingsStore(
         /** 前回の窓の大きさ（dp。docs/adr/0065 決定2）。位置は持たない。 */
         val windowWidth: Float = WindowSizeSettings.DEFAULT_WIDTH_DP,
         val windowHeight: Float = WindowSizeSettings.DEFAULT_HEIGHT_DP,
+        /**
+         * 記録を調査用まで出すか（docs/adr/0082 決定5）。
+         *
+         * **既定は false ＝ 標準。** 常時 `DEBUG` を書き続けない。
+         * `LogDetail` の名前をそのまま持たないのは `librarySource` と同じ理由
+         * （型を直列化すると、名前を変えた瞬間に保存値が読めなくなる）。
+         */
+        val diagnosticLog: Boolean = false,
     )
 
     companion object {

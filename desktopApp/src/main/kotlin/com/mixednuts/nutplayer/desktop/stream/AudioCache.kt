@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.stream
 
+import com.mixednuts.nutplayer.desktop.log.Log
 import com.mixednuts.nutplayer.domain.model.TrackId
 import java.nio.file.Files
 import java.nio.file.Path
@@ -126,9 +127,9 @@ class AudioCache(
         val candidates = all.filterNot { isClaimed(it.path.name) }
         val result = deleteOldest(candidates, limitBytes, total, deleted = 0, freed = 0L)
         if (result.deletedCount > 0) {
-            println(
-                "[cache] ${result.deletedCount} 件 / ${result.freedBytes / MIB} MB を捨てた" +
-                    "（${result.sizeBytes / MIB} MB / 上限 ${limitBytes / MIB} MB）",
+            Log.info(
+                "CACHE [捨てた=${result.deletedCount} 件 / ${result.freedBytes / MIB} MB," +
+                    " 残り=${result.sizeBytes / MIB} MB, 上限=${limitBytes / MIB} MB]",
             )
         }
         return result

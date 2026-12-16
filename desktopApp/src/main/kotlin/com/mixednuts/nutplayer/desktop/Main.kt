@@ -11,7 +11,13 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
+import com.mixednuts.nutplayer.desktop.data.DesktopStorage
 import com.mixednuts.nutplayer.desktop.data.WindowSizeSettings
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.LogFiles
+import com.mixednuts.nutplayer.desktop.log.LogHeader
+import com.mixednuts.nutplayer.desktop.log.Milestone
+import com.mixednuts.nutplayer.desktop.update.InstalledVersion
 import com.mixednuts.nutplayer.desktop.ui.root.RootScreen
 import com.mixednuts.nutplayer.desktop.ui.theme.NutPlayerTheme
 import com.mixednuts.nutplayer.desktop.openfile.SingleInstance
@@ -43,6 +49,20 @@ fun main(args: Array<String>) {
         requested?.let(SingleInstance::requestOpen)
         return
     }
+
+    /*
+     * **記録はここから。** ロックを取れた側だけが書く（docs/adr/0082 決定3）。
+     * 譲って終わるプロセスまで書くと、**5世代のうち中身の無い1本を占める。**
+     *
+     * **組はまだ決めない。** 設定ファイルを開くのは `AppComponent` なので、
+     * ここから先の行は決まるまで溜まる（決定2）。
+     */
+    Log.start(
+        directory = DesktopStorage.directory.resolve(LogFiles.DIRECTORY),
+        header = LogHeader.ofThisMachine(InstalledVersion.current?.name ?: "不明"),
+    )
+    Log.milestone(Milestone.STARTUP, "起動しました。")
+    requested?.let { Log.debug("OPEN [外から開かれた: $it]") }
 
     launchWindow(requested)
 }

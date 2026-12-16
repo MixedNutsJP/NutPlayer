@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.stream
 
+import com.mixednuts.nutplayer.desktop.log.Log
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -119,7 +120,7 @@ class PartialFileCache(
         if (complete) {
             runCatching {
                 Files.move(partialPath, completePath, StandardCopyOption.REPLACE_EXISTING)
-            }.onFailure { println("[cache] 昇格に失敗: $it") }
+            }.onFailure { Log.error("CACHE [昇格に失敗]", it) }
         }
     }
 

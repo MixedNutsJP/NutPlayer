@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.data
 
+import com.mixednuts.nutplayer.desktop.log.Log
 import kotlinx.serialization.json.Json
 
 /**
@@ -78,7 +79,7 @@ class PlaylistStore(
     private fun quarantine(raw: String, reason: String) {
         val name = "$fileName.broken"
         storage.write(name, raw)
-        println("[playlist] $fileName を $reason ため $name へ退避した")
+        Log.warn("PLAYLIST [$fileName を $reason ため $name へ退避した]")
     }
 
     companion object {

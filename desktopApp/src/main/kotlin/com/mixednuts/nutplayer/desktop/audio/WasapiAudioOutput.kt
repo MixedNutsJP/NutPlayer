@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.desktop.audio
 
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.Milestone
 import com.mixednuts.nutplayer.domain.audio.AudioOutput
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.PlaybackVolume
@@ -202,12 +204,20 @@ class WasapiAudioOutput private constructor(
              * 画面へ出すのは設定画面を作るときに回す。
              */
             val periodFrames = NutAudioLibrary.outputBufferFrames.invokeExact(handle) as Int
-            println(
-                "[audio] $deviceName / $actualRate Hz / $actualChannels ch / mode=$mode" +
-                    " / 周期 ${periodFrames} フレーム" +
-                    "（${"%.1f".format(periodFrames * 1000.0 / actualRate)}ms）" +
-                    if (actualRate != sampleRateHz) "  !! 要求 $sampleRateHz Hz と違う" else "",
-            )
+            val opened = "AUDIO [$deviceName, ${actualRate}Hz, ${actualChannels}ch, $mode," +
+                " ${periodFrames} frames" +
+                "（${"%.1f".format(periodFrames * 1000.0 / actualRate)}ms）]"
+
+            /*
+             * **レートが食い違ったら WARN。** これが出ていたら docs/adr/0081 の
+             * 宿題（鳴り終わりの判定が単位違いで狂う・音程がずれる）を踏んでいる。
+             * 標準の組でも出す（docs/adr/0082 決定4）。
+             */
+            if (actualRate != sampleRateHz) {
+                Log.warn("$opened  !! 要求 $sampleRateHz Hz と違う")
+            } else {
+                Log.milestone(Milestone.AUDIO, opened)
+            }
 
             return WasapiAudioOutput(
                 handle = handle,

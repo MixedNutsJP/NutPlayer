@@ -1,5 +1,6 @@
 package com.mixednuts.nutplayer.desktop.audio
 
+import com.mixednuts.nutplayer.desktop.log.Log
 import com.mixednuts.nutplayer.domain.audio.AudioOutput
 import com.mixednuts.nutplayer.domain.audio.AudioOutputMode
 import com.mixednuts.nutplayer.domain.audio.AudioSource
@@ -916,11 +917,11 @@ class DesktopPlayer(
             return advanceAfterFinish(engine)
         }
 
-        println("[cache] ${track.id.value}: $tally しか読めなかった")
+        Log.warn("CACHE [track=${track.id.value}, $tally しか読めなかった]")
 
         // **2度目は落とし直さない**（docs/adr/0073 決定2）。
         if (refetched.get() == track.id) {
-            println("[cache] ${track.id.value}: 落とし直しても直らなかった")
+            Log.error("CACHE [track=${track.id.value}, 落とし直しても直らなかった]")
             _playbackNotice.value = "音源を読み取れませんでした。取り直しても直りません。"
             return advanceAfterFinish(engine)
         }
@@ -931,7 +932,7 @@ class DesktopPlayer(
          */
         val released = releaseSource(engine)
         val discarded = discardCache(track.id)
-        println("[cache] ${track.id.value}: 置き場を捨てた=$discarded")
+        Log.warn("CACHE [track=${track.id.value}, discarded=$discarded]")
 
         /*
          * **捨てるものが無かったなら鳴らし直さない**（docs/adr/0081 決定2）。

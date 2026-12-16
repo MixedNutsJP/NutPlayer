@@ -1,5 +1,7 @@
 package com.mixednuts.nutplayer.desktop.update
 
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.Milestone
 import com.mixednuts.nutplayer.desktop.ui.AppErrorText
 import com.mixednuts.nutplayer.domain.model.AppVersion
 import com.mixednuts.nutplayer.domain.repository.AppUpdateRepository
@@ -47,10 +49,36 @@ class UpdatePresenter(
 
         _state.value = UpdateState.Checking
         scope.launch {
-            _state.value = when (val result = repository.fetchLatest()) {
+            val decided = when (val result = repository.fetchLatest()) {
                 is AppResult.Success -> UpdateDecision.of(installed, result.value)
                 is AppResult.Failure -> UpdateState.Failed("更新を確認できません: ${AppErrorText.of(result.error)}")
             }
+            _state.value = decided
+            report(decided)
+        }
+    }
+
+    /**
+     * 確認の結果を記録に残す（docs/adr/0082 決定4）。
+     *
+     * **標準の組でも出す。** 「更新したのに古いまま」「最新と出る」は
+     * 2026-12-12 に実際に起きていて、記録があれば当てずっぽうの切り分けを
+     * せずに済んだ（ADR-0082 の背景）。
+     */
+    private fun report(state: UpdateState) {
+        val current = installed?.name ?: "不明"
+        when (state) {
+            is UpdateState.Available -> Log.milestone(
+                Milestone.UPDATE,
+                "UPDATE [latest=${state.release.versionName}, current=$current, action=available]",
+            )
+
+            is UpdateState.UpToDate ->
+                Log.milestone(Milestone.UPDATE, "UPDATE [current=$current, action=none]")
+
+            is UpdateState.Failed -> Log.warn("UPDATE [current=$current, action=failed] ${state.message}")
+
+            else -> Log.debug("UPDATE [current=$current, state=${state::class.simpleName}]")
         }
     }
 

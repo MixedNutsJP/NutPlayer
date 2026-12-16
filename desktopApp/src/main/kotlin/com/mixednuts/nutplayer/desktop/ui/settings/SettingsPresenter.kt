@@ -1,6 +1,8 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
 import com.mixednuts.nutplayer.desktop.data.EditableSettings
+import com.mixednuts.nutplayer.desktop.log.Log
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
 import com.mixednuts.nutplayer.desktop.ui.root.SourceSwitcher
@@ -20,6 +22,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Desktop
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
 
 /**
  * 設定の面の状態を持つ（docs/adr/0046・0056）。
@@ -39,6 +44,13 @@ class SettingsPresenter(
     private val syncLibrary: SyncLibraryUseCase,
     /** 取り込んだ後の総数を出すために読む。**同期そのものには関わらない。** */
     private val library: LibraryRepository,
+    /**
+     * 記録の置き場（docs/adr/0082 決定7）。
+     *
+     * **外から渡す。** `DesktopStorage` を直に掴むと、試験から触ったときに
+     * 利用者の `%LOCALAPPDATA%` を作りに行く（`settings` を外に出してあるのと同じ理由）。
+     */
+    private val logDirectory: Path,
     private val scope: CoroutineScope,
 ) {
     private val _uiState = MutableStateFlow(
@@ -47,6 +59,7 @@ class SettingsPresenter(
             cacheLimitBytes = settings.audioCacheLimitBytes,
             librarySource = settings.librarySource,
             offlineRoot = settings.offlineRoot,
+            logDetail = settings.logDetail,
         ),
     )
 
@@ -68,6 +81,7 @@ class SettingsPresenter(
                 // 出所は面を開くたびに読み直す。別経路で変わっていることがある。
                 librarySource = settings.librarySource,
                 offlineRoot = settings.offlineRoot,
+                logDetail = settings.logDetail,
             )
         }
         scope.launch {
@@ -175,6 +189,40 @@ class SettingsPresenter(
      * **その場で整理まで行う。** 下げたのに減らないと、効いたのかどうかが分からない。
      * [AudioCache] は上限を呼ぶたびに読み直すので、次の再生からではなく即座に効く。
      */
+    /**
+     * 記録の組を切り替える（docs/adr/0082 決定5）。
+     *
+     * **押したら即座に効く。** 再起動を求めない。
+     * 不具合が出ている最中に切り替えたいので、次の起動からでは遅い。
+     *
+     * 保存するのは `settings`、効かせるのは [Log]。
+     * **2つを同じ場所で呼ぶ**（接続先や出所と同じ形。docs/adr/0056 決定2）。
+     */
+    fun selectLogDetail(detail: LogDetail) {
+        if (detail == settings.logDetail) return
+
+        settings.setLogDetail(detail)
+        Log.decide(detail)
+        Log.info("LOG [level=${detail.label}]")
+        _uiState.update { it.copy(logDetail = detail) }
+    }
+
+    /**
+     * 記録の置き場を開く（docs/adr/0082 決定7）。
+     *
+     * `%LOCALAPPDATA%` は普通に辿れない場所にあるので、
+     * **文書で「ここにあります」と書いても渡してもらえない。**
+     */
+    fun openLogDirectory() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { logDirectory.createDirectories() }
+                    .mapCatching { Desktop.getDesktop().open(logDirectory.toFile()) }
+                    .onFailure { Log.warn("LOG [置き場を開けなかった: $logDirectory]", it) }
+            }
+        }
+    }
+
     fun selectCacheLimit(bytes: Long) {
         if (bytes == _uiState.value.cacheLimitBytes) return
 

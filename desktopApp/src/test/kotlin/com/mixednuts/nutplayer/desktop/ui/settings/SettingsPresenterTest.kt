@@ -1,6 +1,7 @@
 package com.mixednuts.nutplayer.desktop.ui.settings
 
 import com.mixednuts.nutplayer.desktop.data.EditableSettings
+import com.mixednuts.nutplayer.desktop.log.LogDetail
 import com.mixednuts.nutplayer.domain.library.LibrarySource
 import com.mixednuts.nutplayer.desktop.stream.AudioCache
 import com.mixednuts.nutplayer.desktop.ui.root.SessionEnder
@@ -254,6 +255,8 @@ class SettingsPresenterTest {
             sourceSwitcher = RecordingSourceSwitcher,
             syncLibrary = SyncLibraryUseCase(library),
             library = library,
+            // **`%LOCALAPPDATA%` を触らない。** 一時フォルダの下へ逃がす。
+            logDirectory = directory.resolve("logs"),
             scope = scope,
         )
     }
@@ -320,6 +323,16 @@ class SettingsPresenterTest {
 
         override val offlineRoot: String
             get() = (source.get() as? LibrarySource.Offline)?.root.orEmpty()
+
+        /** 記録の組（docs/adr/0082 決定5）。**既定は標準。** */
+        private val detail = AtomicReference(LogDetail.Standard)
+
+        override val logDetail: LogDetail get() = detail.get()
+
+        override fun setLogDetail(detail: LogDetail) {
+            order.add("setLogDetail")
+            this.detail.set(detail)
+        }
     }
 
     /**
