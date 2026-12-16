@@ -283,6 +283,16 @@ class DesktopPlayer(
          * 曲の中での位置はこの差で出す。
          */
         val baseFrames: Long,
+        /**
+         * いまの読み出しが**音源のどのフレームから始まったか**（docs/adr/0081 決定1）。
+         *
+         * 曲の頭からなら 0、シークしたならその行き先。
+         * `pump.framesRead` と足せば音源の中での位置になる。
+         *
+         * **[baseFrames] とは別物。** あちらはデバイス側（`framesPlayed`）の起点で、
+         * 位置の表示と曲の繋ぎ目に使う。こちらは音源側で、鳴り終わりの検算にだけ使う。
+         */
+        val readOrigin: Long,
         val lastPublishNanos: Long,
         /** 開いている最中の音源。**待っている間も要求を捌く**ための入れ物。 */
         val opening: Opening?,
@@ -310,6 +320,7 @@ class DesktopPlayer(
                 nextOrder = null,
                 playing = false,
                 baseFrames = 0L,
+                readOrigin = 0L,
                 lastPublishNanos = 0L,
                 opening = null,
                 prefetch = null,
@@ -655,6 +666,8 @@ class DesktopPlayer(
             pump = pump,
             playing = opening.playWhenReady,
             baseFrames = output.framesPlayed + pending,
+            // 開いたばかりの音源。**頭から読む**（docs/adr/0081 決定1）。
+            readOrigin = 0L,
             lastPublishNanos = 0L,
             opening = null,
             // 溜まりが無ければ繋ぎ目は無い。すぐ新しい曲として出す。
@@ -756,6 +769,8 @@ class DesktopPlayer(
             pump = pump,
             // 新しいデバイスの framesPlayed は 0 から始まる。起点を置き直す。
             baseFrames = output.framesPlayed - target,
+            // 新しい [AudioPump] は 0 から数え直す。**読み始めた先を控える**（docs/adr/0081）。
+            readOrigin = target,
             lastPublishNanos = 0L,
             tail = null,
         )
@@ -811,7 +826,13 @@ class DesktopPlayer(
         engine.pump?.reset()
 
         // 前の曲の末尾もここで消えた。繋ぎ目は無くなる。
-        return engine.copy(baseFrames = output.framesPlayed - target, lastPublishNanos = 0L, tail = null)
+        // `pump.reset()` が framesRead を 0 へ戻したので、読み始めた先を控える（docs/adr/0081）。
+        return engine.copy(
+            baseFrames = output.framesPlayed - target,
+            readOrigin = target,
+            lastPublishNanos = 0L,
+            tail = null,
+        )
     }
 
     private fun moveTo(engine: Engine, orderIndex: Int, wrap: Boolean, keepTail: Boolean = false): Engine {
@@ -877,26 +898,25 @@ class DesktopPlayer(
     /**
      * 1曲流し終えたときの遷移。モードによって次が変わる（docs/adr/0019）。
      *
-     * **診断（2026-12-11・一時的）**。「効果を触ると次の曲へ飛ぶ」という報告の切り分け用。
-     * 本当に音源を読み切ったのか、途中で読めなくなったのかをここで分ける。
-     * 原因が分かったら消す。
+     * **「読めなくなった」と「鳴り終わった」をここで分ける**（docs/adr/0073 決定1）。
+     * 測り方は docs/adr/0081 決定1 で入れ替えた。
      */
     private fun onSourceFinished(engine: Engine): Engine {
         val track = engine.track
-        val played = (engine.output?.framesPlayed ?: 0L) - engine.baseFrames
-        val expected = engine.source?.totalFrames ?: 0L
 
-        // **「読めなくなった」と「鳴り終わった」を区別する**（docs/adr/0073 決定1）。
-        val tooShort = track != null && expected > 0L && played < expected * READ_SHORT_RATIO
-        if (!tooShort) {
+        // **音源から読めたフレームで測る。** 理由は [ReadTally]（docs/adr/0081 決定1）。
+        val tally = ReadTally(
+            framesRead = engine.pump?.framesRead ?: 0L,
+            totalFrames = engine.source?.totalFrames ?: 0L,
+            readOrigin = engine.readOrigin,
+        )
+
+        if (track == null || !tally.isTooShort()) {
             _playbackNotice.value = null
             return advanceAfterFinish(engine)
         }
 
-        println(
-            "[cache] ${track!!.id.value}: $played / $expected フレームで尽きた" +
-                "（${(played * 100 / expected)}%）",
-        )
+        println("[cache] ${track.id.value}: $tally しか読めなかった")
 
         // **2度目は落とし直さない**（docs/adr/0073 決定2）。
         if (refetched.get() == track.id) {
@@ -905,27 +925,47 @@ class DesktopPlayer(
             return advanceAfterFinish(engine)
         }
 
-        refetched.set(track.id)
-        _playbackNotice.value = "音源を読み取れませんでした。取り直しています。"
-
         /*
          * **先に音源を閉じてから捨てる。** Windows は開いたままのファイルを
          * 消せないので、閉じる前に捨てると消えないまま同じものを読み直す。
          */
         val released = releaseSource(engine)
         val discarded = discardCache(track.id)
-        println("[cache] ${track.id.value}: 置き場を捨てた=$discarded。落とし直す")
+        println("[cache] ${track.id.value}: 置き場を捨てた=$discarded")
+
+        /*
+         * **捨てるものが無かったなら鳴らし直さない**（docs/adr/0081 決定2）。
+         *
+         * 手元のファイルを開いた単発再生には捨てる対象が無く、`discardCache` は
+         * 常に false を返す。同じものをもう一度読んでも結果は変わらないので、
+         * **鳴らし直すと短い音源が 2 回鳴るだけ**になる。
+         * 「取り直しています」とも言わない。取り直していないので（決定3）。
+         */
+        if (!discarded) {
+            _playbackNotice.value = "音源を最後まで読み取れませんでした。"
+            return advanceAfterFinish(released)
+        }
+
+        refetched.set(track.id)
+        _playbackNotice.value = "音源を読み取れませんでした。取り直しています。"
 
         // 同じ並び位置へ入り直す。揃ったものが無いので落としながら鳴らす経路になる。
         return moveTo(released, released.orderIndex, wrap = false)
     }
 
     private fun advanceAfterFinish(engine: Engine): Engine = when (_mode.value.repeat) {
-        RepeatMode.ONE -> {
+        /*
+         * **音源を手放した後から呼ばれることがある**（docs/adr/0081 決定2 の分岐）。
+         * そのときは開き直す。シークで済ませると `pump` が null のまま進み、
+         * 次の [advance] が黙って再生を止める。
+         */
+        RepeatMode.ONE -> if (engine.source == null || engine.pump == null) {
+            moveTo(engine, engine.orderIndex, wrap = false)
+        } else {
             engine.output?.flush()
-            engine.source?.seekToFrame(0L)
-            engine.pump?.reset()
-            engine.copy(baseFrames = engine.output?.framesPlayed ?: 0L)
+            engine.source.seekToFrame(0L)
+            engine.pump.reset()
+            engine.copy(baseFrames = engine.output?.framesPlayed ?: 0L, readOrigin = 0L)
         }
 
         // **溜まっている末尾を残して繋ぐ。** 捨てると曲の終わりが切れる（docs/adr/0044）。
@@ -1009,16 +1049,6 @@ class DesktopPlayer(
     }
 
     private companion object {
-
-        /**
-         * ここを下回って尽きたら「読めなくなった」とみなす（docs/adr/0073 決定1）。
-         *
-         * **緩くする。** 曲の長さは秒単位で、末尾の無音の扱いもエンコーダ次第。
-         * 「ほぼ鳴った」を異常と呼ばない方を優先する。
-         * 実際に踏んだ例は 1.7% だったので、半分でも十分に捕まる。
-         */
-        const val READ_SHORT_RATIO = 0.5
-
 
         /** 停止中に要求を待つ間隔。 */
         const val PARK_MS = 10L

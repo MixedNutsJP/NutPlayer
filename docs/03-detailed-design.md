@@ -146,6 +146,7 @@ desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/
 │   ├── LocalFileAudioSourceFactory  音源ルートから開く（検証と手元再生用）
 │   ├── HttpAudioSourceFactory     ★ 揃っていればファイル、無ければストリーム
 │   ├── AudioPump                  デコード → EffectChain → 出力 を**1周ずつ**進める
+│   ├── ReadTally                  鳴り終わりが本物かの検算（ADR-0081）。**音源の側だけで数える**
 │   ├── DesktopPlayer              ★ PlaybackController の実装（ADR-0040）
 │   ├── PlaybackOrder              再生順の組み立て（ADR-0019・0063）。**端末なしで確かめる**
 │   ├── PlayerCommand              UI → 再生スレッドへ渡す不変の要求
@@ -1223,17 +1224,37 @@ Windows は `InstalledVersion.current`）。`LicenseNotice` には**書き写さ
 **どちらも `Step.EndOfSource`。** 区別しないと、中身の壊れたキャッシュを掴んだ曲が
 **黙って次へ飛ぶ**（2026-12-11 に実際に起きた）。
 
-`DesktopPlayer.onSourceFinished` で**鳴らせた長さを期待と比べる。**
+`DesktopPlayer.onSourceFinished` で**音源から読めた長さを期待と比べる。**
+判定は `ReadTally` が持つ（純粋なデータなので **JVM のテストで検める**）。
 
 ```
-鳴らせたフレーム < 期待フレーム × READ_SHORT_RATIO（= 0.5）  → 異常
+読めたフレーム < （総フレーム − 読み始めたフレーム）× SHORT_RATIO（= 0.5）  → 異常
 ```
+
+**3つとも音源の側で数える**（→ [ADR-0081](adr/0081-count-the-end-of-a-track-on-the-source-side.md)）。
+
+| 数 | 出どころ |
+|---|---|
+| 読めたフレーム | `AudioPump.framesRead`（`source.read()` の戻り値の累計） |
+| 総フレーム | `AudioSource.totalFrames` |
+| 読み始めたフレーム | `Engine.readOrigin`（シークの行き先。曲の頭なら 0） |
+
+**デバイスが鳴らしたフレーム（`AudioOutput.framesPlayed`）は使わない。**
+`Step.EndOfSource` は音源を読み切った瞬間に返るのに、デバイスはまだ
+リングバッファ（`RING_MILLIS` = 500ms）を鳴らしている。混ぜると
+**1 秒未満の音源が必ず異常になる**（2026-12-16 に 0.6 秒で再現した）。
+単位も違う（デバイスのレート / 音源のレート）。
 
 | 判定 | すること |
 |---|---|
-| 期待どおり鳴った | 次の曲へ（従来どおり）。知らせを消す |
-| 短すぎた。**初回** | 音源を閉じ → `AudioCache.discard(id)` → **同じ並び位置へ入り直す** |
+| 期待どおり読めた | 次の曲へ（従来どおり）。知らせを消す |
+| 短すぎた。**捨てるものがあった** | 音源を閉じ → `discard(id)` → **同じ並び位置へ入り直す** |
+| 短すぎた。**捨てるものが無かった** | **鳴らし直さず**次の曲へ。「最後まで読み取れませんでした」 |
 | 短すぎた。**2度目** | 落とし直しても直らないので次の曲へ。画面に残す |
+
+**捨てるものが無ければ鳴らし直さない**（ADR-0081 決定2）。
+`discardCache` は HTTP キャッシュ用の口で、**手元のファイルには対象が無く常に false**。
+鳴らし直しても同じ結果になるだけで、**短い音源が 2 回鳴る**ことになっていた。
 
 **閉じる順番を守る。** Windows は開いたままのファイルを消せないので、
 `releaseSource` を通してから `discard` を呼ぶ。逆だと消えず、同じものを読み直す。

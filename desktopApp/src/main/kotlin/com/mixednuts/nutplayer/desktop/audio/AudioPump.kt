@@ -6,6 +6,7 @@ import com.mixednuts.nutplayer.domain.audio.AudioSource
 import com.mixednuts.nutplayer.domain.audio.EffectSettings
 import com.mixednuts.nutplayer.domain.audio.forOutputMode
 import com.mixednuts.nutplayer.dsp.EffectChain
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -38,6 +39,18 @@ class AudioPump(
     private val pending = AtomicReference(Pending.None)
 
     /**
+     * 音源から読めたフレーム数。**デバイスが鳴らしたフレーム数ではない**（docs/adr/0081 決定1）。
+     *
+     * 鳴り終わりが本物かの検算に使う。[AudioSource.totalFrames] と**同じ単位・同じ時点**で
+     * 数えるのが目的なので、[AudioOutput.framesPlayed] と混ぜない。
+     * あちらはリングバッファに残っているぶん（最大 `RING_MILLIS`）だけ常に少ない。
+     */
+    private val readFrames = AtomicLong(0L)
+
+    /** 読み始めてから音源が返したフレーム数の合計。[reset] で 0 へ戻る。 */
+    val framesRead: Long get() = readFrames.get()
+
+    /**
      * 効果と出力モードを反映する。曲の切り替わりとレート変更のたびに呼ぶ。
      *
      * BP モードでは [forOutputMode] が全段バイパスへ落とす（docs/adr/0035 決定2）。
@@ -46,10 +59,17 @@ class AudioPump(
         effects.configure(settings.forOutputMode(mode), source.sampleRateHz)
     }
 
-    /** シーク後に呼ぶ。フィルタの記憶を捨てないと、直後にクリックやブーミングが出る。 */
+    /**
+     * シーク後に呼ぶ。フィルタの記憶を捨てないと、直後にクリックやブーミングが出る。
+     *
+     * **[framesRead] も 0 へ戻す。** シークした先から数え直さないと、
+     * 検算の相手（残りのフレーム数）と食い違う。
+     * 呼ぶ側はシークの行き先を控えること（`DesktopPlayer.Engine.readOrigin`）。
+     */
     fun reset() {
         effects.reset()
         pending.set(Pending.None)
+        readFrames.set(0L)
     }
 
     /** 1周ぶん進める。 */
@@ -59,6 +79,7 @@ class AudioPump(
         if (current.frames == 0) {
             val read = source.read(buffer, CHUNK_FRAMES)
             if (read <= 0) return Step.EndOfSource
+            readFrames.addAndGet(read.toLong())
             effects.process(buffer, read, source.channelCount)
             pending.set(Pending(offset = 0, frames = read))
             return step()
