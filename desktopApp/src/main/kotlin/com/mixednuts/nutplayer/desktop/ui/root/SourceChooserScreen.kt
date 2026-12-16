@@ -98,8 +98,9 @@ fun SourceChooserScreen(
                 }
 
                 Text(
+                    // **画面の文言に `**` を書かない。** Compose の Text は Markdown を解釈しない。
                     text = "あとから設定で切り替えられます。" +
-                        "**オンラインとオフラインは混ざりません**（プレイリストも別々です）。",
+                        "オンラインとオフラインは混ざりません（プレイリストも別々です）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

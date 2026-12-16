@@ -247,7 +247,8 @@ private fun SourceSection(state: SettingsUiState, presenter: SettingsPresenter) 
         },
     )
     Spacer(Modifier.height(4.dp))
-    Hint("置き場を変えると取り込み直します。**プレイリストの曲は引き当て直せません**。")
+    // **画面の文言に `**` を書かない。** Compose の Text は Markdown を解釈しないので、そのまま出る。
+    Hint("置き場を変えると取り込み直します。プレイリストの曲は引き当て直せません。")
 }
 
 @Composable
@@ -523,18 +524,23 @@ private fun ActionButton(
 }
 
 /**
- * 記録（docs/adr/0082 決定5・7）。
+ * ログ（docs/adr/0082 決定5・7、docs/adr/0085 決定5）。
  *
  * **更新の下・アカウントの上に置く。** 普段は触らず、
  * 不具合の連絡をするときだけ開く場所なので、上の方には置かない。
  *
- * **トグル1つだけにする**（決定1）。段ごとに選ばせると、
+ * **トグル1つだけにする**（ADR-0082 決定1）。段ごとに選ばせると、
  * 要るものが落ちている組み合わせを作れてしまう。
+ *
+ * **トグルの説明ではなく、いま選ばれている組の名前を出す**（ADR-0085 決定5）。
+ * 文言は [LogDetail.label] をそのまま使う。**画面用に別の文字列を作らない。**
  */
 @Composable
 private fun LogSection(state: SettingsUiState, presenter: SettingsPresenter) {
-    SectionTitle("記録")
-    Hint("不具合の様子を書き出します。置き場には新しいものから 5 回ぶんだけ残ります。")
+    val isDiagnostic = state.logDetail == LogDetail.Diagnostic
+
+    SectionTitle("ログ")
+    Hint("直近30日分を保存します。")
 
     Spacer(Modifier.height(12.dp))
     Row(
@@ -542,28 +548,29 @@ private fun LogSection(state: SettingsUiState, presenter: SettingsPresenter) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Switch(
-            checked = state.logDetail == LogDetail.Diagnostic,
+            checked = isDiagnostic,
             onCheckedChange = { wanted ->
                 presenter.selectLogDetail(if (wanted) LogDetail.Diagnostic else LogDetail.Standard)
             },
         )
-        Column(modifier = Modifier.padding(start = 12.dp)) {
-            Text(
-                text = "調査用まで記録する",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                // **効く時点を書く。** 次の起動からだと思われると、その場で切り替えてもらえない。
-                text = "切り替えるとすぐに効きます。普段は切っておいてかまいません。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            /*
+             * **色だけに頼らない**（ADR-0085 決定5）。
+             * 入／切で文字そのものが変わるので、色が見分けにくくても分かる。
+             */
+            text = state.logDetail.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isDiagnostic) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(start = 12.dp),
+        )
     }
 
     Spacer(Modifier.height(12.dp))
-    ActionButton("記録の置き場を開く", onClick = presenter::openLogDirectory)
+    ActionButton("ログの保存先を開く", onClick = presenter::openLogDirectory)
 }
 
 @Composable
