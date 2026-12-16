@@ -75,7 +75,7 @@ val javaRuntime22 = javaToolchains.launcherFor {
  * ここから始める。インストーラの上書き判定にも使うため、
  * **配布するたびに必ず上げること。**
  */
-val desktopAppVersion = "1.9.2"
+val desktopAppVersion = "1.9.3"
 
 /**
  * `nutaudio.dll` をアプリへ同梱する置き場（docs/adr/0053 決定3）。
@@ -358,6 +358,22 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     jvmArgs("-Dnutplayer.native.dir=${rootProject.file("native/build").absolutePath}")
     (project.findProperty("music") as String?)?.let {
         jvmArgs("-Dnutplayer.music.dir=$it")
+    }
+
+    /*
+     * **外から開かれた1曲を渡す**（docs/adr/0079 決定6）。
+     *
+     *   ./gradlew :desktopApp:run -Popen=<path>
+     *
+     * 配布物ではエクスプローラが `args[0]` に入れてくる経路。
+     * **画面を出してから鳴るか**（docs/adr/0084）を開発ツリーで確かめるのに要る。
+     *
+     * **`args(...)` をここで足しても効かない。** Compose の `run` が後から
+     * 自前の値で上書きするため（2026-12-16 に実測。`OPEN` の行が出なかった）。
+     * **実行直前に入れ直す。**
+     */
+    (project.findProperty("open") as String?)?.let { opened ->
+        doFirst { args = listOf(opened) }
     }
 }
 

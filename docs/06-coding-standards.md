@@ -353,6 +353,12 @@ grep -rn "media3" shared/src/jvmSharedMain/kotlin/com/mixednuts/nutplayer/dsp
 # route への生値の展開（ADR-0010）
 grep -rn 'route.*\${.*\.value}' androidApp/src/main/java/com/mixednuts/nutplayer/ui/navigation
 
+# 画面の文言に Markdown の強調が混ざっていないか（ADR-0085 決定6）
+# Compose の Text は Markdown を解釈しないので、`**…**` はアスタリスクごと画面に出る。
+# **`*Probe.kt` は対象外。** あちらは端末に出すもので、強調は意図して書いてある。
+grep -rnE '"[^"]*\*\*[^"]*"' androidApp/src/main desktopApp/src/main/kotlin/com/mixednuts/nutplayer/desktop/ui --include=*.kt \
+  | grep -vE ':\s*(//|\*|/\*)'
+
 # androidApp 側に共有すべきものが残っていないか（レイヤの逆流）
 # domain / dsp / m3u / remote / fake は shared にしか無い状態を保つ（ADR-0037 / ADR-0038）
 grep -rn "^package com.mixednuts.nutplayer.\(domain\|dsp\|fake\|remote\)" \
